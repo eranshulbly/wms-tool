@@ -16,6 +16,7 @@ import DmsReportLink, { DMS_REPORTS } from '../../ui-component/DmsReportLink';
 const TAT_API = { getStatus: getFeedStatus, upload: uploadFeed, usedBy: 'TAT Check' };
 const BEAT_API = { getStatus: getBeatFeedStatus, upload: uploadBeatFeed, usedBy: 'Beat Outstanding' };
 
+// `replacedText` (optional) says what an upload replaces, when not simply the last one.
 // Where each file comes from: `report` is a DMS report (path, link, date range — see
 // DMS_REPORTS); `hint` the plain source when there is no report to link to.
 export const FEEDS = [
@@ -104,7 +105,7 @@ export const UploadRow = ({ def, statuses, onUploaded }) => {
       const whose = res.result.distributor ? ` for ${res.result.distributor}` : '';
       setMsg({
         type: 'success',
-        text: `Loaded ${counts}${whose}${warn}. Previous upload replaced.`,
+        text: `Loaded ${counts}${whose}${warn}. ${def.replacedText || 'Previous upload replaced.'}`,
         warnings: res.result.warnings || [],
       });
       setFile(null);

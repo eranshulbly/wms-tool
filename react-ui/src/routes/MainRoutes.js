@@ -30,6 +30,8 @@ const EwayBillGenerator = Loadable(lazy(() => import('../views/warehouse/EwayBil
 // analytics routing
 const TargetTracker = Loadable(lazy(() => import('../views/analytics/TargetTracker')));
 const InventoryReport = Loadable(lazy(() => import('../views/analytics/InventoryReport')));
+const DealerMonthlySales = Loadable(lazy(() => import('../views/analytics/DealerMonthlySales')));
+const SchemeTracker = Loadable(lazy(() => import('../views/analytics/SchemeTracker')));
 
 // admin routing
 const AdminControls = Loadable(lazy(() => import('../views/admin/AdminControls')));
@@ -71,6 +73,8 @@ const MainRoutes = () => {
                 '/analytics',
                 '/analytics/target-tracker',
                 '/analytics/inventory-report',
+                '/analytics/dealer-monthly-sales',
+                '/analytics/scheme-tracker',
                 // Admin routes
                 '/admin-controls',
                 '/sku-master-upload',
@@ -133,6 +137,26 @@ const MainRoutes = () => {
                     {/* Analytics — /analytics lands on Target Tracker */}
                     <Route path="/analytics/target-tracker" render={() => <AuthGuard><TargetTracker /></AuthGuard>} />
                     <Route path="/analytics/inventory-report" render={() => <AuthGuard><InventoryReport /></AuthGuard>} />
+                    <Route
+                        path="/analytics/dealer-monthly-sales"
+                        render={() => (
+                            <AuthGuard>
+                                <AdminGuard>
+                                    <DealerMonthlySales />
+                                </AdminGuard>
+                            </AuthGuard>
+                        )}
+                    />
+                    <Route
+                        path="/analytics/scheme-tracker"
+                        render={() => (
+                            <AuthGuard>
+                                <AdminGuard>
+                                    <SchemeTracker />
+                                </AdminGuard>
+                            </AuthGuard>
+                        )}
+                    />
                     <Route exact path="/analytics" render={() => <Redirect to="/analytics/target-tracker" />} />
 
                     {/* Admin routes */}
