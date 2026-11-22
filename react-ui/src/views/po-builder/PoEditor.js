@@ -338,7 +338,6 @@ const PoEditor = ({ poId, onNewPo }) => {
             onBlur={(e) => e.target.value && saveHeader('po_date', e.target.value)}
           />
           <TextField size="small" label="Title" defaultValue={po.title} key={`t${po.title}`} disabled={!isDraft} onBlur={(e) => saveHeader('title', e.target.value)} style={{ minWidth: 240 }} />
-          <TextField size="small" label="Remarks (Order Book)" defaultValue={po.remarks} key={`r${po.remarks}`} disabled={!isDraft} onBlur={(e) => saveHeader('remarks', e.target.value)} style={{ minWidth: 240 }} />
         </Box>
         {po.newer_master && isDraft && (
           <Alert severity="info" style={{ marginTop: 12 }}>

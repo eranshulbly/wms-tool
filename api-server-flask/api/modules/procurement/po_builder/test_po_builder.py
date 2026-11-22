@@ -161,3 +161,28 @@ class DmsOrderCsvTest(unittest.TestCase):
         from api.modules.procurement.po_builder.exports import ExportError, dms_order_csv
         with self.assertRaises(ExportError):
             dms_order_csv(self._view([self._line('A', 5, '1')]), {**self.DMS, 'dms_outlet_id': ''})
+
+
+class OrderBookXlsxTest(unittest.TestCase):
+    """The Order Book download's Final PO sheet (exports.order_book_xlsx)."""
+
+    def test_final_po_columns_and_formulas(self):
+        import io
+        from openpyxl import load_workbook
+        from api.modules.procurement.po_builder.exports import order_book_xlsx
+        lines = [{'id': 1, 'sku_code': 'DP1-12-3M-AB', 'qty': 10, 'mrp': 326, 'gst_pct': 18,
+                  'scheme_group_id': 1, 'category': 'FG-Hinges', 'finish': 'AB',
+                  'description': 'Drawer Panel 12in Antique Brass'}]
+        priced = price_po(lines, GROUPS, SETTINGS)
+        view_lines = [{**l, **priced['lines'][l['id']]} for l in lines]
+        view = {'po': {'po_no': 'PO-1', 'po_date': '2026-11-21', 'title': '', 'remarks': 'x', 'scheme': None},
+                'settings': SETTINGS, 'lines': view_lines, 'summary': priced}
+        ws = load_workbook(io.BytesIO(order_book_xlsx(view)))['Final PO']
+        self.assertEqual([c.value for c in ws[2]],
+                         ['S.No', 'Segment', 'SKU Code', 'Description', 'MRP', 'Distributor Discount',
+                          'Scheme %', 'Final Landing', 'Qty', 'Final Amount'])
+        row = [c.value for c in ws[3]]
+        self.assertEqual(row[:5], [1, 'FG-Hinges', 'DP1-12-3M-AB', 'Drawer Panel 12in Antique Brass', 326])
+        self.assertEqual(row[5:], ['=E3*(1-$E$1)*(1-$F$1)', 0, '=F3*(1-G3)', 10, '=I3*H3'])
+        self.assertAlmostEqual(ws['E1'].value, 0.512)
+        self.assertAlmostEqual(ws['F1'].value, 0.12)

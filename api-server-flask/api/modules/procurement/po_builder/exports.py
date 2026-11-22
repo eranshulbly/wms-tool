@@ -1,8 +1,8 @@
 # -*- encoding: utf-8 -*-
 """PO exports.
 
-  order_book_xlsx   the "Final PO" sheet of [Internal] Order Book — same columns, the two
-                    discounts in F1 / G1 and live formulas, so it can still be edited in
+  order_book_xlsx   the "Final PO" sheet of [Internal] Order Book — the two discounts in
+                    E1 (DTR) / F1 (standard) and live formulas, so it can still be edited in
                     Excel — plus a Scheme Summary sheet
   dms_order_csv     the DMS's secondary/primary order upload file — one row per SKU, so
                     the PO can be placed in the DMS as a primary order
@@ -21,10 +21,11 @@ class ExportError(ValueError):
     pass
 
 
-_OB_HEADERS = ['S.No', 'Segment', 'Sub-segment', 'SKU Code', 'Finish', 'MRP', 'DTR Basic',
-               'Discount Amount', 'Scheme %', 'Final Landing', 'Qty', 'Amount before scheme',
-               'Final Amount', 'Remarks']
-_OB_WIDTHS = [7, 30, 38, 22, 9, 11, 11, 14, 10, 12, 9, 14, 12, 24]
+# Distributor Discount is the unit price after the DTR and standard discounts (MRP x
+# (1 - E1) x (1 - F1)), before the scheme.
+_OB_HEADERS = ['S.No', 'Segment', 'SKU Code', 'Description', 'MRP', 'Distributor Discount',
+               'Scheme %', 'Final Landing', 'Qty', 'Final Amount']
+_OB_WIDTHS = [7, 30, 22, 50, 11, 14, 10, 12, 9, 12]
 
 
 def _sorted_lines(lines):
@@ -47,8 +48,8 @@ def order_book_xlsx(view):
     for i, w in enumerate(_OB_WIDTHS):
         ws.set_column(i, i, w)
     ws.write(0, 0, f"{po['po_no']}  {po['po_date']}  {po['title'] or ''}".strip())
-    ws.write_number(0, 5, settings['dtr_discount_pct'] / 100.0, pct_in)
-    ws.write_number(0, 6, settings['std_discount_pct'] / 100.0, pct_in)
+    ws.write_number(0, 4, settings['dtr_discount_pct'] / 100.0, pct_in)
+    ws.write_number(0, 5, settings['std_discount_pct'] / 100.0, pct_in)
     for c, h in enumerate(_OB_HEADERS):
         ws.write(1, c, h, bold)
     ws.freeze_panes(2, 0)
@@ -58,18 +59,14 @@ def order_book_xlsx(view):
         x = r + 1  # Excel row number
         ws.write_number(r, 0, i + 1)
         ws.write(r, 1, l['category'])
-        ws.write(r, 2, '')
-        ws.write(r, 3, l['sku_code'])
-        ws.write(r, 4, l['finish'])
-        ws.write_number(r, 5, l['mrp'], money)
-        ws.write_formula(r, 6, f'=F{x}*(1-$F$1)', money, l['dtr_basic'])
-        ws.write_formula(r, 7, f'=G{x}*(1-$G$1)', money, l['after_std'])
-        ws.write_number(r, 8, l['scheme_pct'] / 100.0, pct)
-        ws.write_formula(r, 9, f'=H{x}*(1-I{x})', money, l['landing'])
-        ws.write_number(r, 10, l['qty'], whole)
-        ws.write_formula(r, 11, f'=H{x}*K{x}', whole, l['pre_scheme_value'])
-        ws.write_formula(r, 12, f'=K{x}*J{x}', whole, l['line_value'])
-        ws.write(r, 13, po['remarks'] or '')
+        ws.write(r, 2, l['sku_code'])
+        ws.write(r, 3, l['description'] or '')
+        ws.write_number(r, 4, l['mrp'], money)
+        ws.write_formula(r, 5, f'=E{x}*(1-$E$1)*(1-$F$1)', money, l['after_std'])
+        ws.write_number(r, 6, l['scheme_pct'] / 100.0, pct)
+        ws.write_formula(r, 7, f'=F{x}*(1-G{x})', money, l['landing'])
+        ws.write_number(r, 8, l['qty'], whole)
+        ws.write_formula(r, 9, f'=I{x}*H{x}', whole, l['line_value'])
 
     _summary_sheet(wb, view, bold, money, whole)
     wb.close()
