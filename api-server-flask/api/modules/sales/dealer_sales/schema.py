@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS ds_order_line (
     employee          VARCHAR(255) NOT NULL DEFAULT '',
     sku_code          VARCHAR(64)  NOT NULL DEFAULT '',
     category          VARCHAR(128) NOT NULL DEFAULT '',
+    sku_name          VARCHAR(255) NOT NULL DEFAULT '',
+    order_qty         DECIMAL(14,2) NOT NULL DEFAULT 0,
+    fulfilled_qty     DECIMAL(14,2) NOT NULL DEFAULT 0,
     order_amount      DECIMAL(14,2) NOT NULL DEFAULT 0,
     fulfilled_amount  DECIMAL(14,2) NOT NULL DEFAULT 0,
     fulfilled_ex_gst  DECIMAL(14,2) NOT NULL DEFAULT 0,
@@ -79,4 +82,13 @@ def ensure_tables():
             "AFTER fulfilled_amount, ADD COLUMN gst_pct DECIMAL(5,2) NOT NULL DEFAULT 0 AFTER fulfilled_ex_gst, "
             "ADD COLUMN fulfilled_date DATE NULL AFTER gst_pct, "
             "ADD KEY idx_ds_order_line_billed (company_id, fulfilled_date)", fetch=False)
+    # ... and before the product columns were added
+    has = mysql_manager.execute_query(
+        """SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+           AND TABLE_NAME = 'ds_order_line' AND COLUMN_NAME = 'sku_name'""")
+    if not has:
+        mysql_manager.execute_query(
+            "ALTER TABLE ds_order_line ADD COLUMN sku_name VARCHAR(255) NOT NULL DEFAULT '' AFTER category, "
+            "ADD COLUMN order_qty DECIMAL(14,2) NOT NULL DEFAULT 0 AFTER sku_name, "
+            "ADD COLUMN fulfilled_qty DECIMAL(14,2) NOT NULL DEFAULT 0 AFTER order_qty", fetch=False)
     _READY = True

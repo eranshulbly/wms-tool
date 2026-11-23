@@ -33,3 +33,6 @@ export const exportSchemeReport = (key) =>
     a.remove();
     window.URL.revokeObjectURL(href);
   });
+
+// Each product's orders by month, order state and dealer (Dealer Monthly Sales → By product).
+export const getDealerSalesProducts = () => data(api.get('dealer-sales/products'));

@@ -17,7 +17,7 @@ from api.modules.sales.dealer_sales.schema import ensure_tables
 FEED = 'order_fulfilment'
 
 _COLS = ['order_id', 'sku_id', 'order_date', 'order_state', 'outlet_id', 'outlet_name', 'district',
-         'beat', 'employee', 'sku_code', 'category', 'order_amount', 'fulfilled_amount',
+         'beat', 'employee', 'sku_code', 'category', 'sku_name', 'order_qty', 'fulfilled_qty', 'order_amount', 'fulfilled_amount',
          'fulfilled_ex_gst', 'gst_pct', 'fulfilled_date', 'bill_no']
 
 
@@ -129,6 +129,52 @@ def build(rows, names, span):
         'dealers': sorted(dealers.values(), key=lambda d: d['outlet_name'].lower()),
         'date_from': span.get('a').isoformat() if isinstance(span.get('a'), date) else None,
         'date_to': span.get('b').isoformat() if isinstance(span.get('b'), date) else None,
+    }
+
+
+def products(company_id):
+    """Every product (DMS SKU) with, for each month, order state and dealer, the Order and
+    Fulfilled amounts and quantities and how many orders — so the page can show products
+    by month, one dealer's products, or the dealers that ordered one product."""
+    ensure_tables()
+    rows = mysql_manager.execute_query(
+        """SELECT sku_id, MAX(sku_code) AS sku_code, MAX(sku_name) AS sku_name, MAX(category) AS category,
+                  outlet_id, DATE_FORMAT(order_date, '%%Y-%%m') AS month, order_state,
+                  SUM(order_amount) AS ordered, SUM(fulfilled_amount) AS fulfilled,
+                  SUM(order_qty) AS ordered_qty, SUM(fulfilled_qty) AS fulfilled_qty,
+                  COUNT(DISTINCT order_id) AS orders
+           FROM ds_order_line WHERE company_id = %s
+           GROUP BY sku_id, outlet_id, month, order_state""", (company_id,)) or []
+    span = mysql_manager.execute_query(
+        'SELECT MIN(order_date) AS a, MAX(order_date) AS b FROM ds_order_line WHERE company_id = %s',
+        (company_id,))
+    return build_products(rows, _names(company_id), span[0] if span else {})
+
+
+def build_products(rows, names, span):
+    """The product report from the grouped rows (kept apart from the query)."""
+    out = {}
+    for r in rows:
+        p = out.setdefault(r['sku_id'], {
+            'sku_id': r['sku_id'], 'sku_code': r['sku_code'] or r['sku_id'],
+            'sku_name': r['sku_name'] or '', 'category': r['category'] or '', 'cells': []})
+        p['cells'].append({'month': r['month'], 'state': r['order_state'], 'outlet_id': r['outlet_id'],
+                           'ordered': round(float(r['ordered'] or 0), 2),
+                           'fulfilled': round(float(r['fulfilled'] or 0), 2),
+                           'ordered_qty': round(float(r['ordered_qty'] or 0), 2),
+                           'fulfilled_qty': round(float(r['fulfilled_qty'] or 0), 2),
+                           'orders': int(r['orders'] or 0)})
+    seen = {r['order_state'] for r in rows}
+    states = [s for s in P.STATES if s in seen] + sorted(seen - set(P.STATES))
+    iso = lambda v: v.isoformat() if isinstance(v, date) else None  # noqa: E731
+    return {
+        'months': sorted({r['month'] for r in rows}),
+        'states': [{'key': s, 'label': P.STATES.get(s, s)} for s in states],
+        'products': sorted(out.values(), key=lambda p: p['sku_code'].lower()),
+        'dealers': {oid: {'outlet_name': (names.get(oid) or {}).get('outlet_name') or oid,
+                          'district': (names.get(oid) or {}).get('district') or ''}
+                    for oid in sorted({r['outlet_id'] for r in rows})},
+        'date_from': iso(span.get('a')), 'date_to': iso(span.get('b')),
     }
 
 

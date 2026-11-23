@@ -4,6 +4,7 @@ Admin only: it is each dealer's sales.
 
   GET  /api/dealer-sales/status    when the Order vs Fulfilment report was last uploaded
   GET  /api/dealer-sales/report    each dealer's orders by month and order state
+  GET  /api/dealer-sales/products  each product's orders by month, order state and dealer
   POST /api/dealer-sales/upload    form field file (the DMS Order vs Fulfilment report)
   GET  /api/dealer-sales/scheme    ?key= — every dealer against a scheme's slabs (Scheme
                                    Tracker); the first scheme when no key
@@ -54,6 +55,13 @@ class DealerSalesReport(Resource):
     @_guard
     def get(self, current_user):
         return {'success': True, **svc.report(svc.ebco_company_id())}, 200
+
+
+@rest_api.route(f'{BASE}/products')
+class DealerSalesProducts(Resource):
+    @_guard
+    def get(self, current_user):
+        return {'success': True, **svc.products(svc.ebco_company_id())}, 200
 
 
 @rest_api.route(f'{BASE}/upload')

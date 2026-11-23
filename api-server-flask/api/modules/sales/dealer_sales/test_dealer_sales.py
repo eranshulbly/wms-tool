@@ -77,3 +77,37 @@ def test_build_groups_by_dealer_with_months_and_states_in_order():
     assert [(d['outlet_id'], d['outlet_name'], len(d['cells'])) for d in out['dealers']] == [
         ('2', '2', 1), ('1', 'A Traders', 2)]   # A to Z by name; no name -> its id
     assert (out['date_from'], out['date_to']) == ('2026-09-03', '2026-10-01')
+
+
+@pytest.mark.skipif(not os.path.exists(SAMPLE), reason='sample report not available')
+def test_sample_report_keeps_the_product_and_quantities():
+    with open(SAMPLE, 'rb') as f:
+        lines, _, _ = P.parse(f.read(), os.path.basename(SAMPLE))
+    first = next(l for l in lines if l['order_id'] == '11662')
+    assert (first['sku_code'], first['sku_name'], first['category']) == (
+        'PLC-10-SC-AT', 'PRO-LIFT 100N Soft Close - Anthracite', 'FG-General Hardware')
+    assert (first['order_qty'], first['fulfilled_qty']) == (200.0, 0.0)
+    assert all(l['sku_name'] for l in lines)
+
+
+def test_build_products_groups_by_sku_with_its_dealers():
+    rows = [
+        {'sku_id': '9', 'sku_code': 'B-1', 'sku_name': 'Bracket', 'category': 'FG', 'outlet_id': '1',
+         'month': '2026-10', 'order_state': 'fulfilled', 'ordered': 100, 'fulfilled': 100,
+         'ordered_qty': 4, 'fulfilled_qty': 4, 'orders': 1},
+        {'sku_id': '9', 'sku_code': 'B-1', 'sku_name': 'Bracket', 'category': 'FG', 'outlet_id': '2',
+         'month': '2026-11', 'order_state': 'accepted', 'ordered': 50, 'fulfilled': 0,
+         'ordered_qty': 2, 'fulfilled_qty': 0, 'orders': 1},
+        {'sku_id': '3', 'sku_code': 'A-7', 'sku_name': '', 'category': '', 'outlet_id': '1',
+         'month': '2026-11', 'order_state': 'placed', 'ordered': 10, 'fulfilled': 0,
+         'ordered_qty': 1, 'fulfilled_qty': 0, 'orders': 1},
+    ]
+    names = {'1': {'outlet_name': 'A Traders', 'district': 'Bareilly'}}
+    out = S.build_products(rows, names, {'a': date(2026, 10, 1), 'b': date(2026, 11, 2)})
+    assert [(p['sku_code'], len(p['cells'])) for p in out['products']] == [('A-7', 1), ('B-1', 2)]
+    assert out['products'][1]['cells'][1] == {'month': '2026-11', 'state': 'accepted', 'outlet_id': '2',
+                                              'ordered': 50.0, 'fulfilled': 0.0, 'ordered_qty': 2.0,
+                                              'fulfilled_qty': 0.0, 'orders': 1}
+    assert out['dealers'] == {'1': {'outlet_name': 'A Traders', 'district': 'Bareilly'},
+                              '2': {'outlet_name': '2', 'district': ''}}
+    assert out['months'] == ['2026-10', '2026-11']

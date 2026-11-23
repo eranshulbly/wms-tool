@@ -1,6 +1,7 @@
 import React, { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
+  Autocomplete,
   Box,
   Chip,
   CircularProgress,
@@ -16,13 +17,15 @@ import {
   Typography,
 } from '@material-ui/core';
 import { IconChevronDown, IconChevronRight } from '@tabler/icons';
-import { getDealerSales, getDealerSalesStatus, uploadDealerSales } from '../../../services/dealerSalesService';
+import { getDealerSales, getDealerSalesProducts, getDealerSalesStatus, uploadDealerSales } from '../../../services/dealerSalesService';
 import { UploadRow } from '../../dms-uploads/DmsFeedUpload';
+import ProductTable from './ProductTable';
 
 // Analytics → Dealer Monthly Sales (Ebco): each dealer's orders by month, in every order
 // state, from the DMS Order vs Fulfilment report uploaded here. A month is the order's
 // month (Order Date). The amounts are DMS's own (with GST): Order Amount, or Fulfilled
 // Amount. A dealer's row adds up the states picked; open it for each state on its own.
+// By product: each SKU the same way, for every dealer or one (ProductTable.js).
 
 // Also the upload on the Scheme Tracker page (same report, same table).
 export const FEED_DEF = {
@@ -34,10 +37,13 @@ export const FEED_DEF = {
   replacedText: 'Orders already here updated, new ones added; all other orders kept.',
 };
 
+// Quantities only by product: units of different products do not add up per dealer.
 const MEASURES = [
   { key: 'ordered', label: 'Order amount' },
   { key: 'fulfilled', label: 'Fulfilled amount' },
   { key: 'orders', label: 'Number of orders' },
+  { key: 'ordered_qty', label: 'Quantity ordered', productOnly: true },
+  { key: 'fulfilled_qty', label: 'Quantity fulfilled', productOnly: true },
 ];
 
 const nf = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
@@ -68,6 +74,9 @@ const sumRow = (grid, states, months) => {
 
 const DealerMonthlySales = () => {
   const [report, setReport] = useState(null);
+  const [products, setProducts] = useState(null);
+  const [view, setView] = useState('dealer'); // 'dealer' | 'product'
+  const [dealerId, setDealerId] = useState(null); // By product: one dealer's products
   const [feeds, setFeeds] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -79,10 +88,11 @@ const DealerMonthlySales = () => {
   const load = useCallback(() => {
     setLoading(true);
     setError('');
-    Promise.all([getDealerSales(), getDealerSalesStatus()])
-      .then(([r, s]) => {
+    Promise.all([getDealerSales(), getDealerSalesStatus(), getDealerSalesProducts()])
+      .then(([r, s, p]) => {
         setReport(r);
         setFeeds(s.feeds || []);
+        setProducts(p);
       })
       .catch((e) => setError(errMsg(e, 'Could not load the dealer sales.')))
       .finally(() => setLoading(false));
@@ -95,6 +105,17 @@ const DealerMonthlySales = () => {
   const months = useMemo(() => report?.months || [], [report]);
   const allStates = useMemo(() => report?.states || [], [report]);
   const states = useMemo(() => picked || allStates.map((s) => s.key), [picked, allStates]);
+  const changeView = (v) => {
+    setView(v);
+    if (v === 'dealer' && MEASURES.find((m) => m.key === measure)?.productOnly) setMeasure('ordered');
+  };
+  const dealerOptions = useMemo(
+    () =>
+      Object.entries(products?.dealers || {})
+        .map(([id, d]) => ({ id, label: d.district ? `${d.outlet_name} (${d.district})` : d.outlet_name }))
+        .sort((a, b) => a.label.localeCompare(b.label)),
+    [products]
+  );
   const toggleState = (key) => {
     const next = states.includes(key) ? states.filter((s) => s !== key) : [...states, key];
     setPicked(allStates.map((s) => s.key).filter((s) => next.includes(s)));
@@ -166,8 +187,9 @@ const DealerMonthlySales = () => {
         Dealer Monthly Sales
       </Typography>
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-        Each dealer&apos;s orders by month, in every order state, from the DMS Order vs Fulfilment report. A month is
-        the order&apos;s month (Order Date); amounts are DMS&apos;s, with GST. Click a row for each state on its own.
+        Each dealer&apos;s or each product&apos;s orders by month, in every order state, from the DMS Order vs Fulfilment
+        report. A month is the order&apos;s month (Order Date); amounts are DMS&apos;s, with GST. Click a dealer for each
+        state on its own, or a product for the dealers that ordered it.
       </Typography>
 
       <Paper variant="outlined" sx={{ px: 2, mb: 2, borderRadius: 2 }}>
@@ -182,14 +204,35 @@ const DealerMonthlySales = () => {
 
       <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
         <Box display="flex" gap={2} flexWrap="wrap" alignItems="center" sx={{ mb: 2 }}>
+          <TextField select size="small" label="View" value={view} onChange={(e) => changeView(e.target.value)} sx={{ minWidth: 140 }}>
+            <MenuItem value="dealer">By dealer</MenuItem>
+            <MenuItem value="product">By product</MenuItem>
+          </TextField>
           <TextField select size="small" label="Show" value={measure} onChange={(e) => setMeasure(e.target.value)} sx={{ minWidth: 180 }}>
-            {MEASURES.map((m) => (
+            {MEASURES.filter((m) => view === 'product' || !m.productOnly).map((m) => (
               <MenuItem key={m.key} value={m.key}>
                 {m.label}
               </MenuItem>
             ))}
           </TextField>
-          <TextField size="small" label="Search dealer" value={search} onChange={(e) => setSearch(e.target.value)} sx={{ minWidth: 220 }} />
+          <TextField
+            size="small"
+            label={view === 'product' ? 'Search product' : 'Search dealer'}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            sx={{ minWidth: 220 }}
+          />
+          {view === 'product' && (
+            <Autocomplete
+              size="small"
+              options={dealerOptions}
+              value={dealerOptions.find((o) => o.id === dealerId) || null}
+              onChange={(e, o) => setDealerId(o ? o.id : null)}
+              isOptionEqualToValue={(o, v) => o.id === v.id}
+              renderInput={(params) => <TextField {...params} label="Dealer" placeholder="All dealers" />}
+              sx={{ minWidth: 280 }}
+            />
+          )}
           <Box display="flex" gap={1} flexWrap="wrap" alignItems="center">
             <Typography variant="caption" color="textSecondary">
               States:
@@ -207,8 +250,8 @@ const DealerMonthlySales = () => {
           </Box>
           {report?.date_from && (
             <Typography variant="caption" color="textSecondary" sx={{ ml: 'auto' }}>
-              Orders {dateLabel(report.date_from)} to {dateLabel(report.date_to)} · {dealers.length} dealer
-              {dealers.length === 1 ? '' : 's'}
+              Orders {dateLabel(report.date_from)} to {dateLabel(report.date_to)}
+              {view === 'dealer' && ` · ${dealers.length} dealer${dealers.length === 1 ? '' : 's'}`}
             </Typography>
           )}
         </Box>
@@ -221,6 +264,16 @@ const DealerMonthlySales = () => {
           <Typography variant="body2" color="textSecondary" sx={{ py: 2 }}>
             No orders yet — upload the DMS Order vs Fulfilment report above.
           </Typography>
+        ) : view === 'product' ? (
+          <ProductTable
+            data={products}
+            months={months}
+            monthLabel={monthLabel}
+            measure={measure}
+            states={states}
+            search={search}
+            dealerId={dealerId}
+          />
         ) : (
           <TableContainer sx={{ maxHeight: '68vh' }}>
             <Table size="small" stickyHeader>

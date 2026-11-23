@@ -2,8 +2,9 @@
 """The DMS Order vs Fulfilment report (Bizom): one row per order line — an order's SKU —
 with the order's state and what was ordered and fulfilled of it (Ebco).
 
-Kept per line: the outlet (dealer), the order and its date and state, the Order and
-Fulfilled amounts as DMS gives them (with GST), and what was billed before GST
+Kept per line: the outlet (dealer), the order and its date and state, the product (SKU
+code, name, category) and the quantity ordered and fulfilled, the Order and Fulfilled
+amounts as DMS gives them (with GST), and what was billed before GST
 (Amount_Without_GST) and when (Fulfilled_Date). Nothing is worked out of the unit price."""
 
 from api.modules.sales.beat_outstanding.parser import ParseError, _date, _require, _s, _table
@@ -46,7 +47,8 @@ def parse(data, filename):
         order_date = _date(r.get('Order_Date'))
         ordered, fulfilled = _num(r.get('Order Amount')), _num(r.get('Fulfilled Amount'))
         ex_gst, gst = _num(r.get('Amount_Without_GST')), _num(r.get('GST'))
-        if not order_id or not order_date or None in (ordered, fulfilled, ex_gst, gst):
+        qty, fqty = _num(r.get('Order_Quantity')), _num(r.get('Fulfilled_Quantity'))
+        if not order_id or not order_date or None in (ordered, fulfilled, ex_gst, gst, qty, fqty):
             warnings.append(f'Row {n}: no order id / order date, or an amount that is not a number — skipped.')
             continue
         state = _s(r.get('Order_State')).lower()
@@ -66,6 +68,8 @@ def parse(data, filename):
             'employee': _s(r.get('Employee Name'))[:255],
             'sku_code': _s(r.get('Sku_Code'))[:64],
             'category': _s(r.get('Category'))[:128],
+            'sku_name': _s(r.get('SKU'))[:255],
+            'order_qty': qty, 'fulfilled_qty': fqty,
             'order_amount': ordered, 'fulfilled_amount': fulfilled,
             # what was billed, before GST, and when (the scheme counts these)
             'fulfilled_ex_gst': ex_gst, 'gst_pct': gst,
