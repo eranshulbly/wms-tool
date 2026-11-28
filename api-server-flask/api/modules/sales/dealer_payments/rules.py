@@ -274,11 +274,14 @@ def credit_balances(bills):
 def name_key(name):
     """A party name reduced for matching across systems: the part before the first '|',
     upper case, a leading M/S, MS or FOR dropped (FOR: a name read off the signature line,
-    "For Future Industries"), letters and digits only.
-    'M/S GULATHI MEDICAL CENTRE' and 'Gulathi Medical Centre | Cadila | Sambhal' agree."""
+    "For Future Industries"), '&' and the word AND dropped, a plural S dropped from the end
+    of each word of four letters or more (not SS), then letters and digits only.
+    'M/S GULATHI MEDICAL CENTRE' and 'Gulathi Medical Centre | Cadila | Sambhal' agree, and
+    'GANPATI PLYWOODS & HARDWARE STORE' and 'Ganpati Plywood And Hardware Store' do."""
     s = str(name or '').split('|')[0].upper().strip()
     s = re.sub(r'^(M\s*/\s*S\.?|M\.S\.|MS\.?|FOR)\s+', '', s)
-    return re.sub(r'[^A-Z0-9]', '', s)
+    words = [w for w in re.findall(r'[A-Z0-9]+', s.replace('&', ' ')) if w != 'AND']
+    return ''.join(w[:-1] if len(w) >= 4 and w.endswith('S') and not w.endswith('SS') else w for w in words)
 
 
 def map_cheques(cheques, dealers):

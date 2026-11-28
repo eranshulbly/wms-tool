@@ -750,3 +750,13 @@ def test_settled_lines_keep_the_newest_credit_left_over():
         {'ref_no': 'R2', 'bill_date': date(2026, 9, 9), 'pending_amt': D('-50')},
     ]
     assert [(b['ref_no'], b['pending_amt']) for b in R.settled_lines(bills)] == [('R2', D('-30'))]
+
+
+def test_name_key_treats_and_and_plurals_alike():
+    assert R.name_key('GANPATI PLYWOODS & HARDWARE STORE') == R.name_key(
+        'Ganpati Plywood And Hardware Store | Ebco | Moradabad')
+    assert R.name_key('Sharma Traders') == R.name_key('SHARMA TRADER')
+    assert R.name_key('JAIN GLASS HOUSE') == 'JAINGLASSHOUSE'          # SS kept
+    assert R.name_key('R.K. & SONS') == R.name_key('RK And Son')
+    assert R.name_key('ANAND HARDWARE') == 'ANANDHARDWARE'             # only the word AND
+    assert R.name_key('BUS STAND') == 'BUSSTAND'                       # short words kept
