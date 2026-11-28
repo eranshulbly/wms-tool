@@ -238,7 +238,7 @@ const OrderFulfilment = () => {
                                 <Table size="small">
                                   <TableHead>
                                     <TableRow>
-                                      {['SKU', 'Product', 'Still to fill', 'From stock', 'Short'].map((h, i) => (
+                                      {['SKU', 'Product', 'Qty', 'In stock', 'Short'].map((h, i) => (
                                         <TableCell key={h} align={i >= 2 ? 'right' : 'left'} sx={{ fontWeight: 600 }}>
                                           {h}
                                         </TableCell>
