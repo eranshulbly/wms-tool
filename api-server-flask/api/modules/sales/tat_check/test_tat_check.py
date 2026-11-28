@@ -90,7 +90,7 @@ def test_grn_unapproved_date_is_none():
 
 _DISPATCH_HEAD = ['Profit Center', 'Billing Date', 'Billing Document', 'Doc. Reference ID',
                   'Product', 'Product', 'Sales Volume Qty']
-_PENDING_HEAD = ['Plant Name', 'Order date', 'PO Number', 'Sales Document', 'Sales Document Item',
+_PENDING_HEAD = ['Plant Name', 'Order date', 'PO Number', 'Sales Document', 'Sales Document Type',
                  'Product', 'Product Description', 'Order Quantity', 'Delivered Quantity',
                  'Open Dlv Quantity']
 
@@ -109,7 +109,7 @@ def _workbook(**sheets):
 
 
 _D_ROW = ['P1', date(2026, 11, 1), '126025169', 'R1', 'SKU1', 'Hinge', 10]
-_P_ROW = ['P1', date(2026, 10, 1), 'PO1', 'SO1', '10', 'SKU2', 'Slide', 5, 2, 3]
+_P_ROW = ['P1', date(2026, 10, 1), 'PO1', 'SO1', 'ZOR', 'SKU2', 'Slide', 5, 2, 3]
 
 
 def test_dispatch_pending_both_sheets():
@@ -181,3 +181,9 @@ def test_inventory_export_is_the_rows_sent_with_text_kept_as_text():
     assert '.' not in X.QTY_FORMAT  # whole numbers show as 420, not '420.'
     with pytest.raises(X.ExportError):
         X.clean_rows([])
+
+
+def test_pending_sheet_needs_the_sales_document_type():
+    old = [c if c != 'Sales Document Type' else 'Sales Document Item' for c in _PENDING_HEAD]
+    with pytest.raises(P.ParseError, match="Sales Document Type"):
+        P.parse_dispatch_pending(_workbook(PENDING=[old, _P_ROW]), 'p.xlsx')

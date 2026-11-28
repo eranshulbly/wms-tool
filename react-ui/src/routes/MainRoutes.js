@@ -20,6 +20,7 @@ const OrderUpload = Loadable(lazy(() => import('../views/warehouse/OrderUpload')
 const WarehouseDashboard = Loadable(lazy(() => import('../views/warehouse/WarehouseDashboard')));
 const OrderManagement = Loadable(lazy(() => import('../views/warehouse/OrderManagement')));
 const SubmittedOrders = Loadable(lazy(() => import('../views/warehouse/SubmittedOrders')));
+const OrderFulfilment = Loadable(lazy(() => import('../views/warehouse/OrderFulfilment')));
 const DownloadDmsInput = Loadable(lazy(() => import('../views/warehouse/DownloadDmsInput')));
 const DownloadPicklist = Loadable(lazy(() => import('../views/warehouse/DownloadPicklist')));
 const SupplySheetDownload = Loadable(lazy(() => import('../views/warehouse/SupplySheetDownload')));
@@ -62,6 +63,7 @@ const MainRoutes = () => {
                 '/home',
                 '/dashboard/default',
                 '/warehouse/submitted-orders',
+                '/warehouse/order-fulfilment',
                 '/warehouse/download-dms',
                 '/warehouse/download-picklist',
                 '/warehouse/upload-orders',
@@ -98,6 +100,16 @@ const MainRoutes = () => {
 
                     {/* Warehouse Management Routes */}
                     <Route path="/warehouse/submitted-orders" render={() => <AuthGuard><SubmittedOrders /></AuthGuard>} />
+                    <Route
+                        path="/warehouse/order-fulfilment"
+                        render={() => (
+                            <AuthGuard>
+                                <AdminGuard>
+                                    <OrderFulfilment />
+                                </AdminGuard>
+                            </AuthGuard>
+                        )}
+                    />
                     <Route path="/warehouse/download-dms" render={() => <AuthGuard><DownloadDmsInput /></AuthGuard>} />
                     <Route path="/warehouse/download-picklist" render={() => <AuthGuard><DownloadPicklist /></AuthGuard>} />
                     <Route path="/warehouse/upload-orders" render={() => <AuthGuard><OrderUpload /></AuthGuard>} />

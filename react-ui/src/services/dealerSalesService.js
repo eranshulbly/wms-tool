@@ -1,7 +1,8 @@
 import api from './api';
 
 // Dealer Monthly Sales API (/api/dealer-sales/*) — Analytics, Ebco only: the server always
-// acts on the Ebco company. Admin only.
+// acts on the Ebco company. Admin only, except status and upload (also the Ebco ops manager,
+// on Order Fulfilment).
 
 const data = (p) => p.then((res) => res.data);
 

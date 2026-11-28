@@ -20,6 +20,12 @@ export const DMS_REPORTS = {
     url: 'https://reports.bizom.in/reports/view/20362',
     range: 'Today',
   },
+  // Uploads are incremental (orders in the file updated, others kept), so 30 days is enough.
+  order_fulfilment: {
+    path: 'DMS → Analytics → Order vs Fulfilment Report',
+    url: 'https://reports.bizom.in/reports/view/6344',
+    range: 'Last 30 Days',
+  },
   sku_master: {
     path: 'DMS → Analytics → Category Wise SKU Master',
     url: 'https://reports.bizom.in/reports/view/21905',

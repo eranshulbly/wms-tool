@@ -1,6 +1,7 @@
 # -*- encoding: utf-8 -*-
 """Dealer Monthly Sales API (Analytics, Ebco only — the server works out the company).
-Admin only: it is each dealer's sales.
+Admin only: it is each dealer's sales — except that the Ebco ops manager may see when the
+report was last uploaded and upload it (on Order Fulfilment, which reads it).
 
   GET  /api/dealer-sales/status    when the Order vs Fulfilment report was last uploaded
   GET  /api/dealer-sales/report    each dealer's orders by month and order state
@@ -20,6 +21,7 @@ from flask_restx import Resource
 from api.extensions import rest_api
 from api.core.auth import token_required, active_required
 from api.core.logging import get_logger
+from api.shared.db_manager import _OPS_MANAGER_ROLE_NAME
 from api.modules.sales.beat_outstanding.parser import ParseError
 from api.modules.sales.dealer_sales import exports, service as svc
 
@@ -28,10 +30,18 @@ logger = get_logger(__name__)
 BASE = '/api/dealer-sales'
 
 
-def _guard(f):
+# Who may upload the report besides admin (Order Fulfilment's upload row).
+UPLOAD_ROLES = {'admin', _OPS_MANAGER_ROLE_NAME}
+
+
+def _guard(f=None, *, roles=None):
+    if f is None:
+        return lambda g: _guard(g, roles=roles)
+    allowed = roles or {'admin'}
+
     @wraps(f)
     def wrapper(self, current_user, *args, **kwargs):
-        if not current_user or current_user.role != 'admin':
+        if not current_user or current_user.role not in allowed:
             return {'success': False, 'msg': 'Admin access required.'}, 403
         try:
             return f(self, current_user, *args, **kwargs)
@@ -45,7 +55,7 @@ def _guard(f):
 
 @rest_api.route(f'{BASE}/status')
 class DealerSalesStatus(Resource):
-    @_guard
+    @_guard(roles=UPLOAD_ROLES)
     def get(self, current_user):
         return {'success': True, 'feeds': svc.feed_status(svc.ebco_company_id())}, 200
 
@@ -66,7 +76,7 @@ class DealerSalesProducts(Resource):
 
 @rest_api.route(f'{BASE}/upload')
 class DealerSalesUpload(Resource):
-    @_guard
+    @_guard(roles=UPLOAD_ROLES)
     def post(self, current_user):
         f = request.files.get('file')
         if not f:

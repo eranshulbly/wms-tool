@@ -19,6 +19,7 @@ import {
 import { IconChevronDown, IconChevronRight } from '@tabler/icons';
 import { getDealerSales, getDealerSalesProducts, getDealerSalesStatus, uploadDealerSales } from '../../../services/dealerSalesService';
 import { UploadRow } from '../../dms-uploads/DmsFeedUpload';
+import { DMS_REPORTS } from '../../../ui-component/DmsReportLink';
 import ProductTable from './ProductTable';
 
 // Analytics → Dealer Monthly Sales (Ebco): each dealer's orders by month, in every order
@@ -31,7 +32,7 @@ import ProductTable from './ProductTable';
 export const FEED_DEF = {
   feed: 'order_fulfilment',
   label: 'Order vs Fulfilment',
-  hint: "DMS → Order vs Fulfilment report (.csv), last 30 days. Adds new orders and updates the ones already here; nothing is removed.",
+  report: DMS_REPORTS.order_fulfilment,
   accept: '.csv,.xlsx',
   upload: uploadDealerSales,
   replacedText: 'Orders already here updated, new ones added; all other orders kept.',

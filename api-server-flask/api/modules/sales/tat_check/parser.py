@@ -37,8 +37,10 @@ GRN_COLS = ['Bill_No', 'Invoice_No', 'Sku_code', 'Sku', 'primary_stock_quantity_
 # names the second occurrence '<name> #2'.
 DISPATCH_COLS = ['Profit Center', 'Billing Date', 'Billing Document', 'Product',
                  'Product #2', 'Doc. Reference ID', 'Sales Volume Qty']
+# 'Sales Document Type' is required, to know the sheet, but not kept: nothing reads it (the
+# sheet used to carry 'Sales Document Item' there; tat_pending.sales_doc_item stays blank).
 PENDING_COLS = ['Plant Name', 'Order date', 'PO Number', 'Sales Document',
-                'Sales Document Item', 'Product', 'Product Description', 'Order Quantity',
+                'Sales Document Type', 'Product', 'Product Description', 'Order Quantity',
                 'Delivered Quantity', 'Open Dlv Quantity']
 
 
@@ -211,7 +213,7 @@ def parse_dispatch_pending(data, filename):
             'order_date': _date(r.get('Order date')),
             'po_number': _s(r.get('PO Number')),
             'sales_doc': _s(r.get('Sales Document')),
-            'sales_doc_item': _s(r.get('Sales Document Item')),
+            'sales_doc_item': '',
             'sku_code': code,
             'sku_name': _s(r.get('Product Description')),
             'order_qty': _num(r.get('Order Quantity')),

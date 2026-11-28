@@ -1,0 +1,45 @@
+# -*- encoding: utf-8 -*-
+"""Order Fulfilment API (Order Tracking, Ebco only — the server works out the company).
+Admin and the Ebco ops manager.
+
+  GET  /api/order-fulfilment/report   each dealer's open DMS orders, checked against stock
+"""
+
+from functools import wraps
+
+from flask import request
+from flask_restx import Resource
+
+from api.extensions import rest_api
+from api.core.auth import token_required, active_required
+from api.core.logging import get_logger
+from api.shared.db_manager import _OPS_MANAGER_ROLE_NAME
+from api.modules.sales.order_fulfilment import service as svc
+
+logger = get_logger(__name__)
+
+BASE = '/api/order-fulfilment'
+# The React route lets the same roles in (EXTRA_ROLES_FOR_PATH in utils/roleScope.js).
+ROLES = {'admin', _OPS_MANAGER_ROLE_NAME}
+
+
+def _guard(f):
+    @wraps(f)
+    def wrapper(self, current_user, *args, **kwargs):
+        if not current_user or current_user.role not in ROLES:
+            return {'success': False, 'msg': 'Admin access required.'}, 403
+        try:
+            return f(self, current_user, *args, **kwargs)
+        except svc.OrderFulfilmentError as e:
+            return {'success': False, 'msg': str(e)}, 400
+        except Exception:
+            logger.exception('order-fulfilment %s %s failed', request.method, request.path)
+            return {'success': False, 'msg': 'Something went wrong. See logs.'}, 500
+    return token_required(active_required(wrapper))
+
+
+@rest_api.route(f'{BASE}/report')
+class OrderFulfilmentReport(Resource):
+    @_guard
+    def get(self, current_user):
+        return {'success': True, **svc.report(svc.ebco_company_id())}, 200

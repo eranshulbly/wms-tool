@@ -43,6 +43,7 @@ def register_all_routes():
     from ..modules.sales.beat_outstanding import router as _beat_outstanding_router  # noqa: F401
     from ..modules.sales.dealer_payments import router as _dealer_payments  # noqa: F401
     from ..modules.sales.dealer_sales import router as _dealer_sales  # noqa: F401
+    from ..modules.sales.order_fulfilment import router as _order_fulfilment  # noqa: F401
 
     # Mobile API (/api/v1/*) — ported from wms-v2-backend, see docs/V2_API_PORT.md
     from ..modules.platform.user_auth import router_v1 as _v1_auth_router        # noqa: F401

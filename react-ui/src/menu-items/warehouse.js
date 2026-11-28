@@ -1,8 +1,8 @@
 // Order Tracking menu group — order upload, invoicing, and the manage/track table.
 
-import { IconFileUpload, IconTable, IconDashboard, IconPackage, IconClipboardList, IconFileDownload } from '@tabler/icons';
+import { IconFileUpload, IconTable, IconDashboard, IconPackage, IconClipboardList, IconFileDownload, IconChecklist } from '@tabler/icons';
 
-const icons = { IconFileUpload, IconTable, IconDashboard, IconPackage, IconClipboardList, IconFileDownload };
+const icons = { IconFileUpload, IconTable, IconDashboard, IconPackage, IconClipboardList, IconFileDownload, IconChecklist };
 
 // ==============================|| ORDER TRACKING MENU ITEMS ||============================== //
 
@@ -20,11 +20,13 @@ const warehouse = {
             breadcrumbs: false
         },
         {
-            id: 'submitted-orders',
-            title: 'Submitted Orders',
+            // In place of Submitted Orders (whose page and route stay, for the part-convertor
+            // role that lands on it). Admin and the Ebco ops manager (the route and API).
+            id: 'order-fulfilment',
+            title: 'Order Fulfilment',
             type: 'item',
-            url: '/warehouse/submitted-orders',
-            icon: icons.IconClipboardList,
+            url: '/warehouse/order-fulfilment',
+            icon: icons.IconChecklist,
             breadcrumbs: false
         },
         {
