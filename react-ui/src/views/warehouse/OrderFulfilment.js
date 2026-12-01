@@ -104,6 +104,19 @@ const OrderFulfilment = () => {
       .filter((d) => d.orders.length);
   }, [report, show, search, filters]);
 
+  // Totals of the orders on screen, after the status chips, search and column filters.
+  const shown = useMemo(() => {
+    const t = { orders: 0, value: 0, fill: 0 };
+    dealers.forEach((d) =>
+      d.orders.forEach((o) => {
+        t.orders += 1;
+        t.value += o.value || 0;
+        t.fill += o.fill_value || 0;
+      })
+    );
+    return t;
+  }, [dealers]);
+
   const toggle = (k) => setShow((s) => (s.includes(k) ? s.filter((x) => x !== k) : [...s, k]));
   const counts = report?.counts || {};
   const COLS = 8;
@@ -144,7 +157,8 @@ const OrderFulfilment = () => {
           ))}
           {report && (
             <Typography variant="body2" sx={{ ml: 1 }}>
-              <b>{counts.full || 0}</b> order{counts.full === 1 ? '' : 's'} can be filled now · {money(report.full_value)}
+              <b>{shown.orders}</b> order{shown.orders === 1 ? '' : 's'} · Order Amount <b>{money(shown.value)}</b> · Fulfillable{' '}
+              <b>{money(shown.fill)}</b> · Not fulfillable <b>{money(shown.value - shown.fill)}</b>
             </Typography>
           )}
           <TextField
