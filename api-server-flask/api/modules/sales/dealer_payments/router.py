@@ -15,6 +15,8 @@ out itself. Admin only on Ebco.
   POST /api/dealer-payments/payments/<id>/cancel
   GET  /api/dealer-payments/payments/<id>/proof
   PUT  /api/dealer-payments/manual-checks/<id>  {reviewed, note}
+  POST /api/dealer-payments/manual-checks/<id>/assign  {dealer_id}: an unmapped cheque's
+                                                party name belongs to this dealer, from now on
   POST /api/dealer-payments/process             re-run processing (Refresh)
   GET  /api/dealer-payments/dealers/<id>        one dealer in detail: bills, payments, cheques
   GET  /api/dealer-payments/export/outstanding  the Tally-style Outstanding workbook (.xlsx)
@@ -162,6 +164,16 @@ class DptManualCheck(Resource):
         return {'success': True, **svc.set_review(svc.company_id(), check_id,
                                                   bool(body.get('reviewed')), body.get('note'),
                                                   _user(current_user))}, 200
+
+
+@rest_api.route(f'{BASE}/manual-checks/<int:check_id>/assign')
+class DptManualCheckAssign(Resource):
+    @_guard
+    def post(self, current_user, check_id):
+        body = request.get_json(silent=True) or {}
+        return {'success': True, **svc.assign_cheque(svc.company_id(), check_id,
+                                                     str(body.get('dealer_id') or ''),
+                                                     _user(current_user))}, 200
 
 
 @rest_api.route(f'{BASE}/process')

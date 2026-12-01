@@ -378,6 +378,34 @@ def test_cheque_fitting_two_dealers_goes_to_manual_check():
     assert R.manual_check_flags(unmapped=unmapped)[0]['flag_type'] == R.FLAG_UNMAPPED_CHEQUE
 
 
+def _two_ram_pharmas():
+    return [{'dealer_id': 'CAD-001', 'tally_ledger_name': 'Ram Pharma | Cadila | Bareilly', 'dealer_name': 'Ram Pharma',
+             'town': 'Bareilly', 'cheque_system_name': ''},
+            {'dealer_id': 'CAD-002', 'tally_ledger_name': 'Ram Pharma | Cadila | Badaun', 'dealer_name': 'Ram Pharma',
+             'town': 'Badaun', 'cheque_system_name': ''}]
+
+
+def test_unmapped_cheque_lists_the_dealers_it_fits():
+    _m, unmapped, _o = R.map_cheques([_chq('1', 'RAM PHARMA', 10, AS_OF)], _two_ram_pharmas())
+    want = [{'dealer_id': 'CAD-002', 'label': 'Ram Pharma (Badaun)'},
+            {'dealer_id': 'CAD-001', 'label': 'Ram Pharma (Bareilly)'}]
+    assert unmapped[0]['candidates'] == want
+    flag = R.manual_check_flags(unmapped=unmapped)[0]
+    assert flag['candidates'] == want
+    # the fingerprint is unchanged, so a flag raised before keeps its Reviewed state
+    assert flag['fingerprint'] == 'chq|1|SBI|RAM PHARMA|10'
+
+
+def test_assigned_party_name_maps_the_cheque_and_later_ones():
+    cheques = [_chq('1', 'RAM PHARMA', 10, AS_OF), _chq('2', 'RAM PHARMA', 20, AS_OF)]
+    mapped, unmapped, other = R.map_cheques(cheques, _two_ram_pharmas(), {'RAM PHARMA': 'CAD-002'})
+    assert [(c['cheque_no'], c['dealer_id']) for c in mapped] == [('1', 'CAD-002'), ('2', 'CAD-002')]
+    assert not unmapped and not other
+    # an assignment to a dealer that no longer exists is ignored
+    _m, unmapped, _o = R.map_cheques(cheques[:1], _two_ram_pharmas(), {'RAM PHARMA': 'CAD-999'})
+    assert len(unmapped) == 1
+
+
 def test_wareops_rows_keep_cadila_payee_and_map_statuses():
     rows = [{'cheque_number': '000963', 'cheque_date': AS_OF, 'amount': 100, 'dealer_name': 'RISHIKA PHARMA ',
              'bank_name': 'SBI', 'payee_name': 'ANMOL ASSOCIATES', 'status': s}

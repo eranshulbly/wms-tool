@@ -8,6 +8,7 @@
   dpt_receipt            Export 2 receipts; each upload replaces its date window
   dpt_payment            payments logged in the app (BT / cash)
   dpt_manual_check       flags for a person to review; they never change a balance
+  dpt_cheque_party       a cheque party name tied to one dealer from Manual check
 
 Ledger names are stored with utf8mb4_0900_bin — binary and NO PAD — so MySQL compares
 them exactly as Tally writes them: case, inner spaces and trailing spaces all count.
@@ -174,3 +175,18 @@ CREATE TABLE IF NOT EXISTS dpt_exec_beat (
     UNIQUE KEY uq_dpt_exec_beat (company_id, se_name, beat_name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 """, order=127)
+
+
+# A cheque-system party name that fits more than one dealer, tied to one by a person from
+# Manual check (service.assign_cheque). map_cheques takes these as exact matches, so later
+# cheques under the same party name go to that dealer too.
+register_table("dpt_cheque_party", f"""
+CREATE TABLE IF NOT EXISTS dpt_cheque_party (
+    company_id    INT NOT NULL,
+    party_name    VARCHAR(255) {_EXACT} NOT NULL,
+    dealer_id     VARCHAR(16)  NOT NULL,
+    assigned_by   VARCHAR(100) NOT NULL DEFAULT '',
+    assigned_on   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (company_id, party_name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+""", order=128)

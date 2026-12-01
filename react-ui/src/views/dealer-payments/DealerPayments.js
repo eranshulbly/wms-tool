@@ -27,6 +27,7 @@ import {
 } from '@material-ui/core';
 import { IconDownload, IconFileInvoice, IconPlus, IconRefresh, IconUpload, IconX } from '@tabler/icons';
 import {
+  assignCheque,
   downloadOutstanding,
   errMsg,
   getScreen,
@@ -163,6 +164,37 @@ export const FileRow = ({ def, last, onDone }) => {
           ))}
         </Alert>
       )}
+    </Box>
+  );
+};
+
+// An Unmapped cheque fits more than one dealer: pick whose it is. The choice holds for later
+// cheques under the same party name too (service.assign_cheque).
+const AssignCell = ({ item, onChanged }) => {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const pick = async (dealerId) => {
+    if (!dealerId) return;
+    setBusy(true);
+    setErr('');
+    try {
+      await assignCheque(item.id, dealerId);
+      onChanged();
+    } catch (e) {
+      setErr(errMsg(e, 'Could not assign the cheque.'));
+      setBusy(false);
+    }
+  };
+  return (
+    <Box>
+      <Typography variant="body2">{item.details.party_name}</Typography>
+      <TextField select size="small" label="Assign to" value="" disabled={busy}
+        onChange={(e) => pick(e.target.value)} sx={{ mt: 1, minWidth: 220 }}
+        helperText={err || 'Later cheques from this name go there too'} error={!!err}>
+        {item.details.candidates.map((c) => (
+          <MenuItem key={c.dealer_id} value={c.dealer_id}>{c.label}</MenuItem>
+        ))}
+      </TextField>
     </Box>
   );
 };
@@ -456,7 +488,13 @@ const DealerPayments = () => {
                   <TableRow key={m.id} sx={m.reviewed ? { opacity: 0.6 } : undefined}>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>{m.type_label}</TableCell>
                     <TableCell>
-                      {m.dealer_name ? `${m.dealer_name}${m.town ? ` (${m.town})` : ''}` : m.details.party_name || '—'}
+                      {m.flag_type === 'unmapped_cheque' && !m.reviewed && (m.details.candidates || []).length ? (
+                        <AssignCell item={m} onChanged={load} />
+                      ) : m.dealer_name ? (
+                        `${m.dealer_name}${m.town ? ` (${m.town})` : ''}`
+                      ) : (
+                        m.details.party_name || '—'
+                      )}
                     </TableCell>
                     <TableCell>{(m.details.vouchers || []).join(', ') || '—'}</TableCell>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>{(m.details.dates || []).filter(Boolean).map(fmtDate).join(', ') || '—'}</TableCell>

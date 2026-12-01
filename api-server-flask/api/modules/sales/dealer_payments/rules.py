@@ -93,6 +93,12 @@ def new_dealers(known_dealers, party_names, prefix='CAD-'):
     return out
 
 
+def dealer_label(dealer):
+    """"Name (Town)" — how the screens name a dealer."""
+    name = dealer.get('dealer_name') or dealer.get('tally_ledger_name') or dealer['dealer_id']
+    return f"{name} ({dealer['town']})" if dealer.get('town') else name
+
+
 def cheque_name(dealer):
     """The name a dealer goes by in the cheque system: Cheque System Name, else the ledger name."""
     return dealer.get('cheque_system_name') or dealer['tally_ledger_name']
@@ -284,17 +290,21 @@ def name_key(name):
     return ''.join(w[:-1] if len(w) >= 4 and w.endswith('S') and not w.endswith('SS') else w for w in words)
 
 
-def map_cheques(cheques, dealers):
-    """Attach dealer_id to each cheque. A dealer's Cheque System Name matches exactly; failing
-    that, the cheque's party name matches a dealer by name_key of its Cheque System Name or
-    Tally ledger name.
+def map_cheques(cheques, dealers, assigned=None):
+    """Attach dealer_id to each cheque. A party name a person assigned from Manual check
+    (`assigned`, {party_name: dealer_id}) or a dealer's Cheque System Name matches exactly;
+    failing that, the cheque's party name matches a dealer by name_key of its Cheque System
+    Name or Tally ledger name.
 
     Returns (mapped, unmapped, other):
       mapped    cheques tied to one dealer
-      unmapped  cheques whose name fits two or more dealers — a person must decide (Manual check)
+      unmapped  cheques whose name fits two or more dealers — a person must decide (Manual
+                check); each carries `candidates`, [{dealer_id, label}] of those dealers
       other     cheques matching no Cadila dealer at all. The cheque system serves other
                 businesses under the same payee, so these are counted, not flagged."""
     exact = {d['cheque_system_name']: d['dealer_id'] for d in dealers if d.get('cheque_system_name')}
+    known = {d['dealer_id']: d for d in dealers}
+    exact.update({name: i for name, i in (assigned or {}).items() if i in known})
     by_key = {}
     for d in dealers:
         for k in {name_key(cheque_name(d)), name_key(d['tally_ledger_name'])}:
@@ -306,7 +316,9 @@ def map_cheques(cheques, dealers):
         if not dealer_id:
             ids = by_key.get(name_key(c['party_name']), set())
             if len(ids) > 1:
-                unmapped.append(c)
+                unmapped.append({**c, 'candidates': sorted(
+                    ({'dealer_id': i, 'label': dealer_label(known[i])} for i in ids),
+                    key=lambda x: (x['label'].casefold(), x['dealer_id']))})
                 continue
             dealer_id = next(iter(ids), None)
         if dealer_id:
@@ -360,7 +372,7 @@ def manual_check_flags(*, duplicates=(), credits=None, ambiguous=None, unmapped=
             'flag_type': FLAG_UNMAPPED_CHEQUE, 'dealer_id': None,
             'fingerprint': f"chq|{c['cheque_no']}|{c['bank']}|{c['party_name']}|{c['amount']}",
             'vouchers': [c['cheque_no']], 'dates': [c['cheque_date']], 'amounts': [c['amount']],
-            'party_name': c['party_name'],
+            'party_name': c['party_name'], 'candidates': c.get('candidates', []),
             'reason': (f"Cheque {c['cheque_no']} ({c['bank']}) from \"{c['party_name']}\" fits more than one "
                        f"dealer, so it was not counted in PDCs held. Check whose cheque it is."),
         })

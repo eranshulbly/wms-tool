@@ -350,7 +350,7 @@ def fetch_cheques(company_id, dealer_list, today, read=False):
     got = _read_cheques(company_id, today) if read else _CHEQUE_CACHE.get(company_id)
     if got is None:
         return [], [], [], 'Cheques are read when you open the Dealer Payments tile; open it again to read them.', None
-    mapped, unmapped, other = R.map_cheques(got['cheques'], dealer_list)
+    mapped, unmapped, other = R.map_cheques(got['cheques'], dealer_list, cheque_parties(company_id))
     return mapped, unmapped, other, got['error'], got['read_at']
 
 
@@ -456,6 +456,46 @@ def manual_checks(company_id, include_reviewed=False):
         r['reviewed'] = bool(r['reviewed'])
         r['type_label'] = R.FLAG_LABELS.get(r['flag_type'], r['flag_type'])
     return rows
+
+
+def cheque_parties(company_id):
+    """{party_name: dealer_id}: cheque party names a person tied to a dealer (assign_cheque)."""
+    rows = mysql_manager.execute_query(
+        'SELECT party_name, dealer_id FROM dpt_cheque_party WHERE company_id = %s', (company_id,)) or []
+    return {r['party_name']: r['dealer_id'] for r in rows}
+
+
+def assign_cheque(company_id, check_id, dealer_id, user):
+    """An Unmapped cheque item: its party name belongs to `dealer_id`, one of the dealers it
+    fits. Stored by party name, so this cheque and later ones under that name map to the
+    dealer; the item is marked reviewed with who it went to. The dealer screen picks it up
+    on its next load, from the cheques already read."""
+    rows = mysql_manager.execute_query(
+        'SELECT flag_type, details FROM dpt_manual_check WHERE id = %s AND company_id = %s',
+        (int(check_id), company_id))
+    if not rows:
+        raise DealerPaymentsError('No such manual-check item.')
+    if rows[0]['flag_type'] != R.FLAG_UNMAPPED_CHEQUE:
+        raise DealerPaymentsError('Only an unmapped cheque can be assigned to a dealer.')
+    details = json.loads(rows[0]['details']) if rows[0]['details'] else {}
+    party = details.get('party_name') or ''
+    pick = next((c for c in details.get('candidates') or [] if c.get('dealer_id') == dealer_id), None)
+    if not party or not pick:
+        raise DealerPaymentsError('Pick one of the dealers this cheque fits. '
+                                  'Reopen the Dealer Payments tile if the list is empty.')
+    with mysql_manager.get_cursor() as cur:
+        cur.execute(
+            """INSERT INTO dpt_cheque_party (company_id, party_name, dealer_id, assigned_by)
+               VALUES (%s,%s,%s,%s)
+               ON DUPLICATE KEY UPDATE dealer_id = VALUES(dealer_id), assigned_by = VALUES(assigned_by),
+                   assigned_on = CURRENT_TIMESTAMP""",
+            (company_id, party, dealer_id, (user or '')[:100]))
+        cur.execute(
+            """UPDATE dpt_manual_check SET reviewed = 1, review_note = %s, reviewed_by = %s,
+                   reviewed_on = CURRENT_TIMESTAMP
+               WHERE id = %s AND company_id = %s""",
+            (f"Assigned to {pick['label']}"[:500], (user or '')[:100], int(check_id), company_id))
+    return {'id': int(check_id), 'dealer_id': dealer_id, 'party_name': party, 'label': pick['label']}
 
 
 def set_review(company_id, check_id, reviewed, note, user):

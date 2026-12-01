@@ -38,6 +38,10 @@ export const getProof = (id) =>
 
 export const setReviewed = (id, reviewed, note) => data(api.put(`dealer-payments/manual-checks/${id}`, { reviewed, note }));
 
+// An Unmapped cheque: its party name belongs to this dealer — this cheque and later ones.
+export const assignCheque = (id, dealerId) =>
+  data(api.post(`dealer-payments/manual-checks/${id}/assign`, { dealer_id: dealerId }));
+
 export const reprocess = () => data(api.post('dealer-payments/process'));
 
 export const errMsg = (e, fallback) => e?.response?.data?.msg || e?.message || fallback;
