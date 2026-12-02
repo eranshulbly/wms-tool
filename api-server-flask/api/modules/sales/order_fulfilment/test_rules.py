@@ -49,6 +49,15 @@ def test_a_later_order_is_full_when_an_older_one_cannot_be():
     assert (a['fill'], a['short'], b['fill'], b['short']) == (0, 5, 1, 1)
 
 
+def test_an_order_on_hold_takes_nothing_and_frees_its_stock():
+    # order 10 would take all of A; on hold, order 11 gets it instead
+    orders = R.open_orders([_line('10', D1, 'A', 5), _line('11', D2, 'A', 5)])
+    out, left = R.allocate(orders, {'A': 5}, held={'10'})
+    assert [(o['order_id'], o['status']) for o in out] == [('10', R.HELD), ('11', R.FULL)]
+    assert (out[0]['lines'][0]['fill'], out[0]['lines'][0]['short']) == (0.0, 5.0)
+    assert out[0]['fill_value'] == 0 and left == {'A': 0}
+
+
 def test_nothing_in_stock_and_order_numbers_sort_as_numbers():
     orders = R.open_orders([_line('9', D3, 'Z', 1), _line('10', D3, 'Z', 1)])
     out, _ = R.allocate(orders, {})

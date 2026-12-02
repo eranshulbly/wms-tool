@@ -13,12 +13,15 @@ The rules, as agreed:
   4. Then, oldest first again, from what the full orders left: an order some of whose
      lines can be filled is PARTIAL and takes, line by line, what there is; an order
      none of whose lines can be filled at all is NONE.
+  5. An order put ON HOLD on the page takes no stock at all: it is HELD, and what it
+     would have taken is left for the other orders. It stays held until released.
 
 Nothing here reads the database."""
 
 FULL = 'full'
 PARTIAL = 'partial'
 NONE = 'none'
+HELD = 'held'
 
 OPEN_STATES = ('placed', 'accepted', 'partialfulfilled')
 
@@ -53,21 +56,28 @@ def open_orders(lines):
     return orders
 
 
-def allocate(orders, stock):
+def allocate(orders, stock, held=()):
     """Each order with its status and, per line, `fill` (what the stock gives it) and
-    `short`; and the stock left. `stock` {sku code: pieces}."""
+    `short`; and the stock left. `stock` {sku code: pieces}; `held` the order ids on hold,
+    which take nothing."""
+    held = {str(h) for h in held}
     left = {}
     for c, q in stock.items():
         left[_code(c)] = left.get(_code(c), 0.0) + float(q or 0)
     ordered = sorted(orders.values(), key=_order_key)
     for o in ordered:
+        if str(o['order_id']) in held:
+            o['status'] = HELD
+            for l in o['lines']:
+                l['fill'], l['short'] = 0.0, l['need']
+            continue
         if all(left.get(_code(l['sku_code']), 0.0) >= l['need'] for l in o['lines']):
             o['status'] = FULL
             for l in o['lines']:
                 left[_code(l['sku_code'])] -= l['need']
                 l['fill'], l['short'] = l['need'], 0.0
     for o in ordered:
-        if o.get('status') == FULL:
+        if o.get('status') in (FULL, HELD):
             continue
         for l in o['lines']:
             have = max(0.0, left.get(_code(l['sku_code']), 0.0))

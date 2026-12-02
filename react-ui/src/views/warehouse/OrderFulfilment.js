@@ -2,6 +2,7 @@ import React, { Fragment, useCallback, useEffect, useMemo, useState } from 'reac
 import {
   Alert,
   Box,
+  Button,
   Chip,
   CircularProgress,
   Paper,
@@ -15,7 +16,7 @@ import {
   Typography,
 } from '@material-ui/core';
 import { IconChevronDown, IconChevronRight } from '@tabler/icons';
-import { getOrderFulfilment } from '../../services/orderFulfilmentService';
+import { getOrderFulfilment, setOrderHold } from '../../services/orderFulfilmentService';
 import { getDealerSalesStatus } from '../../services/dealerSalesService';
 import { getFeedStatus } from '../../services/tatCheckService';
 import { FEEDS, UploadRow } from '../dms-uploads/DmsFeedUpload';
@@ -25,7 +26,8 @@ import { FEED_DEF as ORDERS_FEED } from '../analytics/DealerMonthlySales';
 // by dealer. Open orders come from the DMS Order vs Fulfilment report, stock from the DMS
 // Inventory Report — both uploaded here (the same uploads as Dealer Monthly Sales and TAT
 // Check). Oldest order first: an order the stock can fill completely takes its stock, the
-// next order sees what is left (api/modules/sales/order_fulfilment/rules.py).
+// next order sees what is left (api/modules/sales/order_fulfilment/rules.py). An order put
+// on hold takes no stock, so what it would have taken goes to the others.
 
 const INVENTORY_FEED = FEEDS.find((f) => f.feed === 'inventory');
 
@@ -33,12 +35,15 @@ const STATUS = {
   full: { label: 'Can fill', color: 'success', hint: 'Every item is in stock' },
   partial: { label: 'Partly', color: 'warning', hint: 'Some items are in stock, some short' },
   none: { label: 'Nothing in stock', color: 'default', hint: 'None of its items is in stock' },
+  held: { label: 'On hold', color: 'secondary', hint: 'Takes no stock until released' },
 };
 const DMS_STATE = { placed: 'Placed', accepted: 'Accepted', partialfulfilled: 'Part fulfilled' };
 
 const nf = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
 const qf = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 const money = (v) => (v ? `₹${nf.format(v)}` : '—');
+const heldLabel = (h) =>
+  h ? `On hold${h.held_by ? ` by ${h.held_by}` : ''}${h.held_on ? `, ${new Date(h.held_on).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}` : '';
 const dateLabel = (iso) =>
   iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' }) : '';
 const errMsg = (e, fallback) => e?.response?.data?.msg || fallback;
@@ -61,7 +66,8 @@ const OrderFulfilment = () => {
   const [ordStatus, setOrdStatus] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [show, setShow] = useState(['full', 'partial']);
+  const [show, setShow] = useState(['full', 'partial', 'held']);
+  const [holding, setHolding] = useState('');
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState({});
   const [filters, setFilters] = useState({});
@@ -116,6 +122,16 @@ const OrderFulfilment = () => {
     );
     return t;
   }, [dealers]);
+
+  // Hold or release one order, then work the stock out again.
+  const hold = (o, on) => {
+    setHolding(o.order_id);
+    setError('');
+    setOrderHold(o.order_id, on)
+      .then(load)
+      .catch((e) => setError(errMsg(e, 'Could not change the hold.')))
+      .finally(() => setHolding(''));
+  };
 
   const toggle = (k) => setShow((s) => (s.includes(k) ? s.filter((x) => x !== k) : [...s, k]));
   const counts = report?.counts || {};
@@ -242,9 +258,21 @@ const OrderFulfilment = () => {
                             <TableCell align="right">{money(o.value)}</TableCell>
                             <TableCell align="right">{money(o.fill_value)}</TableCell>
                             <TableCell>
-                              <Chip size="small" label={st.label} color={st.color} title={st.hint} />
+                              <Chip size="small" label={st.label} color={st.color} title={o.hold ? heldLabel(o.hold) : st.hint} />
                             </TableCell>
-                            <TableCell />
+                            <TableCell align="right" onClick={(e) => e.stopPropagation()}>
+                              <Button
+                                size="small"
+                                variant={o.hold ? 'contained' : 'outlined'}
+                                color={o.hold ? 'secondary' : 'primary'}
+                                disabled={holding === o.order_id}
+                                onClick={() => hold(o, !o.hold)}
+                                title={o.hold ? `${heldLabel(o.hold)} — release it to give it stock again` : 'Put on hold: it takes no stock, so other orders can use it'}
+                                sx={{ whiteSpace: 'nowrap', minWidth: 76 }}
+                              >
+                                {holding === o.order_id ? <CircularProgress size={14} /> : o.hold ? 'Release' : 'Hold'}
+                              </Button>
+                            </TableCell>
                           </TableRow>
                           {isOpen && (
                             <TableRow>

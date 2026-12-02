@@ -3,6 +3,8 @@
 Admin and the Ebco ops manager.
 
   GET  /api/order-fulfilment/report   each dealer's open DMS orders, checked against stock
+  POST /api/order-fulfilment/hold     {order_id, hold: true|false} — put an order on hold
+                                      (it takes no stock) or release it
 """
 
 from functools import wraps
@@ -43,3 +45,13 @@ class OrderFulfilmentReport(Resource):
     @_guard
     def get(self, current_user):
         return {'success': True, **svc.report(svc.ebco_company_id())}, 200
+
+
+@rest_api.route(f'{BASE}/hold')
+class OrderFulfilmentHold(Resource):
+    @_guard
+    def post(self, current_user):
+        body = request.get_json(silent=True) or {}
+        user = getattr(current_user, 'username', None) or getattr(current_user, 'email', '') or ''
+        return {'success': True, **svc.set_hold(svc.ebco_company_id(), body.get('order_id'),
+                                                bool(body.get('hold')), user)}, 200

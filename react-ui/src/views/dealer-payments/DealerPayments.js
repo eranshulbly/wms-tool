@@ -359,6 +359,59 @@ const DealerPayments = () => {
       </Grid>
       {cheque.error && <Alert severity="warning" sx={{ mb: 1 }}>{cheque.error}</Alert>}
 
+      <Paper variant="outlined" sx={{ p: 2, borderRadius: 2, mb: 2 }}>
+        <Box display="flex" alignItems="center" sx={{ mb: 1 }}>
+          <Typography variant="subtitle1" sx={{ fontWeight: 600, flexGrow: 1 }}>
+            Manual check {(s.manual_checks || []).length ? <Chip size="small" label={(s.manual_checks || []).length} /> : null}
+          </Typography>
+          <FormControlLabel control={<Switch size="small" checked={showReviewed} onChange={(e) => setShowReviewed(e.target.checked)} />}
+            label="Show reviewed" />
+        </Box>
+        <Typography variant="caption" color="textSecondary" component="div" sx={{ mb: 1 }}>
+          Flags for a person to look at. They never change a balance.
+        </Typography>
+        {!(s.manual_checks || []).length ? (
+          <Typography variant="body2" color="textSecondary">Nothing to check.</Typography>
+        ) : (
+          <TableContainer>
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell sx={{ fontWeight: 600 }}>Type</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>Dealer</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>Voucher(s)</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>Dates</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>Amounts</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>Reason</TableCell>
+                  <TableCell />
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {(s.manual_checks || []).map((m) => (
+                  <TableRow key={m.id} sx={m.reviewed ? { opacity: 0.6 } : undefined}>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{m.type_label}</TableCell>
+                    <TableCell>
+                      {m.flag_type === 'unmapped_cheque' && !m.reviewed && (m.details.candidates || []).length ? (
+                        <AssignCell item={m} onChanged={load} />
+                      ) : m.dealer_name ? (
+                        `${m.dealer_name}${m.town ? ` (${m.town})` : ''}`
+                      ) : (
+                        m.details.party_name || '—'
+                      )}
+                    </TableCell>
+                    <TableCell>{(m.details.vouchers || []).join(', ') || '—'}</TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{(m.details.dates || []).filter(Boolean).map(fmtDate).join(', ') || '—'}</TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{(m.details.amounts || []).filter((a) => a !== null).map(inr).join(', ') || '—'}</TableCell>
+                    <TableCell>{m.reason}</TableCell>
+                    <TableCell><ReviewCell item={m} onChanged={load} /></TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
+      </Paper>
+
       {active && (
         <Box display="flex" alignItems="center" sx={{ gap: 1, mb: 0.5 }}>
           <Typography variant="body2" color="textSecondary">{rows.length} of {allRows.length} dealers</Typography>
@@ -456,58 +509,6 @@ const DealerPayments = () => {
         </Typography>
       )}
 
-      <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
-        <Box display="flex" alignItems="center" sx={{ mb: 1 }}>
-          <Typography variant="subtitle1" sx={{ fontWeight: 600, flexGrow: 1 }}>
-            Manual check {(s.manual_checks || []).length ? <Chip size="small" label={(s.manual_checks || []).length} /> : null}
-          </Typography>
-          <FormControlLabel control={<Switch size="small" checked={showReviewed} onChange={(e) => setShowReviewed(e.target.checked)} />}
-            label="Show reviewed" />
-        </Box>
-        <Typography variant="caption" color="textSecondary" component="div" sx={{ mb: 1 }}>
-          Flags for a person to look at. They never change a balance.
-        </Typography>
-        {!(s.manual_checks || []).length ? (
-          <Typography variant="body2" color="textSecondary">Nothing to check.</Typography>
-        ) : (
-          <TableContainer>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell sx={{ fontWeight: 600 }}>Type</TableCell>
-                  <TableCell sx={{ fontWeight: 600 }}>Dealer</TableCell>
-                  <TableCell sx={{ fontWeight: 600 }}>Voucher(s)</TableCell>
-                  <TableCell sx={{ fontWeight: 600 }}>Dates</TableCell>
-                  <TableCell sx={{ fontWeight: 600 }}>Amounts</TableCell>
-                  <TableCell sx={{ fontWeight: 600 }}>Reason</TableCell>
-                  <TableCell />
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {(s.manual_checks || []).map((m) => (
-                  <TableRow key={m.id} sx={m.reviewed ? { opacity: 0.6 } : undefined}>
-                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{m.type_label}</TableCell>
-                    <TableCell>
-                      {m.flag_type === 'unmapped_cheque' && !m.reviewed && (m.details.candidates || []).length ? (
-                        <AssignCell item={m} onChanged={load} />
-                      ) : m.dealer_name ? (
-                        `${m.dealer_name}${m.town ? ` (${m.town})` : ''}`
-                      ) : (
-                        m.details.party_name || '—'
-                      )}
-                    </TableCell>
-                    <TableCell>{(m.details.vouchers || []).join(', ') || '—'}</TableCell>
-                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{(m.details.dates || []).filter(Boolean).map(fmtDate).join(', ') || '—'}</TableCell>
-                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{(m.details.amounts || []).filter((a) => a !== null).map(inr).join(', ') || '—'}</TableCell>
-                    <TableCell>{m.reason}</TableCell>
-                    <TableCell><ReviewCell item={m} onChanged={load} /></TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        )}
-      </Paper>
 
       <Dialog open={!!detail} onClose={() => setDetail(null)} fullScreen={phone} fullWidth maxWidth="lg">
         <DialogTitle sx={{ display: 'flex', alignItems: 'center' }}>
