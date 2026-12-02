@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
   Alert,
   Box,
   Button,
@@ -7,67 +10,192 @@ import {
   CircularProgress,
   Grid,
   Paper,
+  Tab,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
   TableRow,
+  Tabs,
   TextField,
   Typography,
 } from '@material-ui/core';
-import { IconDownload } from '@tabler/icons';
-import { exportSchemeReport, getDealerSalesStatus, getSchemeReport } from '../../../services/dealerSalesService';
+import { IconChevronDown, IconDownload } from '@tabler/icons';
+import { exportSlabReport, getDealerSalesStatus, getSlabReport } from '../../../services/dealerSalesService';
 import { UploadRow } from '../../dms-uploads/DmsFeedUpload';
 import { FEED_DEF } from '../DealerMonthlySales';
 
-// Analytics → Scheme Tracker (Ebco): every dealer against a dealer scheme's slabs, from the
-// DMS Order vs Fulfilment report (the same upload as Dealer Monthly Sales). A dealer
-// qualifies on what is billed before GST, by billing date; each month must reach its share
-// of the slab on its own (sales/dealer_sales/scheme.py). Payment terms are not checked.
+// Analytics → Dealer Slab Tracker (Ebco; in Scheme Tracker's place, same address). Each
+// dealer's ORDER value before GST in Nov / Dec / Jan (by order date, rejected lines left
+// out) against the slab scheme, one tab per salesperson — the beats they own in Executive
+// Beats — and one for Unmapped. Rules: api/modules/sales/dealer_sales/slab.py.
 
-const STATUS = {
-  on_track: { label: 'On track', color: 'success', hint: 'Every month so far has reached its share of the slab' },
-  almost: { label: 'Almost there', color: 'warning', hint: 'Short this month by a quarter of its share or less' },
-  push: { label: 'Push', color: 'info', hint: 'Can still make a slab, but short this month' },
-  out: { label: 'Missed a month', color: 'default', hint: 'A month that is over missed its share of even the lowest slab' },
-};
+const STATUS_COLOR = { Achieved: 'success', 'On track': 'info', Missed: 'error' };
+const SLAB_KEYS = ['5L', '7.5L', '10L', '25L'];
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const monthLabel = (m) => `${MONTHS[Number(m.slice(5, 7)) - 1]}-${m.slice(2, 4)}`;
 const nf = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
-const money = (v) => (v ? `₹${nf.format(v)}` : '—');
-const lakh = (v) => `₹${new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(v / 100000)} L`;
+const money = (v) => (v === null || v === undefined || v === '' ? '' : `₹${nf.format(v)}`);
 const dateLabel = (iso) =>
-  iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' }) : '—';
+  iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 const errMsg = (e, fallback) => e?.response?.data?.msg || fallback;
 
-const SchemeTracker = () => {
-  const [report, setReport] = useState(null);
+const Stat = ({ label, value }) => (
+  <Grid item xs={6} md={3}>
+    <Box sx={{ border: '1px solid #e3e8ef', borderRadius: 2, p: 1.5 }}>
+      <Typography variant="caption" color="textSecondary">
+        {label}
+      </Typography>
+      <Typography variant="h4">{value}</Typography>
+    </Box>
+  </Grid>
+);
+
+const ReportPanel = ({ rep, months }) => {
+  const r = rep.report;
+  const cell = (v) => <TableCell align="right">{money(v)}</TableCell>;
+  return (
+    <Accordion variant="outlined" sx={{ mb: 2, borderRadius: 2, '&:before': { display: 'none' } }}>
+      <AccordionSummary expandIcon={<IconChevronDown size={18} />}>
+        <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+          Totals and checks
+        </Typography>
+        <Box sx={{ ml: 2 }}>
+          {r.checks.every((c) => c.ok) ? (
+            <Chip size="small" color="success" label="Totals add up" />
+          ) : (
+            <Chip size="small" color="error" label="Totals do not add up" />
+          )}
+        </Box>
+      </AccordionSummary>
+      <AccordionDetails>
+        <Typography variant="subtitle2" gutterBottom>
+          Per sheet (pre-GST)
+        </Typography>
+        <Table size="small" sx={{ mb: 2 }}>
+          <TableHead>
+            <TableRow>
+              <TableCell>Sheet</TableCell>
+              <TableCell align="right">Dealers</TableCell>
+              {months.map((m) => (
+                <TableCell key={m.month} align="right">
+                  {m.label}
+                </TableCell>
+              ))}
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {rep.sheets.map((s) => (
+              <TableRow key={s.name}>
+                <TableCell>{s.name}</TableCell>
+                <TableCell align="right">{s.count}</TableCell>
+                {months.map((m) => (
+                  <React.Fragment key={m.month}>{cell(s.totals[m.month])}</React.Fragment>
+                ))}
+              </TableRow>
+            ))}
+            <TableRow>
+              <TableCell sx={{ fontWeight: 700 }}>Total, pre-GST</TableCell>
+              <TableCell />
+              {months.map((m) => (
+                <TableCell key={m.month} align="right" sx={{ fontWeight: 700 }}>
+                  {money(r.totals_pre_gst[m.month])}
+                </TableCell>
+              ))}
+            </TableRow>
+            <TableRow>
+              <TableCell>Total, including GST</TableCell>
+              <TableCell />
+              {months.map((m) => (
+                <React.Fragment key={m.month}>{cell(r.totals_with_gst[m.month])}</React.Fragment>
+              ))}
+            </TableRow>
+            {r.excluded.map((x) => (
+              <TableRow key={x.dealer}>
+                <TableCell sx={{ color: 'text.secondary' }}>Excluded: {x.dealer} (in no total)</TableCell>
+                <TableCell />
+                {months.map((m) => (
+                  <TableCell key={m.month} align="right" sx={{ color: 'text.secondary' }}>
+                    {money(x[m.month])}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+
+        <Grid container spacing={2}>
+          <Grid item xs={12} md={6}>
+            <Typography variant="subtitle2" gutterBottom>
+              Dealers per qualified slab
+            </Typography>
+            <Box display="flex" gap={1} flexWrap="wrap" sx={{ mb: 2 }}>
+              {Object.entries(r.slab_counts).map(([k, n]) => (
+                <Chip key={k} size="small" variant="outlined" label={`${k}: ${n}`} />
+              ))}
+            </Box>
+            <Typography variant="subtitle2" gutterBottom>
+              Checks
+            </Typography>
+            {r.checks.map((c) => (
+              <Typography key={c.month} variant="body2" color={c.ok ? 'textPrimary' : 'error'}>
+                {months.find((m) => m.month === c.month)?.label}: sheets {money(c.sheets)} + excluded {money(c.excluded)} = all
+                non-rejected lines {money(c.all_lines)} {c.ok ? '✓' : '✗'}
+              </Typography>
+            ))}
+            <Typography variant="body2">
+              Fully billed orders checked: {r.billed_spot_check.orders}, off by more than ₹1:{' '}
+              {r.billed_spot_check.off_by_more_than_1} (largest gap ₹{r.billed_spot_check.largest_gap})
+            </Typography>
+            <Typography variant="body2">Lines with GST rate assumed (SKU never billed): {r.assumed_gst_lines}</Typography>
+            <Typography variant="body2">Orders up to: {dateLabel(rep.latest_order_date)}</Typography>
+          </Grid>
+          <Grid item xs={12} md={6}>
+            <Typography variant="subtitle2" gutterBottom>
+              Ordered in a scheme month, but every order rejected
+            </Typography>
+            {r.all_rejected.length ? (
+              r.all_rejected.map((x) => (
+                <Typography key={`${x.dealer}-${x.month}`} variant="body2">
+                  {x.dealer} · {months.find((m) => m.month === x.month)?.label} · {money(x.value)} rejected
+                </Typography>
+              ))
+            ) : (
+              <Typography variant="body2" color="textSecondary">
+                None
+              </Typography>
+            )}
+            {r.beat_clashes.length > 0 && (
+              <Alert severity="warning" sx={{ mt: 2 }}>
+                Beats owned by two executives in Executive Beats (dealers go to the first):{' '}
+                {r.beat_clashes.map((c) => `${c.beat} (${c.kept}, ${c.also})`).join('; ')}
+              </Alert>
+            )}
+          </Grid>
+        </Grid>
+      </AccordionDetails>
+    </Accordion>
+  );
+};
+
+const SlabTracker = () => {
+  const [rep, setRep] = useState(null);
   const [feeds, setFeeds] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [show, setShow] = useState(['on_track', 'almost', 'push']);
+  const [tab, setTab] = useState(0);
   const [search, setSearch] = useState('');
   const [exporting, setExporting] = useState(false);
-
-  const doExport = () => {
-    setExporting(true);
-    setError('');
-    exportSchemeReport(report?.scheme?.key)
-      .catch(() => setError('Could not export the scheme.'))
-      .finally(() => setExporting(false));
-  };
 
   const load = useCallback(() => {
     setLoading(true);
     setError('');
-    Promise.all([getSchemeReport(), getDealerSalesStatus()])
+    Promise.all([getSlabReport(), getDealerSalesStatus()])
       .then(([r, s]) => {
-        setReport(r);
+        setRep(r);
         setFeeds(s.feeds || []);
       })
-      .catch((e) => setError(errMsg(e, 'Could not load the scheme.')))
+      .catch((e) => setError(errMsg(e, 'Could not load the tracker.')))
       .finally(() => setLoading(false));
   }, []);
 
@@ -75,40 +203,50 @@ const SchemeTracker = () => {
     load();
   }, [load]);
 
-  const scheme = report?.scheme;
-  const all = useMemo(() => report?.dealers || [], [report]);
-  const counts = useMemo(() => {
-    const c = {};
-    all.forEach((d) => {
-      c[d.status] = (c[d.status] || 0) + 1;
-    });
-    return c;
-  }, [all]);
-  const bySlab = useMemo(() => {
-    const c = {};
-    all.forEach((d) => {
-      if (d.slab) c[d.slab.amount] = (c[d.slab.amount] || 0) + 1;
-    });
-    return c;
-  }, [all]);
+  const doExport = () => {
+    setExporting(true);
+    setError('');
+    exportSlabReport()
+      .catch(() => setError('Could not download the Excel.'))
+      .finally(() => setExporting(false));
+  };
+
+  const sheets = rep?.sheets || [];
+  const sheet = sheets[Math.min(tab, Math.max(sheets.length - 1, 0))];
+  const months = rep?.months || [];
   const dealers = useMemo(() => {
     const term = search.trim().toLowerCase();
-    return all.filter(
-      (d) => show.includes(d.status) && (!term || `${d.outlet_name} ${d.district}`.toLowerCase().includes(term))
+    return (sheet?.dealers || []).filter(
+      (d) => !term || `${d.dealer} ${d.beat} ${d.district} ${d.employee}`.toLowerCase().includes(term)
     );
-  }, [all, show, search]);
-  const toggle = (k) => setShow((s) => (s.includes(k) ? s.filter((x) => x !== k) : [...s, k]));
-  const curLabel = report?.current_month ? monthLabel(report.current_month) : null;
+  }, [sheet, search]);
+
+  const head = [
+    'Dealer',
+    'Beat',
+    ...(sheet?.unmapped ? ['District', 'Employee Name'] : []),
+    'Nov Order Value',
+    ...SLAB_KEYS.map((k) => `Nov Shortfall to ${k}`),
+    'Qualified Slab',
+    'Dec Order Value',
+    'Dec Target (30%)',
+    'Dec Shortfall',
+    'Jan Order Value',
+    'Jan Target (40%)',
+    'Jan Shortfall',
+    'Scheme Status',
+  ];
 
   return (
     <Box>
       <Typography variant="h3" gutterBottom>
-        Scheme Tracker
+        Dealer Slab Tracker
       </Typography>
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-        Which dealers a scheme&apos;s slabs already cover, and which are a little short this month, so they can be pushed
-        to buy more. Counts what is billed before GST, by billing date, from the DMS Order vs Fulfilment report. Each month
-        must reach its share of the slab on its own. Payment terms are not checked.
+        Each dealer&apos;s order value before GST, by order date (rejected orders left out), against the slabs of ₹5L, ₹7.5L,
+        ₹10L and ₹25L. November orders of 30% of a slab qualify the dealer for it (the highest one reached); December must
+        then reach 30% of that slab and January 40%. Dealers are on their latest beat, and each beat on the salesperson who
+        owns it in Executive Beats.
       </Typography>
 
       <Paper variant="outlined" sx={{ px: 2, mb: 2, borderRadius: 2 }}>
@@ -126,139 +264,115 @@ const SchemeTracker = () => {
         </Box>
       )}
 
-      {scheme && !loading && (
+      {rep && !loading && (
         <>
-          <Paper variant="outlined" sx={{ p: 2, mb: 2, borderRadius: 2 }}>
-            <Box display="flex" flexWrap="wrap" alignItems="baseline" gap={1} sx={{ mb: 1.5 }}>
-              <Typography variant="h4">{scheme.name}</Typography>
-              <Typography variant="body2" color="textSecondary">
-                {dateLabel(scheme.start)} to {dateLabel(scheme.end)} · monthly share{' '}
-                {scheme.months.map((m) => `${monthLabel(m.month)} ${Math.round(m.share * 100)}%`).join(', ')}
-                {curLabel ? ` · month under way: ${curLabel}` : ''} · billed up to {dateLabel(report.last_billed_date)}
-              </Typography>
-            </Box>
-            <Grid container spacing={1.5}>
-              {scheme.slabs.map((s) => (
-                <Grid item xs={6} md={3} key={s.amount}>
-                  <Box sx={{ border: '1px solid #e3e8ef', borderRadius: 2, p: 1.5, height: '100%' }}>
-                    <Typography variant="h4">{lakh(s.amount)}</Typography>
-                    <Typography variant="body2" color="textSecondary">
-                      {s.reward}
-                    </Typography>
-                    <Typography variant="subtitle2" sx={{ mt: 1 }}>
-                      {bySlab[s.amount] || 0} dealer{bySlab[s.amount] === 1 ? '' : 's'} on track
-                    </Typography>
-                  </Box>
-                </Grid>
-              ))}
-            </Grid>
-          </Paper>
+          <Box display="flex" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 2 }}>
+            <Typography variant="body2" color="textSecondary">
+              Orders up to {dateLabel(rep.latest_order_date)} ·{' '}
+              {months.map((m) => `${m.label} ${Math.round(m.share * 100)}%${m.finished ? ' (over)' : ''}`).join(' · ')}
+            </Typography>
+            <Button
+              variant="outlined"
+              size="small"
+              sx={{ ml: 'auto' }}
+              onClick={doExport}
+              disabled={exporting}
+              startIcon={exporting ? <CircularProgress size={14} /> : <IconDownload size={14} />}
+              title="A sheet per salesperson, and Unmapped"
+            >
+              Download Excel
+            </Button>
+          </Box>
 
-          <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
-            <Box display="flex" gap={1} flexWrap="wrap" alignItems="center" sx={{ mb: 2 }}>
-              {Object.entries(STATUS).map(([k, s]) => (
-                <Chip
-                  key={k}
-                  title={s.hint}
-                  label={`${s.label} (${counts[k] || 0})`}
-                  color={show.includes(k) ? (s.color === 'default' ? 'primary' : s.color) : 'default'}
-                  variant={show.includes(k) ? 'filled' : 'outlined'}
-                  onClick={() => toggle(k)}
-                />
+          <ReportPanel rep={rep} months={months} />
+
+          <Paper variant="outlined" sx={{ borderRadius: 2 }}>
+            <Tabs value={Math.min(tab, Math.max(sheets.length - 1, 0))} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons="auto">
+              {sheets.map((s) => (
+                <Tab key={s.name} label={`${s.name} (${s.count})`} />
               ))}
-              <TextField
-                size="small"
-                label="Search dealer"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                sx={{ ml: 'auto', minWidth: 220 }}
-              />
-              <Button
-                variant="outlined"
-                size="small"
-                onClick={doExport}
-                disabled={exporting || !all.length}
-                startIcon={exporting ? <CircularProgress size={14} /> : <IconDownload size={14} />}
-                title="Every dealer, all statuses, as an Excel file"
-              >
-                Export
-              </Button>
-            </Box>
-            <TableContainer sx={{ maxHeight: '68vh' }}>
-              <Table size="small" stickyHeader>
-                <TableHead>
-                  <TableRow>
-                    {['Dealer', 'District'].map((h) => (
-                      <TableCell key={h} sx={{ fontWeight: 600, bgcolor: '#fff' }}>
-                        {h}
-                      </TableCell>
-                    ))}
-                    {scheme.months.map((m) => (
-                      <TableCell
-                        key={m.month}
-                        align="right"
-                        sx={{ fontWeight: 600, bgcolor: m.month === report.current_month ? '#eef4ff' : '#fff' }}
-                      >
-                        {monthLabel(m.month)}
-                      </TableCell>
-                    ))}
-                    {['Total', 'On track for', 'Next slab', `Still to bill${curLabel ? ` in ${curLabel}` : ''}`, 'Open orders', 'Status'].map(
-                      (h) => (
-                        <TableCell key={h} align={h === 'Status' ? 'left' : 'right'} sx={{ fontWeight: 600, bgcolor: '#fff' }}>
-                          {h}
-                        </TableCell>
-                      )
-                    )}
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {dealers.map((d) => {
-                    const st = STATUS[d.status];
-                    return (
-                      <TableRow key={d.outlet_id} hover>
-                        <TableCell sx={{ fontWeight: 500 }}>{d.outlet_name}</TableCell>
-                        <TableCell sx={{ color: 'text.secondary' }}>{d.district}</TableCell>
-                        {d.billed.map((v, i) => (
+            </Tabs>
+            {sheet && (
+              <Box sx={{ p: 2 }}>
+                <Grid container spacing={1.5} sx={{ mb: 2 }}>
+                  {months.map((m) => (
+                    <Stat key={m.month} label={`${m.label} order value (pre-GST)`} value={money(sheet.totals[m.month]) || '₹0'} />
+                  ))}
+                  <Stat label="Dealers" value={sheet.count} />
+                </Grid>
+                <Box display="flex" sx={{ mb: 1.5 }}>
+                  <TextField
+                    size="small"
+                    label={sheet.unmapped ? 'Search dealer, district or employee' : 'Search dealer or beat'}
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    sx={{ ml: 'auto', minWidth: 260 }}
+                  />
+                </Box>
+                <TableContainer sx={{ maxHeight: '64vh' }}>
+                  <Table size="small" stickyHeader>
+                    <TableHead>
+                      <TableRow>
+                        {head.map((h, i) => (
                           <TableCell
-                            key={scheme.months[i].month}
-                            align="right"
-                            sx={{ bgcolor: scheme.months[i].month === report.current_month ? '#f5f8ff' : undefined }}
+                            key={h}
+                            align={i < (sheet.unmapped ? 4 : 2) || h === 'Qualified Slab' || h === 'Scheme Status' ? 'left' : 'right'}
+                            sx={{ fontWeight: 600, bgcolor: '#fff', whiteSpace: 'nowrap' }}
                           >
-                            {money(v)}
+                            {h}
                           </TableCell>
                         ))}
-                        <TableCell align="right" sx={{ fontWeight: 600 }}>
-                          {money(d.total)}
-                        </TableCell>
-                        <TableCell align="right">{d.slab ? `${lakh(d.slab.amount)} · ${d.slab.reward}` : '—'}</TableCell>
-                        <TableCell align="right">{d.next ? lakh(d.next.amount) : '—'}</TableCell>
-                        <TableCell align="right" sx={{ fontWeight: 600 }}>
-                          {d.next ? `${money(d.next.need)} of ${money(d.next.share)}` : '—'}
-                        </TableCell>
-                        <TableCell align="right" title="Accepted, not yet billed — before GST">
-                          {money(d.open_orders)}
-                        </TableCell>
-                        <TableCell>
-                          <Chip
-                            size="small"
-                            label={d.status === 'out' && d.missed ? `Missed ${monthLabel(d.missed)}` : st.label}
-                            color={st.color}
-                            title={st.hint}
-                          />
-                        </TableCell>
                       </TableRow>
-                    );
-                  })}
-                  {!dealers.length && (
-                    <TableRow>
-                      <TableCell colSpan={scheme.months.length + 8} sx={{ color: 'text.secondary' }}>
-                        {all.length ? 'No dealer matches.' : 'No orders yet — upload the DMS Order vs Fulfilment report above.'}
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </TableContainer>
+                    </TableHead>
+                    <TableBody>
+                      {dealers.map((d) => (
+                        <TableRow key={d.dealer} hover>
+                          <TableCell sx={{ fontWeight: 500 }}>{d.dealer}</TableCell>
+                          <TableCell sx={{ color: 'text.secondary' }}>{d.beat || '—'}</TableCell>
+                          {sheet.unmapped && (
+                            <>
+                              <TableCell sx={{ color: 'text.secondary' }}>{d.district || '—'}</TableCell>
+                              <TableCell sx={{ color: 'text.secondary' }}>{d.employee || '—'}</TableCell>
+                            </>
+                          )}
+                          <TableCell align="right" sx={{ fontWeight: 600 }}>
+                            {money(d.nov)}
+                          </TableCell>
+                          {SLAB_KEYS.map((k) => (
+                            <TableCell key={k} align="right" sx={{ color: d.nov_short[k] ? undefined : 'success.main' }}>
+                              {d.nov_short[k] ? money(d.nov_short[k]) : '✓'}
+                            </TableCell>
+                          ))}
+                          <TableCell sx={{ fontWeight: d.slab ? 600 : 400, color: d.slab ? undefined : 'text.secondary' }}>
+                            {d.slab_label}
+                          </TableCell>
+                          <TableCell align="right">{money(d.dec)}</TableCell>
+                          <TableCell align="right">{money(d.dec_target)}</TableCell>
+                          <TableCell align="right" sx={{ color: d.dec_short ? 'error.main' : undefined }}>
+                            {money(d.dec_short)}
+                          </TableCell>
+                          <TableCell align="right">{money(d.jan)}</TableCell>
+                          <TableCell align="right">{money(d.jan_target)}</TableCell>
+                          <TableCell align="right" sx={{ color: d.jan_short ? 'error.main' : undefined }}>
+                            {money(d.jan_short)}
+                          </TableCell>
+                          <TableCell>
+                            {d.status && <Chip size="small" label={d.status} color={STATUS_COLOR[d.status] || 'default'} />}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                      {!dealers.length && (
+                        <TableRow>
+                          <TableCell colSpan={head.length} sx={{ color: 'text.secondary' }}>
+                            {sheet.count ? 'No dealer matches.' : 'No dealer with orders in Nov, Dec or Jan.'}
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </Box>
+            )}
           </Paper>
         </>
       )}
@@ -266,4 +380,4 @@ const SchemeTracker = () => {
   );
 };
 
-export default SchemeTracker;
+export default SlabTracker;

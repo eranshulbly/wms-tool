@@ -107,3 +107,73 @@ def build_workbook(rows):
     wb.save(buf)
     return buf.getvalue()
 
+
+# ── TAT Check → Download: every SKU in stock, in transit or in PO ─────────────
+
+STOCK_COLUMNS = [  # (label, key, width, number)
+    ('SKU Code', 'sku_code', 24, False),
+    ('SKU Description', 'sku_name', 50, False),
+    ('Category', 'category', 24, False),
+    ('In Stock', 'stock', 11, True),
+    ('In Transit', 'transit', 11, True),
+    ('Expected Arrival', 'arrival', 22, False),
+    ('In PO', 'po', 11, True),
+    ('Status', 'status', 14, False),
+]
+
+
+def _arrival(r):
+    """'05-Dec-2026', or a range when the SKU is on invoices dispatched on different days."""
+    from datetime import date as _date
+    if not r.get('transit') or not r.get('eta'):
+        return ''
+    first, last = (_date.fromisoformat(str(d)[:10]) for d in (r['eta'], r.get('eta_last') or r['eta']))
+    return f'{first:%d-%b-%Y}' if first == last else f'{first:%d-%b-%Y} – {last:%d-%b-%Y}'
+
+
+def stock_workbook(rows, subtitle=''):
+    """The .xlsx bytes for service.stock_list rows: one sheet, a row per SKU, Excel filters
+    on every column, header frozen, totals (of the rows filtered in) at the foot."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'TAT Check'
+    labels = [c[0] for c in STOCK_COLUMNS]
+    ws.cell(row=1, column=1, value='SKUs in stock, in transit or in PO').font = Font(bold=True, size=14)
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(labels))
+    if subtitle:
+        ws.cell(row=2, column=1, value=subtitle).font = Font(italic=True, color='6B7280')
+    head = 3
+    for col, (label, _key, width, number) in enumerate(STOCK_COLUMNS, start=1):
+        c = ws.cell(row=head, column=col, value=label)
+        c.fill, c.font = HEAD_FILL, HEAD_FONT
+        c.alignment = Alignment(horizontal='right' if number else 'left', vertical='center')
+        ws.column_dimensions[c.column_letter].width = width
+    ws.row_dimensions[head].height = 20
+    for i, r in enumerate(rows, start=1):
+        n = head + i
+        values = {**r, 'arrival': _arrival(r)}
+        for col, (_label, key, _w, number) in enumerate(STOCK_COLUMNS, start=1):
+            c = ws.cell(row=n, column=col)
+            if number:
+                q = float(values.get(key) or 0)
+                c.value = int(q) if q.is_integer() else q
+                c.number_format = QTY_FORMAT
+            else:
+                _text(c, values.get(key) or '')
+            if i % 2 == 0:
+                c.fill = STRIPE_FILL
+    last = head + max(len(rows), 1)
+    total = last + 1
+    ws.cell(row=total, column=1, value=f'Total · {len(rows):,} SKUs')
+    for col, (_label, _key, _w, number) in enumerate(STOCK_COLUMNS, start=1):
+        c = ws.cell(row=total, column=col)
+        if number:
+            letter = c.column_letter
+            c.value = f'=SUBTOTAL(9,{letter}{head + 1}:{letter}{last})'
+            c.number_format = QTY_FORMAT
+        c.font, c.fill, c.border = Font(bold=True), TOTAL_FILL, Border(top=THIN)
+    ws.auto_filter.ref = f'A{head}:{ws.cell(row=last, column=len(labels)).coordinate}'
+    ws.freeze_panes = ws.cell(row=head + 1, column=3)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()

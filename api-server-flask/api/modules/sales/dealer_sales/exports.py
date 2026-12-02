@@ -1,65 +1,99 @@
 # -*- encoding: utf-8 -*-
-"""Scheme Tracker export (Analytics → Scheme Tracker → Export): every dealer against the
-scheme, one row each, the same columns as the screen, all statuses."""
+"""Dealer Slab Tracker export (Analytics → Dealer Slab Tracker → Download Excel): one sheet
+per salesperson and one for Unmapped, laid out as the tracker's spec asks.
+
+  Rows 1-5   User | name; Nov / Dec / Jan order value (₹, pre-GST); Dealers
+  Row 7      the column headers (Unmapped adds District and Employee Name after Beat)
+  Row 8 on   a dealer each, highest November order value first
+
+Every value is a number, not a formula. Dealer names are as cleaned (upper case)."""
 
 import io
 
 from openpyxl import Workbook
-from openpyxl.styles import Font, PatternFill
+from openpyxl.styles import Alignment, Font, PatternFill
 
-STATUS_LABEL = {'on_track': 'On track', 'almost': 'Almost there', 'push': 'Push', 'out': 'Missed a month'}
-_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+from api.modules.sales.dealer_sales import slab as SL
+
+HEAD_FILL = PatternFill('solid', fgColor='1F3A5F')
+HEAD_FONT = Font(bold=True, color='FFFFFF')
+# Indian grouping (5,13,905 / 1,23,45,678), whole rupees.
+INR = r'[>=10000000]##\,##\,##\,##0;[>=100000]##\,##\,##0;##,##0'
+_BAD_SHEET_CHARS = '[]:*?/\\'
 
 
-def month_label(m):
-    return f"{_MON[int(m[5:7]) - 1]}-{m[2:4]}"
+def _sheet_name(name, taken):
+    base = ''.join('-' if c in _BAD_SHEET_CHARS else c for c in name).strip()[:31] or 'Sheet'
+    out, n = base, 2
+    while out.lower() in taken:
+        out = f'{base[:27]} ({n})'
+        n += 1
+    taken.add(out.lower())
+    return out
 
 
-def scheme_workbook(rep):
-    """`rep` is service.scheme_report's result. Returns the .xlsx bytes."""
-    sch = rep['scheme']
-    months = [m['month'] for m in sch['months']]
-    cur = rep.get('current_month')
-    cur_label = month_label(cur) if cur else ''
+def _columns(unmapped):
+    cols = [('Dealer', lambda r: r['dealer'], 38), ('Beat', lambda r: r['beat'], 22)]
+    if unmapped:
+        cols += [('District', lambda r: r['district'], 18), ('Employee Name', lambda r: r['employee'], 20)]
+    cols += [('Nov Order Value', lambda r: r['nov'], 14)]
+    cols += [(f'Nov Shortfall to {lbl}', (lambda k: lambda r: r['nov_short'][k])(lbl), 13)
+             for lbl in (SL.SLAB_LABELS[s] for s in SL.SLABS)]
+    cols += [('Qualified Slab', lambda r: r['slab_label'], 13),
+             ('Dec Order Value', lambda r: r['dec'], 14), ('Dec Target (30%)', lambda r: r['dec_target'], 14),
+             ('Dec Shortfall', lambda r: r['dec_short'], 13),
+             ('Jan Order Value', lambda r: r['jan'], 14), ('Jan Target (40%)', lambda r: r['jan_target'], 14),
+             ('Jan Shortfall', lambda r: r['jan_short'], 13), ('Scheme Status', lambda r: r['status'], 13)]
+    return cols
+
+
+def _num(v):
+    if v is None or v == '':
+        return None
+    v = round(float(v), 2)
+    return int(v) if v.is_integer() else v
+
+
+def slab_workbook(rep):
+    """`rep` is service.slab_report's result. Returns the .xlsx bytes."""
     wb = Workbook()
-    ws = wb.active
-    ws.title = 'Scheme Tracker'
-    ws.append([sch['name']])
-    ws['A1'].font = Font(bold=True, size=13)
-    ws.append([f"{sch['start']} to {sch['end']} · monthly share "
-               + ', '.join(f"{month_label(m['month'])} {round(m['share'] * 100)}%" for m in sch['months'])
-               + f" · billed before GST up to {rep.get('last_billed_date') or '—'}"])
-    ws.append([])
-    head = (['Dealer', 'Outlet ID', 'District'] + [month_label(m) for m in months]
-            + ['Total', 'On track for', 'Reward', 'Next slab', 'Next reward',
-               f'Still to bill{" in " + cur_label if cur_label else ""}', 'Share of month',
-               'Open orders (before GST)', 'Status'])
-    ws.append(head)
-    fill = PatternFill('solid', fgColor='E8EEF7')
-    for c in ws[4]:
-        c.font = Font(bold=True)
-        c.fill = fill
-    for d in rep['dealers']:
-        slab, nxt = d.get('slab'), d.get('next')
-        status = STATUS_LABEL.get(d['status'], d['status'])
-        if d['status'] == 'out' and d.get('missed'):
-            status = f"Missed {month_label(d['missed'])}"
-        ws.append([d['outlet_name'], d['outlet_id'], d.get('district') or ''] + list(d['billed'])
-                  + [d['total'],
-                     slab['amount'] if slab else None, slab['reward'] if slab else None,
-                     nxt['amount'] if nxt else None, nxt['reward'] if nxt else None,
-                     nxt['need'] if nxt else None, nxt['share'] if nxt else None,
-                     d.get('open_orders') or 0, status])
-    money_cols = range(4, 4 + len(months) + 1)
-    for row in ws.iter_rows(min_row=5):
-        for i, c in enumerate(row, 1):
-            if i in money_cols or head[i - 1] in ('On track for', 'Next slab', 'Share of month',
-                                                   'Open orders (before GST)') or head[i - 1].startswith('Still to bill'):
-                c.number_format = '#,##,##0'
-    widths = [34, 12, 16] + [12] * len(months) + [13, 13, 30, 13, 30, 16, 14, 16, 16]
-    for i, w in enumerate(widths):
-        ws.column_dimensions[ws.cell(row=4, column=i + 1).column_letter].width = w
-    ws.freeze_panes = 'B5'
+    wb.remove(wb.active)
+    taken = set()
+    for sheet in rep['sheets']:
+        ws = wb.create_sheet(_sheet_name(sheet['name'], taken))
+        totals = sheet['totals']
+        top = [('User', sheet['name']),
+               ('Nov order value (₹, pre-GST)', _num(totals[SL.NOV])),
+               ('Dec order value (₹, pre-GST)', _num(totals[SL.DEC])),
+               ('Jan order value (₹, pre-GST)', _num(totals[SL.JAN])),
+               ('Dealers', sheet['count'])]
+        for i, (label, value) in enumerate(top, start=1):
+            ws.cell(row=i, column=1, value=label).font = Font(bold=True)
+            c = ws.cell(row=i, column=2, value=value)
+            if i in (2, 3, 4):
+                c.number_format = INR
+        cols = _columns(sheet['unmapped'])
+        head = 7
+        for col, (label, _get, width) in enumerate(cols, start=1):
+            c = ws.cell(row=head, column=col, value=label)
+            c.fill, c.font = HEAD_FILL, HEAD_FONT
+            c.alignment = Alignment(wrap_text=True, vertical='center')
+            ws.column_dimensions[c.column_letter].width = width
+        ws.row_dimensions[head].height = 32
+        for n, r in enumerate(sheet['dealers'], start=head + 1):
+            for col, (_label, get, _w) in enumerate(cols, start=1):
+                v = get(r)
+                c = ws.cell(row=n, column=col)
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    c.value = _num(v)
+                    c.number_format = INR
+                else:
+                    c.value = v if v not in (None, '') else None
+                    if isinstance(c.value, str) and c.value.startswith('='):
+                        c.data_type = 's'   # a name from the DMS is never a formula
+        last = head + max(len(sheet['dealers']), 1)
+        ws.auto_filter.ref = f'A{head}:{ws.cell(row=last, column=len(cols)).coordinate}'
+        ws.freeze_panes = ws.cell(row=head + 1, column=2)
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()

@@ -7,9 +7,9 @@ report was last uploaded and upload it (on Order Fulfilment, which reads it).
   GET  /api/dealer-sales/report    each dealer's orders by month and order state
   GET  /api/dealer-sales/products  each product's orders by month, order state and dealer
   POST /api/dealer-sales/upload    form field file (the DMS Order vs Fulfilment report)
-  GET  /api/dealer-sales/scheme    ?key= — every dealer against a scheme's slabs (Scheme
-                                   Tracker); the first scheme when no key
-  GET  /api/dealer-sales/scheme/export  ?key= — the same, as an .xlsx (all statuses)
+  GET  /api/dealer-sales/slab      Dealer Slab Tracker: each dealer's pre-GST order value in
+                                   the scheme months against the slabs, per salesperson
+  GET  /api/dealer-sales/slab/export  the same, as an .xlsx (a sheet per salesperson, Unmapped)
 """
 
 import io
@@ -85,18 +85,18 @@ class DealerSalesUpload(Resource):
         return {'success': True, 'result': out}, 200
 
 
-@rest_api.route(f'{BASE}/scheme')
-class DealerSalesScheme(Resource):
+@rest_api.route(f'{BASE}/slab')
+class DealerSalesSlab(Resource):
     @_guard
     def get(self, current_user):
-        return {'success': True, **svc.scheme_report(svc.ebco_company_id(), request.args.get('key'))}, 200
+        return {'success': True, **svc.slab_report(svc.ebco_company_id())}, 200
 
 
-@rest_api.route(f'{BASE}/scheme/export')
-class DealerSalesSchemeExport(Resource):
+@rest_api.route(f'{BASE}/slab/export')
+class DealerSalesSlabExport(Resource):
     @_guard
     def get(self, current_user):
-        rep = svc.scheme_report(svc.ebco_company_id(), request.args.get('key'))
-        name = f"Scheme_Tracker_{rep['scheme']['key']}_{rep['today']}.xlsx"
-        return send_file(io.BytesIO(exports.scheme_workbook(rep)), as_attachment=True, download_name=name,
+        rep = svc.slab_report(svc.ebco_company_id())
+        name = f"Dealer_Slab_Tracker_{rep['latest_order_date'] or 'empty'}.xlsx"
+        return send_file(io.BytesIO(exports.slab_workbook(rep)), as_attachment=True, download_name=name,
                          mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')

@@ -178,14 +178,6 @@ def build_products(rows, names, span):
     }
 
 
-# ── Scheme Tracker ───────────────────────────────────────────────────────────
-
-def today_ist():
-    """Today in India — the server clock is UTC."""
-    from datetime import timedelta
-    return (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
-
-
 def _names(company_id):
     """{outlet_id: {outlet_name, district}} as on each outlet's latest order."""
     rows = mysql_manager.execute_query(
@@ -199,59 +191,16 @@ def _names(company_id):
     return out
 
 
-def scheme_report(company_id, key=None, today=None):
-    """Every dealer against one scheme (scheme.progress): billed before GST in each scheme
-    month, the slab it is on track for, the next slab and what it still needs this month;
-    and its open orders (accepted, not yet billed — before GST at the line's GST rate,
-    18% where DMS gives none), which would count once billed."""
-    from api.modules.sales.dealer_sales import scheme as SC
+# ── Dealer Slab Tracker ──────────────────────────────────────────────────────
+
+def slab_report(company_id):
+    """Every dealer's pre-GST order value in the scheme months against the slabs, one
+    sheet per salesperson (Executive Beats) and one for Unmapped — sales/dealer_sales/slab.py."""
+    from api.modules.sales.dealer_sales import slab as SL
+    from api.modules.sales.beat_outstanding import service as bo
     ensure_tables()
-    sch = SC.scheme_by_key(key) if key else SC.SCHEMES[0]
-    if not sch:
-        raise DealerSalesError('No such scheme.')
-    today = today or today_ist()
-    billed = mysql_manager.execute_query(
-        """SELECT outlet_id, DATE_FORMAT(fulfilled_date, '%%Y-%%m') AS month, SUM(fulfilled_ex_gst) AS amt
-           FROM ds_order_line WHERE company_id = %s AND fulfilled_date BETWEEN %s AND %s
-           GROUP BY outlet_id, month""", (company_id, sch.start, sch.end)) or []
-    open_rows = mysql_manager.execute_query(
-        """SELECT outlet_id,
-                  SUM((order_amount - fulfilled_amount) / (1 + IF(gst_pct > 0, gst_pct, 18) / 100)) AS amt
-           FROM ds_order_line WHERE company_id = %s AND order_date <= %s
-             AND order_state IN ('placed', 'accepted', 'partialfulfilled') AND order_amount > fulfilled_amount
-           GROUP BY outlet_id""", (company_id, sch.end)) or []
-    span = mysql_manager.execute_query(
-        'SELECT MAX(order_date) AS o, MAX(fulfilled_date) AS f FROM ds_order_line WHERE company_id = %s',
-        (company_id,))
-    return build_scheme(sch, billed, open_rows, _names(company_id), today, span[0] if span else {})
-
-
-def build_scheme(sch, billed, open_rows, names, today, span):
-    """The Scheme Tracker report from the grouped rows (kept apart from the queries)."""
-    from api.modules.sales.dealer_sales import scheme as SC
-    by = {}
-    for r in billed:
-        by.setdefault(r['outlet_id'], {})[r['month']] = float(r['amt'] or 0)
-    opens = {r['outlet_id']: round(float(r['amt'] or 0), 2) for r in open_rows}
-    dealers = []
-    for oid in set(names) | set(by):
-        n = names.get(oid) or {}
-        dealers.append({'outlet_id': oid, 'outlet_name': n.get('outlet_name') or oid,
-                        'district': n.get('district') or '', 'open_orders': opens.get(oid, 0.0),
-                        **SC.progress(sch, by.get(oid, {}), today)})
-    order = {SC.ON_TRACK: 0, SC.ALMOST: 1, SC.PUSH: 2, SC.OUT: 3}
-    dealers.sort(key=lambda d: (order[d['status']], -(d['slab'] or {}).get('amount', 0),
-                                (d['next'] or {}).get('need', 0), -d['total'], d['outlet_name'].lower()))
-    cur = SC.current_month(sch, today)
-    iso = lambda v: v.isoformat() if isinstance(v, date) else None  # noqa: E731
-    return {
-        'scheme': {'key': sch.key, 'name': sch.name, 'start': sch.start.isoformat(), 'end': sch.end.isoformat(),
-                   'months': [{'month': m, 'share': s} for m, s in sch.months],
-                   'slabs': [{'amount': a, 'reward': r} for a, r in sch.slabs]},
-        'schemes': [{'key': s.key, 'name': s.name} for s in SC.SCHEMES],
-        'today': today.isoformat(),
-        'current_month': sch.months[cur][0] if cur is not None and cur < len(sch.months) else None,
-        'almost_share': SC.ALMOST_SHARE,
-        'last_order_date': iso(span.get('o')), 'last_billed_date': iso(span.get('f')),
-        'dealers': dealers,
-    }
+    lines = mysql_manager.execute_query(
+        """SELECT order_id, order_date, order_state, outlet_name, beat, district, employee, sku_id,
+                  sku_name, order_amount, fulfilled_amount, fulfilled_ex_gst
+           FROM ds_order_line WHERE company_id = %s""", (company_id,)) or []
+    return SL.build(lines, bo.exec_beats(company_id))

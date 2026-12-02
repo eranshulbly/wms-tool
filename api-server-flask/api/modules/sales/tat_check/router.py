@@ -5,6 +5,8 @@ works out itself (there is no company parameter).
   GET  /api/tat-check/lookup?q=     any logged-in user — SKUs with qty in stock /
                                     in transit / in PO and their status
   GET  /api/tat-check/suggest?q=    any logged-in user — type-ahead: SKU code + name only
+  GET  /api/tat-check/export        any logged-in user — every SKU in stock, in transit or
+                                    in PO, as .xlsx
   GET  /api/tat-check/status        any logged-in user — when each feed (and the SKU master)
                                     was last uploaded
   POST /api/tat-check/upload        admin only — form fields feed, file; replaces that feed
@@ -67,6 +69,24 @@ class TatSuggest(Resource):
     def get(self, current_user):
         company_id = svc.ebco_company_id()
         return {'success': True, 'results': svc.suggest(company_id, request.args.get('q'))}, 200
+
+
+@rest_api.route(f'{BASE}/export')
+class TatExport(Resource):
+    """TAT Check → Download: every SKU with anything in stock, in transit or in PO."""
+
+    @_guard()
+    def get(self, current_user):
+        from datetime import datetime, timedelta
+        company_id = svc.ebco_company_id()
+        rows = svc.stock_list(company_id)
+        now = datetime.utcnow() + timedelta(hours=5, minutes=30)
+        inventory = svc.inventory_uploaded_on(company_id)
+        subtitle = f'Downloaded {now:%d-%b-%Y %H:%M} IST' + (
+            f' · Inventory uploaded {inventory:%d-%b-%Y %H:%M}' if inventory else '')
+        return send_file(io.BytesIO(X.stock_workbook(rows, subtitle)), as_attachment=True,
+                         download_name=f'TAT_Check_{now:%d-%b-%Y}.xlsx',
+                         mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 
 
 @rest_api.route(f'{BASE}/status')

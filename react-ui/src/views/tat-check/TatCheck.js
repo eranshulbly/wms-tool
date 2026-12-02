@@ -19,8 +19,8 @@ import {
   Chip,
 } from '@material-ui/core';
 import { makeStyles } from '@material-ui/styles';
-import { IconSearch } from '@tabler/icons';
-import { lookupSku, suggestSkus, getFeedStatus } from '../../services/tatCheckService';
+import { IconDownload, IconSearch } from '@tabler/icons';
+import { exportTatSkus, lookupSku, suggestSkus, getFeedStatus } from '../../services/tatCheckService';
 import { FEEDS, UploadRow } from '../dms-uploads/DmsFeedUpload';
 import DmsReportLink, { DMS_REPORTS } from '../../ui-component/DmsReportLink';
 
@@ -296,6 +296,15 @@ const TatCheck = () => {
   const [error, setError] = useState('');
   const [sources, setSources] = useState(null);
   const [feeds, setFeeds] = useState([]);
+  const [downloading, setDownloading] = useState(false);
+
+  const download = () => {
+    setDownloading(true);
+    setError('');
+    exportTatSkus()
+      .catch(() => setError('Could not download the Excel.'))
+      .finally(() => setDownloading(false));
+  };
 
   const loadStatus = useCallback(() => {
     getFeedStatus()
@@ -346,9 +355,21 @@ const TatCheck = () => {
 
   return (
     <Box>
-      <Typography variant="h4" gutterBottom>
-        TAT Check
-      </Typography>
+      <Box display="flex" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
+        <Typography variant="h4" gutterBottom>
+          TAT Check
+        </Typography>
+        <Button
+          variant="outlined"
+          size="small"
+          onClick={download}
+          disabled={downloading}
+          startIcon={downloading ? <CircularProgress size={14} /> : <IconDownload size={16} />}
+          title="Every SKU with anything in stock, in transit or in PO"
+        >
+          Download Excel
+        </Button>
+      </Box>
       <Typography variant="body2" className={classes.muted} style={{ marginBottom: 16 }}>
         Paste a SKU code to see how much is in stock, in transit and on PO. In stock ships now; in
         transit is dispatched by Ebco but not yet GRN-approved, expected 5 days after dispatch; in PO is

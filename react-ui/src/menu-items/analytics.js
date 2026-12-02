@@ -37,9 +37,10 @@ const analytics = {
             breadcrumbs: false
         },
         {
-            // Admin only (the route and /api/dealer-sales/scheme).
+            // Dealer Slab Tracker (in Scheme Tracker's place). Admin only (the route and
+            // /api/dealer-sales/slab).
             id: 'analytics-scheme-tracker',
-            title: 'Scheme Tracker',
+            title: 'Dealer Slab Tracker',
             type: 'item',
             url: '/analytics/scheme-tracker',
             icon: icons.IconGift,

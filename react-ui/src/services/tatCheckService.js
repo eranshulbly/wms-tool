@@ -38,3 +38,18 @@ export const exportInventoryByCategory = (rows, fallbackName) =>
       a.remove();
       window.URL.revokeObjectURL(href);
     });
+
+// Every SKU in stock, in transit or in PO, as Excel (TAT Check → Download Excel).
+export const exportTatSkus = () =>
+  api.get('tat-check/export', { responseType: 'blob' }).then((res) => {
+    const disposition = res.headers['content-disposition'] || '';
+    const match = /filename[^;=\n]*=(?:"?)([^";\n]*)/.exec(disposition);
+    const href = window.URL.createObjectURL(res.data);
+    const a = document.createElement('a');
+    a.href = href;
+    a.download = match ? match[1].trim() : 'TAT_Check.xlsx';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(href);
+  });

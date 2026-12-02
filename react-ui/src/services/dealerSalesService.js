@@ -17,18 +17,19 @@ export const uploadDealerSales = (feed, file) => {
   return data(api.post('dealer-sales/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } }));
 };
 
-// Every dealer against a scheme's slabs (Scheme Tracker); the first scheme when no key.
-export const getSchemeReport = (key) => data(api.get('dealer-sales/scheme', { params: key ? { key } : {} }));
+// Dealer Slab Tracker: each dealer's pre-GST order value in the scheme months against the
+// slabs, one sheet per salesperson (Executive Beats) and Unmapped, with the run report.
+export const getSlabReport = () => data(api.get('dealer-sales/slab'));
 
-// The Scheme Tracker as an .xlsx (every dealer, all statuses), saved in the browser.
-export const exportSchemeReport = (key) =>
-  api.get('dealer-sales/scheme/export', { params: key ? { key } : {}, responseType: 'blob' }).then((res) => {
+// The same as an .xlsx (a sheet per salesperson, and Unmapped), saved in the browser.
+export const exportSlabReport = () =>
+  api.get('dealer-sales/slab/export', { responseType: 'blob' }).then((res) => {
     const disposition = res.headers['content-disposition'] || '';
     const match = /filename[^;=\n]*=(?:"?)([^";\n]*)/.exec(disposition);
     const href = window.URL.createObjectURL(res.data);
     const a = document.createElement('a');
     a.href = href;
-    a.download = match ? match[1].trim() : 'Scheme_Tracker.xlsx';
+    a.download = match ? match[1].trim() : 'Dealer_Slab_Tracker.xlsx';
     document.body.appendChild(a);
     a.click();
     a.remove();

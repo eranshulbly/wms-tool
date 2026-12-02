@@ -251,3 +251,21 @@ def test_primary_order_sample_file():
     assert len(rows) == 203 and not warnings
     assert {r['order_state'] for r in rows} == {'accepted'}
     assert len({r['order_id'] for r in rows}) == 5
+
+
+def test_stock_download_has_a_row_per_sku_with_arrival_and_totals():
+    import io as _io
+    from openpyxl import load_workbook
+    from api.modules.sales.tat_check import exports as X
+    rows = [{'sku_code': 'A', 'sku_name': '=bad', 'category': 'FG-Hinges', 'stock': 5, 'transit': 10,
+             'eta': '2026-12-05', 'eta_last': '2026-12-08', 'po': 0, 'status': 'In stock'},
+            {'sku_code': 'B', 'sku_name': 'b', 'category': 'FG-Hinges', 'stock': 0, 'transit': 0,
+             'eta': None, 'eta_last': None, 'po': 2.5, 'status': 'In PO'}]
+    ws = load_workbook(_io.BytesIO(X.stock_workbook(rows, 'Downloaded x'))).active
+    assert [c.value for c in ws[3]] == ['SKU Code', 'SKU Description', 'Category', 'In Stock', 'In Transit',
+                                        'Expected Arrival', 'In PO', 'Status']
+    assert [c.value for c in ws[4]] == ['A', '=bad', 'FG-Hinges', 5, 10, '05-Dec-2026 – 08-Dec-2026', 0, 'In stock']
+    assert ws['B4'].data_type == 's'          # a name is never a formula
+    assert ws['F5'].value is None and ws['G5'].value == 2.5
+    assert ws['D6'].value == '=SUBTOTAL(9,D4:D5)' and ws['A6'].value == 'Total · 2 SKUs'
+    assert ws.auto_filter.ref == 'A3:H5'

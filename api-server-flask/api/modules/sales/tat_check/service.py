@@ -156,6 +156,16 @@ def lookup(company_id, q):
     if not q:
         return []
     master_names = _matching_codes(company_id, q)
+    if not master_names:
+        return []
+    return summaries(company_id, master_names)
+
+
+def summaries(company_id, master_names):
+    """{code: name} -> one result per code, in that order: qty in stock / in transit / in
+    PO, the status and the lines behind them. The half of lookup() after the search, so
+    another page that finds its SKUs differently (inventory.stock_link) answers with exactly
+    the same TAT rules."""
     codes = list(master_names)
     if not codes:
         return []
@@ -258,6 +268,50 @@ def inventory_uploaded_on(company_id):
     if not last or not last[0]['uploaded_on']:
         return None
     return last[0]['uploaded_on'] + timedelta(hours=5, minutes=30)
+
+
+def stock_list(company_id):
+    """Every SKU with anything in stock, in transit or in PO, by the same rules as a
+    lookup — the TAT Check download. Each: code, name and category (the SKU master's, else
+    the name an upload gives), the three quantities, the expected arrival of what is in
+    transit and the status. Sorted by category, then code."""
+    names, seen = {}, {}
+    for table, extra in (('tat_inventory', ' AND stock_qty > 0'), ('tat_dispatch', ''),
+                         ('tat_pending', ''), ('tat_dms_order', '')):
+        for r in mysql_manager.execute_query(
+                f'SELECT DISTINCT sku_code, sku_name FROM {table} WHERE company_id = %s{extra}',
+                (company_id,)) or []:
+            code = str(r['sku_code']).strip()
+            # MySQL compares codes without case, so one SKU spelt two ways is one SKU.
+            if code and code.upper() not in seen:
+                seen[code.upper()] = code
+                names[code] = r['sku_name'] or ''
+    master = {}
+    try:
+        for m in mysql_manager.execute_query(
+                'SELECT sku_code, description, category FROM dms_sku_master_item WHERE master_id = %s',
+                (_master_id(company_id),)) or []:
+            master[str(m['sku_code']).upper()] = m
+    except TatCheckError:
+        pass    # no SKU master yet: names from the uploads, no categories
+    for code in names:
+        m = master.get(code.upper())
+        if m and m['description']:
+            names[code] = m['description']
+    rows = []
+    for r in summaries(company_id, names):
+        qty = {b['key']: b['qty'] for b in r['buckets']}
+        if not any((qty.get(k) or 0) > 0 for k in ('stock', 'transit', 'po')):
+            continue
+        transit = next(b for b in r['buckets'] if b['key'] == 'transit')
+        m = master.get(r['sku_code'].upper()) or {}
+        rows.append({'sku_code': r['sku_code'], 'sku_name': r['sku_name'],
+                     'category': T.report_category(r['sku_code'], m.get('category')) or T.NOT_IN_MASTER,
+                     'stock': qty.get('stock') or 0, 'transit': qty.get('transit') or 0,
+                     'eta': transit.get('eta'), 'eta_last': transit.get('eta_last'),
+                     'po': qty.get('po') or 0, 'status': r['status']})
+    rows.sort(key=lambda r: (r['category'] == T.NOT_IN_MASTER, r['category'].casefold(), r['sku_code'].upper()))
+    return rows
 
 
 SUGGEST_LIMIT = 15
