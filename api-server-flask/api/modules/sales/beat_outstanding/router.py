@@ -16,8 +16,9 @@ with every call that shows or downloads amounts, and read for that call only.
                                                        the Other row's (.zip)
   POST /api/beat-outstanding/export-unassigned         the Other row's: dealers no executive
                                                        covers (.xlsx)
-  POST /api/beat-outstanding/upload                    form fields feed, file (Outlet Master,
-                                                       Beat Plan)
+  POST /api/beat-outstanding/upload                    form fields feed, file (Outlet Master
+                                                       only — the day's beats are set with
+                                                       day-beats, not uploaded)
   GET  /api/beat-outstanding/exec-beats                the executive → beats table
   POST /api/beat-outstanding/exec-beats/parse          form field file (User, Beat columns)
                                                        -> its rows, NOT saved: the page
@@ -39,7 +40,7 @@ from api.extensions import rest_api
 from api.core.auth import token_required, active_required
 from api.core.logging import get_logger
 from api.modules.sales.beat_outstanding import service as svc
-from api.modules.sales.beat_outstanding.parser import ParseError, PARSERS, parse_exec_beats
+from api.modules.sales.beat_outstanding.parser import FEED_BEAT_PLAN, ParseError, PARSERS, parse_exec_beats
 
 logger = get_logger(__name__)
 
@@ -135,6 +136,9 @@ class BeatOutstandingUpload(Resource):
     @_guard
     def post(self, current_user):
         feed = request.form.get('feed')
+        if feed == FEED_BEAT_PLAN:
+            return {'success': False, 'msg': "The Beat Plan is no longer uploaded: set today's beats "
+                                              'on the Beat Outstanding page.'}, 400
         if feed not in PARSERS:
             return {'success': False, 'msg': 'Choose which file this is.'}, 400
         f = request.files.get('file')

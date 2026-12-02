@@ -8,10 +8,13 @@ A SKU's quantity sits in up to three places, and each place has its own answer:
                                                                           arrival: dispatch
                                                                           (billing) date + 5 days
   In PO        on a supplier PO, not yet dispatched (Open Dlv Qty)    -> 'In PO'
+  Ordered      on a DMS primary order the supplier has not booked yet -> 'Ordered in DMS'
+               (no PENDING line and no GRN carries its order id)
 
 The SKU's overall status is the nearest place that has any quantity.
 """
 
+import re
 from collections import defaultdict
 from datetime import timedelta
 
@@ -20,7 +23,12 @@ TRANSIT_DAYS = 5
 STATUS_IN_STOCK = 'In stock'
 STATUS_IN_TRANSIT = 'In transit'
 STATUS_IN_PO = 'In PO'
+STATUS_ORDERED = 'Ordered in DMS'
 STATUS_NONE = 'Not available'
+
+# DMS primary orders still waiting on the supplier, as the Order vs Fulfilment report and
+# Order Fulfilment (sales/order_fulfilment/rules.py) count them.
+OPEN_ORDER_STATES = ('placed', 'accepted', 'partialfulfilled')
 
 
 def in_transit(dispatch_lines, approved_grn_lines):
@@ -45,13 +53,48 @@ def in_transit(dispatch_lines, approved_grn_lines):
     return out
 
 
+def order_id_of_po(po_number):
+    """The DMS order id in the supplier's PO Number: 'Bizom_16466' -> '16466' (also
+    'Bizom_17244-'). '' for a PO raised outside the DMS ('e-promotional-25.08.26')."""
+    m = re.match(r'\s*bizom[\s_-]*(\d+)', str(po_number or ''), re.IGNORECASE)
+    return m.group(1) if m else ''
+
+
+def order_id_of_bill(bill_no):
+    """The DMS order id a GRN's Bill_No carries after the billing document:
+    '126023937_16466' -> '16466'. '' when there is none."""
+    parts = str(bill_no or '').split('_', 1)
+    return parts[1].strip() if len(parts) == 2 and parts[1].strip().isdigit() else ''
+
+
+def not_yet_booked(order_lines, pending_po_numbers, grn_bill_nos):
+    """DMS primary order lines the supplier has not booked yet, each with the quantity
+    still to come (`qty`).
+
+    An order counts once its id is on neither a PENDING line (the supplier booked it: the
+    PENDING sheet takes over) nor a GRN (it was billed and received). Whole orders, not
+    lines: a SKU the supplier dropped from a booked order is not counted here. Only open
+    states count (OPEN_ORDER_STATES); quantities already fulfilled in the DMS are netted.
+    """
+    booked = {order_id_of_po(p) for p in pending_po_numbers} | {order_id_of_bill(b) for b in grn_bill_nos}
+    booked.discard('')
+    out = []
+    for o in order_lines:
+        if str(o['order_state']).lower() not in OPEN_ORDER_STATES or str(o['order_id']) in booked:
+            continue
+        qty = float(o['order_qty'] or 0) - float(o['fulfilled_qty'] or 0)
+        if qty > 0:
+            out.append({**o, 'qty': qty})
+    return out
+
+
 def expected_arrival(dispatch_date):
     """Expected date of arrival: TRANSIT_DAYS after the supplier's dispatch (billing) date."""
     return dispatch_date + timedelta(days=TRANSIT_DAYS) if dispatch_date else None
 
 
-def summarize(stock_qty, transit_lines, po_qty):
-    """The three buckets and the SKU's overall status.
+def summarize(stock_qty, transit_lines, po_qty, ordered_qty=0.0):
+    """The four buckets and the SKU's overall status.
 
     The in-transit bucket carries the expected arrival of its earliest and latest lines
     (`eta`, `eta_last`) — one SKU can be on several invoices dispatched on different days.
@@ -63,6 +106,7 @@ def summarize(stock_qty, transit_lines, po_qty):
         {'key': 'transit', 'label': 'In transit', 'qty': transit_qty, 'status': STATUS_IN_TRANSIT,
          'eta': etas[0] if etas else None, 'eta_last': etas[-1] if etas else None},
         {'key': 'po', 'label': 'In PO', 'qty': po_qty, 'status': STATUS_IN_PO},
+        {'key': 'ordered', 'label': 'Ordered in DMS', 'qty': ordered_qty, 'status': STATUS_ORDERED},
     ]
     nearest = next((b for b in buckets if b['qty'] > 0), None)
     return {'status': nearest['status'] if nearest else STATUS_NONE,

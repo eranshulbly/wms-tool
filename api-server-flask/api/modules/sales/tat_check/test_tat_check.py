@@ -48,7 +48,9 @@ def test_status_is_the_nearest_bucket_with_stock():
     assert T.summarize(0, [_t(10, eta)], 40)['status'] == 'In transit'
     assert T.summarize(0, [], 40)['status'] == 'In PO'
     assert T.summarize(0, [], 0)['status'] == 'Not available'
-    assert [b['qty'] for b in T.summarize(0, [_t(60, eta)], 40)['buckets']] == [0, 60, 40]
+    assert [b['qty'] for b in T.summarize(0, [_t(60, eta)], 40)['buckets']] == [0, 60, 40, 0]
+    assert T.summarize(0, [], 0, 25)['status'] == 'Ordered in DMS'
+    assert T.summarize(0, [], 40, 25)['status'] == 'In PO'
 
 
 def test_expected_arrival_is_dispatch_date_plus_transit_days():
@@ -187,3 +189,62 @@ def test_pending_sheet_needs_the_sales_document_type():
     old = [c if c != 'Sales Document Type' else 'Sales Document Item' for c in _PENDING_HEAD]
     with pytest.raises(P.ParseError, match="Sales Document Type"):
         P.parse_dispatch_pending(_workbook(PENDING=[old, _P_ROW]), 'p.xlsx')
+
+
+# ── DMS primary orders ───────────────────────────────────────────────────────
+
+import os
+
+_PRIMARY_SAMPLE = os.environ.get('TAT_PRIMARY_SAMPLE', '')
+
+
+def _o(order_id, sku, qty, state='accepted', fulfilled=0):
+    return {'order_id': order_id, 'order_state': state, 'sku_code': sku, 'sku_name': '',
+            'order_qty': qty, 'fulfilled_qty': fulfilled}
+
+
+def test_order_id_is_read_from_the_suppliers_po_number_and_the_grn_bill():
+    assert T.order_id_of_po('Bizom_16466') == '16466'
+    assert T.order_id_of_po('Bizom_17244-') == '17244'
+    assert T.order_id_of_po('e-promotional-25.08.26') == ''
+    assert T.order_id_of_bill('126023937_16466') == '16466'
+    assert T.order_id_of_bill('126023937') == ''
+
+
+def test_order_not_yet_booked_by_the_supplier_counts_as_ordered():
+    lines = [_o('21285', 'A', 10), _o('16466', 'A', 5), _o('17000', 'A', 7), _o('17100', 'B', 4)]
+    out = T.not_yet_booked(lines, ['Bizom_16466', 'e-promotional-25.08.26'], ['126023937_17000'])
+    # 16466 is on the PENDING sheet, 17000 billed (GRN): both are the supplier's now
+    assert [(o['order_id'], o['sku_code'], o['qty']) for o in out] == [('21285', 'A', 10), ('17100', 'B', 4)]
+
+
+def test_only_open_orders_count_and_fulfilled_qty_is_netted():
+    lines = [_o('1', 'A', 10, 'fulfilled'), _o('2', 'A', 10, 'cancelled'), _o('3', 'A', 10, 'partialfulfilled', 6),
+             _o('4', 'A', 10, 'placed', 10)]
+    assert [(o['order_id'], o['qty']) for o in T.not_yet_booked(lines, [], [])] == [('3', 4)]
+
+
+def test_primary_order_report_is_parsed():
+    head = ('"Order_Date","Order_ID","OrderState","Sku_Name","Sku_Code","Total_Units","Fulfilled_Qty",'
+            '"Expected_Delivery_Date","PO_Number"\n')
+    row = '"2026-11-28","21285","accepted","End Cap","EC-1935-CP","10","","2026-11-28",""\n'
+    tables, warnings = P.parse(P.FEED_PRIMARY_ORDERS, io.BytesIO((head + row).encode()), 'x.csv')
+    assert tables['dms_order'] == [{'order_id': '21285', 'order_date': date(2026, 11, 28), 'order_state': 'accepted',
+                                    'sku_code': 'EC-1935-CP', 'sku_name': 'End Cap', 'order_qty': 10.0,
+                                    'fulfilled_qty': 0.0, 'expected_date': date(2026, 11, 28)}]
+    assert not warnings
+
+
+def test_another_report_in_the_primary_order_slot_is_refused():
+    with pytest.raises(P.ParseError):
+        P.parse(P.FEED_PRIMARY_ORDERS, io.BytesIO(b'Sku_Code,Sku_Name,Units\nA,a,1\n'), 'x.csv')
+
+
+@pytest.mark.skipif(not _PRIMARY_SAMPLE, reason='TAT_PRIMARY_SAMPLE not set')
+def test_primary_order_sample_file():
+    with open(_PRIMARY_SAMPLE, 'rb') as f:
+        tables, warnings = P.parse(P.FEED_PRIMARY_ORDERS, f, _PRIMARY_SAMPLE)
+    rows = tables['dms_order']
+    assert len(rows) == 203 and not warnings
+    assert {r['order_state'] for r in rows} == {'accepted'}
+    assert len({r['order_id'] for r in rows}) == 5

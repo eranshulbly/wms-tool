@@ -145,7 +145,7 @@ const BeatDownloads = ({ reloadKey = 0 }) => {
                       <>
                         <Typography variant="caption" component="div">{e.beats.join(', ')}</Typography>
                         <Typography variant="caption" component="div" color="textSecondary">
-                          Today (Beat Plan): {e.todays_beats?.length ? e.todays_beats.join(', ') : '—'}
+                          Today: {e.todays_beats?.length ? e.todays_beats.join(', ') : '—'}
                         </Typography>
                       </>
                     )}

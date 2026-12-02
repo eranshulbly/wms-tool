@@ -10,9 +10,15 @@ import ListItemButton from '@material-ui/core/ListItemButton';
 
 // project imports
 import { MENU_OPEN, SET_MENU } from '../../../../../store/actions';
+import menuItem from '../../../../../menu-items';
 
 // assets
 import FiberManualRecordIcon from '@material-ui/icons/FiberManualRecord';
+
+// Every menu URL, for picking the one item a route belongs to.
+const allUrls = (items) => items.flatMap((i) => [...(i.url ? [i.url] : []), ...allUrls(i.children || [])]);
+const MENU_URLS = allUrls(menuItem.items);
+const matches = (pathname, url) => pathname === url || pathname.startsWith(`${url}/`);
 
 // style constant
 const useStyles = makeStyles((theme) => ({
@@ -91,7 +97,11 @@ const NavItem = ({ item, level }) => {
     // selected item — usually Home — highlighted.)
     React.useEffect(() => {
         if (!item.url) return;
-        const isActive = pathname === item.url || pathname.startsWith(item.url + '/');
+        // The item whose URL matches the route most closely: on /dealer-payments/outstanding
+        // that is Outstanding, not Dealer screen (/dealer-payments), which also matches.
+        const isActive =
+            matches(pathname, item.url) &&
+            !MENU_URLS.some((u) => u.length > item.url.length && matches(pathname, u));
         if (isActive) {
             dispatch({ type: MENU_OPEN, id: item.id });
         }

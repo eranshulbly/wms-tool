@@ -1,12 +1,14 @@
 # -*- encoding: utf-8 -*-
-"""Parsers for the three TAT Check uploads. Pure functions — no database.
+"""Parsers for the four TAT Check uploads. Pure functions — no database.
 
   inventory         DMS Inventory Report (.csv/.xlsx)          -> inventory rows
   dispatch_pending  supplier workbook, DISPATCH and/or PENDING sheet -> dispatch rows, pending rows
   grn               DMS GRN Approved Status Report SKU-wise    -> grn rows
+  primary_orders    DMS Primary Standard Order Report with SKU Details -> dms_order rows
 
-Every feed replaces what is stored, so a file is checked against the slot it was
-uploaded into BEFORE anything is parsed: an inventory file dropped into the GRN slot
+Inventory and Dispatch & Pending replace what is stored; GRN and primary orders merge, each
+bill / order in the file replacing its stored lines (service._MERGE_KEYS). Either way a
+file is checked against the slot it was uploaded into BEFORE anything is parsed: an inventory file dropped into the GRN slot
 would otherwise wipe the GRNs and mark every dispatch as still in transit.
 """
 
@@ -22,17 +24,22 @@ class ParseError(Exception):
 FEED_INVENTORY = 'inventory'
 FEED_DISPATCH_PENDING = 'dispatch_pending'
 FEED_GRN = 'grn'
+FEED_PRIMARY_ORDERS = 'primary_orders'
 
 FEED_LABELS = {
     FEED_INVENTORY: 'Inventory Report',
     FEED_DISPATCH_PENDING: 'Dispatch & Pending workbook',
     FEED_GRN: 'GRN Approved Status Report',
+    FEED_PRIMARY_ORDERS: 'DMS Primary Order Report',
 }
 
 # Only the columns read here are required, so an export that gains a column still loads.
 INVENTORY_COLS = ['Sku_Code', 'Sku_Name', 'Units']
 GRN_COLS = ['Bill_No', 'Invoice_No', 'Sku_code', 'Sku', 'primary_stock_quantity_Uploaded',
             'primary_stock_quantity_Approved', 'Uploaded_Date', 'Approved_Date']
+# The DMS Primary Standard Order Report with SKU Details: one row per order x SKU. Its
+# PO_Number is blank; the supplier's PENDING sheet names the order 'Bizom_<Order_ID>'.
+PRIMARY_ORDER_COLS = ['Order_ID', 'Order_Date', 'OrderState', 'Sku_Code', 'Sku_Name', 'Total_Units']
 # The DISPATCH sheet repeats 'Bill-to Party' and 'Product' (code, then name); read_rows
 # names the second occurrence '<name> #2'.
 DISPATCH_COLS = ['Profit Center', 'Billing Date', 'Billing Document', 'Product',
@@ -254,6 +261,30 @@ def parse_grn(data, filename):
     return {'grn': out}, warnings
 
 
+def parse_primary_orders(data, filename):
+    """Every line of the report, whatever its state — tat.not_yet_booked picks the open
+    ones, so the upload log counts what the file held."""
+    header, rows = _table(data, filename)
+    _require(header, PRIMARY_ORDER_COLS, FEED_LABELS[FEED_PRIMARY_ORDERS])
+    out, warnings = [], []
+    for i, r in enumerate(rows, start=2):
+        order_id, code = _s(r.get('Order_ID')), _s(r.get('Sku_Code'))
+        if not order_id or not code:
+            warnings.append(f'Row {i}: no Order_ID or Sku_Code — skipped')
+            continue
+        out.append({
+            'order_id': order_id,
+            'order_date': _date(r.get('Order_Date')),
+            'order_state': _s(r.get('OrderState')).lower(),
+            'sku_code': code,
+            'sku_name': _s(r.get('Sku_Name')),
+            'order_qty': _num(r.get('Total_Units')),
+            'fulfilled_qty': _num(r.get('Fulfilled_Qty')),
+            'expected_date': _date(r.get('Expected_Delivery_Date')),
+        })
+    return {'dms_order': out}, warnings
+
+
 def billing_doc_of(bill_no):
     """'126023937_16466' -> '126023937': the DMS appends its order id to the supplier's
     billing document when one invoice covers several DMS orders."""
@@ -264,6 +295,7 @@ PARSERS = {
     FEED_INVENTORY: parse_inventory,
     FEED_DISPATCH_PENDING: parse_dispatch_pending,
     FEED_GRN: parse_grn,
+    FEED_PRIMARY_ORDERS: parse_primary_orders,
 }
 
 

@@ -37,6 +37,8 @@ _TABLES = {
                                 'delivered_qty', 'open_qty']),
     'grn': ('tat_grn', ['bill_no', 'billing_doc', 'invoice_no', 'sku_code', 'sku_name',
                         'qty_uploaded', 'qty_approved', 'uploaded_date', 'approved_date']),
+    'dms_order': ('tat_dms_order', ['order_id', 'order_date', 'order_state', 'sku_code', 'sku_name',
+                                    'order_qty', 'fulfilled_qty', 'expected_date']),
 }
 
 # Which tables each feed replaces.
@@ -44,14 +46,27 @@ _FEED_TABLES = {
     P.FEED_INVENTORY: ['inventory'],
     P.FEED_DISPATCH_PENDING: ['dispatch', 'pending'],
     P.FEED_GRN: ['grn'],
+    P.FEED_PRIMARY_ORDERS: ['dms_order'],
 }
+
+# Tables an upload merges into instead of replacing, by the column a whole document is
+# kept under. Each GRN bill / DMS order in the file replaces the lines stored for it; the
+# rest are kept. So a last-30-days export never drops older GRNs (their dispatches would
+# turn back into "in transit") or older orders still waiting on the supplier.
+_MERGE_KEYS = {
+    'grn': 'bill_no',
+    'dms_order': 'order_id',
+}
+_MERGE_CHUNK = 500
 
 
 # ── uploads ──────────────────────────────────────────────────────────────────
 
 def ingest(feed, stream, filename, company_id, user):
     """Parse and load one upload, replacing that feed's rows in one transaction — a
-    failure part-way leaves the previous upload in place, never half of this one.
+    failure part-way leaves the previous upload in place, never half of this one. GRN and
+    DMS primary orders merge instead (_MERGE_KEYS): only the bills / orders in the file
+    are replaced.
 
     Only the tables the file supplied are replaced: a Dispatch & Pending file with just a
     PENDING sheet leaves the stored dispatches as they were."""
@@ -70,7 +85,15 @@ def ingest(feed, stream, filename, company_id, user):
             table, cols = _TABLES[key]
             rows = tables[key]
             all_cols = ['company_id', 'upload_id'] + cols
-            cur.execute(f'DELETE FROM {table} WHERE company_id = %s', (company_id,))
+            merge_key = _MERGE_KEYS.get(key)
+            if merge_key:
+                docs = sorted({r[merge_key] for r in rows})
+                for i in range(0, len(docs), _MERGE_CHUNK):
+                    part = docs[i:i + _MERGE_CHUNK]
+                    cur.execute(f'DELETE FROM {table} WHERE company_id = %s AND {merge_key} IN '
+                                f'({", ".join(["%s"] * len(part))})', (company_id, *part))
+            else:
+                cur.execute(f'DELETE FROM {table} WHERE company_id = %s', (company_id,))
             if rows:
                 cur.executemany(
                     f'INSERT INTO {table} ({", ".join(all_cols)}) '
@@ -104,7 +127,7 @@ def feed_status(company_id):
 
 def sources(company_id):
     """Every file TAT Check depends on and when it was last uploaded — the SKU master
-    (searched) and the three feeds (quantities). What the TAT Check page shows on top."""
+    (searched) and the four feeds (quantities). What the TAT Check page shows on top."""
     from api.modules.procurement.po_builder import service as pob
     master = pob.current_master(company_id)
     out = [{'key': 'sku_master', 'label': 'SKU Master',
@@ -155,6 +178,16 @@ def lookup(company_id, q):
         f'delivered_qty, open_qty FROM tat_pending '
         f'WHERE company_id = %s AND sku_code IN ({marks}) ORDER BY order_date, po_number',
         args) or []
+    # Ordered in DMS: the SKUs' order lines, and every order the supplier has booked (any
+    # PENDING line) or billed (any GRN) — an order is booked as a whole, not per SKU.
+    dms_orders = mysql_manager.execute_query(
+        f'SELECT order_id, order_date, order_state, sku_code, sku_name, order_qty, fulfilled_qty, '
+        f'expected_date FROM tat_dms_order WHERE company_id = %s AND sku_code IN ({marks}) '
+        f'ORDER BY order_date, order_id', args) or []
+    booked_pos = [r['po_number'] for r in mysql_manager.execute_query(
+        'SELECT DISTINCT po_number FROM tat_pending WHERE company_id = %s', (company_id,)) or []]
+    grn_bills = [r['bill_no'] for r in mysql_manager.execute_query(
+        'SELECT DISTINCT bill_no FROM tat_grn WHERE company_id = %s', (company_id,)) or []]
 
     names, stock_qty = dict(master_names), defaultdict(float)
     for r in stock:
@@ -168,12 +201,17 @@ def lookup(company_id, q):
     for p in pending:
         po[p['sku_code']].append(p)
         names.setdefault(p['sku_code'], p['sku_name'])
+    ordered = defaultdict(list)
+    for o in T.not_yet_booked(dms_orders, booked_pos, grn_bills):
+        ordered[o['sku_code']].append(o)
+        names.setdefault(o['sku_code'], o['sku_name'])
 
     results = []
     for code in codes:
-        t_lines, p_lines = transit.get(code, []), po.get(code, [])
+        t_lines, p_lines, o_lines = transit.get(code, []), po.get(code, []), ordered.get(code, [])
         summary = T.summarize(stock_qty.get(code, 0.0), t_lines,
-                              sum(float(p['open_qty']) for p in p_lines))
+                              sum(float(p['open_qty']) for p in p_lines),
+                              sum(o['qty'] for o in o_lines))
         summary = {**summary, 'eta': _iso(summary['eta']),
                    'buckets': [_jsonable(b) for b in summary['buckets']]}
         results.append({
@@ -189,6 +227,10 @@ def lookup(company_id, q):
                 'plant': p['plant'], 'order_qty': p['order_qty'],
                 'delivered_qty': p['delivered_qty'], 'open_qty': p['open_qty']})
                 for p in p_lines],
+            'ordered_lines': [_jsonable({
+                'order_id': o['order_id'], 'order_date': o['order_date'],
+                'expected_date': o['expected_date'], 'order_qty': o['order_qty'],
+                'fulfilled_qty': o['fulfilled_qty'], 'qty': o['qty']}) for o in o_lines],
         })
     return results
 

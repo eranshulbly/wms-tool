@@ -6,6 +6,8 @@ company's rows for that feed, in one transaction.
   tat_dispatch      supplier's DISPATCH sheet — invoiced lines (billing document x SKU)
   tat_pending       supplier's PENDING sheet — PO lines not yet dispatched (Open Dlv Quantity)
   tat_grn           DMS GRN Approved Status Report (SKU-wise) — which invoices were received
+  tat_dms_order     DMS Primary Order Report — orders placed in the DMS, before the
+                    supplier books them (tat.not_yet_booked)
   tat_upload_log    one row per upload, for "last updated"
 
 The DISPATCH and PENDING sheets arrive in one workbook and are one upload (feed
@@ -106,3 +108,22 @@ CREATE TABLE IF NOT EXISTS tat_upload_log (
     KEY idx_tat_upload_log_feed (company_id, feed, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 """, order=104)
+
+
+register_table("tat_dms_order", """
+CREATE TABLE IF NOT EXISTS tat_dms_order (
+    id             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    company_id     INT NOT NULL,
+    upload_id      BIGINT UNSIGNED NOT NULL,
+    order_id       VARCHAR(32)  NOT NULL,
+    order_date     DATE NULL,
+    order_state    VARCHAR(32)  NOT NULL DEFAULT '',
+    sku_code       VARCHAR(128) NOT NULL,
+    sku_name       VARCHAR(255) NOT NULL DEFAULT '',
+    order_qty      DECIMAL(14,3) NOT NULL DEFAULT 0,
+    fulfilled_qty  DECIMAL(14,3) NOT NULL DEFAULT 0,
+    expected_date  DATE NULL,
+    PRIMARY KEY (id),
+    KEY idx_tat_dms_order_sku (company_id, sku_code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+""", order=105)

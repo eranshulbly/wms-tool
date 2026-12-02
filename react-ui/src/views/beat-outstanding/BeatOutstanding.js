@@ -28,9 +28,9 @@ import { readBlobError } from '../../services/orderService';
 import { BEAT_FEEDS, UploadRow } from '../dms-uploads/DmsFeedUpload';
 
 // Beat Outstanding — a distributor's Tally outstanding split by the beats each sales
-// executive covers on a day, to hand to them as an Excel file. Built from three uploads:
-// the Outlet Master (outlet -> beat; uploaded on this page by admins, replaces the last) and,
-// the day's Beat Plan (executive x day -> beats) and the Tally Outstanding Report. Parties the Outlet Master cannot place on one beat are
+// executive covers on a day, to hand to them as an Excel file. Built from the Outlet Master
+// (outlet -> beat; uploaded on this page by admins, replaces the last), the day's beats (set
+// on this page, executive by executive) and the Tally Outstanding Report. Parties the Outlet Master cannot place on one beat are
 // listed separately so none of the outstanding goes unseen.
 
 const OVER_30_DAYS = 30;
@@ -78,7 +78,6 @@ const Days = ({ days }) => {
 // The feeds uploaded on this page. The Outlet Master replaces the last one and is uploaded
 // by admins only; others see when.
 const OUTLETS_FEED = BEAT_FEEDS.find((f) => f.feed === 'outlets');
-const PAGE_FEEDS = BEAT_FEEDS.filter((f) => f.feed !== 'outlets');
 
 // The Tally outstanding report is never stored: the file picked here stays in this browser
 // tab and goes with every request that shows or downloads amounts. Reloading the page
@@ -160,14 +159,6 @@ const FilesPanel = ({ feeds, onUploaded, outstandingFile, outstanding, onPickOut
           )}
         </Box>
       )}
-      {PAGE_FEEDS.map((def) => (
-        <UploadRow
-          key={def.feed}
-          def={def}
-          statuses={feeds.filter((f) => f.feed === def.feed)}
-          onUploaded={() => onUploaded(def.feed)}
-        />
-      ))}
       <OutstandingRow file={outstandingFile} loaded={outstanding} onPick={onPickOutstanding} />
     </Paper>
   );
@@ -215,8 +206,7 @@ const DealerTable = ({ dealers }) => {
 
 // One executive — or, with `other`, the 'Other' row: every dealer no executive covers.
 // `outstanding` is the picked Tally file, sent with the download; none, no download.
-// The day's beats can be set by hand here (a day with no beat plan file, or to change
-// it): the beats cell is a multi-select — ticking or unticking a beat saves it for today.
+// The day's beats are set here, and only here: the beats cell is a multi-select — ticking or unticking a beat saves it for today.
 const ExecutiveRow = ({ exec, planDate, onError, outstanding, beatNames = [], onBeatsChanged, other = false }) => {
   const classes = useStyles();
   const [open, setOpen] = useState(false);

@@ -94,9 +94,10 @@ def ingest(feed, stream, filename, company_id, user):
 
 
 def feed_status(company_id):
-    """Last upload of each stored feed (the outstanding report is never stored)."""
+    """Last upload of each stored feed (the outstanding report is never stored; the day's
+    beats are set on the page, not uploaded)."""
     out = []
-    for feed in (P.FEED_OUTLETS, P.FEED_BEAT_PLAN):
+    for feed in (P.FEED_OUTLETS,):
         last = mysql_manager.execute_query(
             """SELECT filename, row_count, uploaded_by, uploaded_on FROM bo_upload_log
                WHERE company_id = %s AND feed = %s ORDER BY id DESC LIMIT 1""",
@@ -133,9 +134,8 @@ def exec_beats_page(company_id):
 
 
 def set_day_beats(company_id, se_name, beat_names, today=None):
-    """Set by hand the beats `se_name` covers today — for a day with no beat plan file, or
-    to change it. Replaces that executive's beats for today only; a beat plan uploaded
-    later replaces the whole plan, these included."""
+    """Set the beats `se_name` covers today — the only way the day's beats are set (there is
+    no Beat Plan upload any more). Replaces that executive's beats for today only."""
     today = today or today_ist()
     mapping = exec_beats(company_id)
     mapped_name = next((m['se_name'] for m in mapping if R.name_match(m['se_name']) == R.name_match(se_name)), None)

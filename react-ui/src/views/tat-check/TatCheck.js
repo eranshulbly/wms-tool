@@ -26,13 +26,14 @@ import DmsReportLink, { DMS_REPORTS } from '../../ui-component/DmsReportLink';
 
 // TAT Check — paste a SKU and see how much is in stock, in transit (dispatched by the
 // supplier, GRN not yet approved) and on PO (not yet dispatched), and the TAT that
-// follows. Built from three uploads (views/dms-uploads/DmsFeedUpload.js), which admins make
+// follows, and what is ordered in the DMS but not yet booked by Ebco. Built from four uploads (views/dms-uploads/DmsFeedUpload.js), which admins make
 // on this page, and the SKU master from Admin.
 
 
 const STATUS_COLOR = {
   'In stock': 'success',
   'In PO': 'warning',
+  'Ordered in DMS': 'secondary',
   'Not available': 'default',
 };
 
@@ -107,7 +108,7 @@ const SkuResult = ({ r }) => {
 
       <Grid container spacing={1.5} style={{ marginTop: 8 }}>
         {r.buckets.map((b) => (
-          <Grid item xs={4} key={b.key}>
+          <Grid item xs={6} sm={3} key={b.key}>
             <Paper
               variant="outlined"
               style={{ padding: 10, height: '100%' }}
@@ -193,6 +194,40 @@ const SkuResult = ({ r }) => {
                     <TableCell align="right">{nf.format(p.delivered_qty)}</TableCell>
                     <TableCell align="right" style={{ fontWeight: 600 }}>
                       {nf.format(p.open_qty)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </Box>
+      )}
+      {(r.ordered_lines || []).length > 0 && (
+        <Box mt={2}>
+          <Typography variant="subtitle2" gutterBottom>
+            Ordered in DMS — not yet booked by Ebco
+          </Typography>
+          <TableContainer>
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Order no.</TableCell>
+                  <TableCell>Ordered</TableCell>
+                  <TableCell>Expected delivery</TableCell>
+                  <TableCell align="right">Order qty</TableCell>
+                  <TableCell align="right">Still to come</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {r.ordered_lines.map((o, i) => (
+                  // eslint-disable-next-line react/no-array-index-key
+                  <TableRow key={`${o.order_id}-${i}`}>
+                    <TableCell className={classes.mono}>{o.order_id}</TableCell>
+                    <TableCell className={classes.num}>{fmtDate(o.order_date)}</TableCell>
+                    <TableCell className={classes.num}>{fmtDate(o.expected_date)}</TableCell>
+                    <TableCell align="right">{nf.format(o.order_qty)}</TableCell>
+                    <TableCell align="right" style={{ fontWeight: 600 }}>
+                      {nf.format(o.qty)}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -353,7 +388,8 @@ const TatCheck = () => {
       <Typography variant="body2" className={classes.muted} style={{ marginBottom: 16 }}>
         Paste a SKU code to see how much is in stock, in transit and on PO. In stock ships now; in
         transit is dispatched by Ebco but not yet GRN-approved, expected 5 days after dispatch; in PO is
-        ordered but not yet dispatched.
+        ordered but not yet dispatched; ordered in DMS is placed in the DMS but not yet on Ebco&apos;s
+        Pending report.
       </Typography>
 
       {sources &&

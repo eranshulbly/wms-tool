@@ -15,11 +15,6 @@ export const DMS_REPORTS = {
     url: 'https://reports.bizom.in/reports/view/4073',
     range: 'Last 30 Days',
   },
-  beat_plan: {
-    path: 'DMS → Analytics → User Beat Details',
-    url: 'https://reports.bizom.in/reports/view/20362',
-    range: 'Today',
-  },
   // Uploads are incremental (orders in the file updated, others kept), so 30 days is enough.
   order_fulfilment: {
     path: 'DMS → Analytics → Order vs Fulfilment Report',

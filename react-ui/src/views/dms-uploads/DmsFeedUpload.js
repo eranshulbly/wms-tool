@@ -8,9 +8,10 @@ import DmsReportLink, { DMS_REPORTS } from '../../ui-component/DmsReportLink';
 
 // The DMS / Tally uploads. Each replaces the previous one of the same kind.
 //   FEEDS       read by TAT Check (views/tat-check/TatCheck.js) — Admin pages, one per file
-//   BEAT_FEEDS  read by Beat Outstanding (views/beat-outstanding/BeatOutstanding.js) — both
-//               uploaded on the Beat Outstanding page (UploadRow below), the Outlet Master
-//               by admins only. The Tally outstanding
+//   BEAT_FEEDS  read by Beat Outstanding (views/beat-outstanding/BeatOutstanding.js) — the
+//               Outlet Master, uploaded on the Beat Outstanding page (UploadRow below) by
+//               admins. There is no Beat Plan upload: the day's beats are set on the Beat
+//               Outstanding page. The Tally outstanding
 //               report is not an upload: it is never stored (see BeatOutstanding.js)
 
 const TAT_API = { getStatus: getFeedStatus, upload: uploadFeed, usedBy: 'TAT Check' };
@@ -42,6 +43,17 @@ export const FEEDS = [
     title: 'GRN Upload',
     report: DMS_REPORTS.grn,
     accept: '.csv,.xlsx',
+    replacedText: 'Bills already here updated, new ones added; all other bills kept.',
+    ...TAT_API,
+  },
+  {
+    // Orders placed in the DMS that Ebco has not booked yet (not on its Pending sheet).
+    feed: 'primary_orders',
+    label: 'DMS Primary Orders',
+    title: 'DMS Primary Order Upload',
+    hint: 'DMS → Primary Standard Order Report with SKU Details (last 30 days)',
+    accept: '.csv,.xlsx',
+    replacedText: 'Orders already here updated, new ones added; all other orders kept.',
     ...TAT_API,
   },
 ];
@@ -51,14 +63,6 @@ export const BEAT_FEEDS = [
     feed: 'outlets',
     label: 'Outlet Master',
     title: 'Outlet Master Upload',
-    accept: '.csv,.xlsx',
-    ...BEAT_API,
-  },
-  {
-    feed: 'beat_plan',
-    label: 'Beat Plan',
-    title: 'Beat Plan Upload',
-    report: DMS_REPORTS.beat_plan,
     accept: '.csv,.xlsx',
     ...BEAT_API,
   },
