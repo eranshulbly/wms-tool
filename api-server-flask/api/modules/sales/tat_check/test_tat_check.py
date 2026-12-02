@@ -48,9 +48,7 @@ def test_status_is_the_nearest_bucket_with_stock():
     assert T.summarize(0, [_t(10, eta)], 40)['status'] == 'In transit'
     assert T.summarize(0, [], 40)['status'] == 'In PO'
     assert T.summarize(0, [], 0)['status'] == 'Not available'
-    assert [b['qty'] for b in T.summarize(0, [_t(60, eta)], 40)['buckets']] == [0, 60, 40, 0]
-    assert T.summarize(0, [], 0, 25)['status'] == 'Ordered in DMS'
-    assert T.summarize(0, [], 40, 25)['status'] == 'In PO'
+    assert [b['qty'] for b in T.summarize(0, [_t(60, eta)], 40)['buckets']] == [0, 60, 40]
 
 
 def test_expected_arrival_is_dispatch_date_plus_transit_days():
@@ -211,7 +209,12 @@ def test_order_id_is_read_from_the_suppliers_po_number_and_the_grn_bill():
     assert T.order_id_of_bill('126023937') == ''
 
 
-def test_order_not_yet_booked_by_the_supplier_counts_as_ordered():
+def test_dms_order_is_named_as_on_the_pending_sheet():
+    assert T.dms_po_number('21285') == 'Bizom_21285'
+    assert T.order_id_of_po(T.dms_po_number('21285')) == '21285'
+
+
+def test_dms_order_not_on_the_pending_sheet_counts_in_po():
     lines = [_o('21285', 'A', 10), _o('16466', 'A', 5), _o('17000', 'A', 7), _o('17100', 'B', 4)]
     out = T.not_yet_booked(lines, ['Bizom_16466', 'e-promotional-25.08.26'], ['126023937_17000'])
     # 16466 is on the PENDING sheet, 17000 billed (GRN): both are the supplier's now

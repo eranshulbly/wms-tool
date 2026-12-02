@@ -47,7 +47,7 @@ export const FEEDS = [
     ...TAT_API,
   },
   {
-    // Orders placed in the DMS that Ebco has not booked yet (not on its Pending sheet).
+    // DMS orders: those not on Ebco's Pending sheet yet are counted In PO on TAT Check.
     feed: 'primary_orders',
     label: 'DMS Primary Orders',
     title: 'DMS Primary Order Upload',

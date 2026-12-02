@@ -178,8 +178,8 @@ def lookup(company_id, q):
         f'delivered_qty, open_qty FROM tat_pending '
         f'WHERE company_id = %s AND sku_code IN ({marks}) ORDER BY order_date, po_number',
         args) or []
-    # Ordered in DMS: the SKUs' order lines, and every order the supplier has booked (any
-    # PENDING line) or billed (any GRN) — an order is booked as a whole, not per SKU.
+    # DMS primary orders count In PO too, unless the supplier's PENDING sheet already has the
+    # order (any line) or a GRN carries it — then it is counted there, never twice.
     dms_orders = mysql_manager.execute_query(
         f'SELECT order_id, order_date, order_state, sku_code, sku_name, order_qty, fulfilled_qty, '
         f'expected_date FROM tat_dms_order WHERE company_id = %s AND sku_code IN ({marks}) '
@@ -201,17 +201,20 @@ def lookup(company_id, q):
     for p in pending:
         po[p['sku_code']].append(p)
         names.setdefault(p['sku_code'], p['sku_name'])
-    ordered = defaultdict(list)
     for o in T.not_yet_booked(dms_orders, booked_pos, grn_bills):
-        ordered[o['sku_code']].append(o)
+        po[o['sku_code']].append({
+            'plant': '', 'order_date': o['order_date'], 'po_number': T.dms_po_number(o['order_id']),
+            'sku_code': o['sku_code'], 'sku_name': o['sku_name'], 'order_qty': o['order_qty'],
+            'delivered_qty': o['fulfilled_qty'], 'open_qty': o['qty']})
         names.setdefault(o['sku_code'], o['sku_name'])
+    for lines in po.values():
+        lines.sort(key=lambda p: (p['order_date'] is None, p['order_date'] or date.min, p['po_number']))
 
     results = []
     for code in codes:
-        t_lines, p_lines, o_lines = transit.get(code, []), po.get(code, []), ordered.get(code, [])
+        t_lines, p_lines = transit.get(code, []), po.get(code, [])
         summary = T.summarize(stock_qty.get(code, 0.0), t_lines,
-                              sum(float(p['open_qty']) for p in p_lines),
-                              sum(o['qty'] for o in o_lines))
+                              sum(float(p['open_qty']) for p in p_lines))
         summary = {**summary, 'eta': _iso(summary['eta']),
                    'buckets': [_jsonable(b) for b in summary['buckets']]}
         results.append({
@@ -227,10 +230,6 @@ def lookup(company_id, q):
                 'plant': p['plant'], 'order_qty': p['order_qty'],
                 'delivered_qty': p['delivered_qty'], 'open_qty': p['open_qty']})
                 for p in p_lines],
-            'ordered_lines': [_jsonable({
-                'order_id': o['order_id'], 'order_date': o['order_date'],
-                'expected_date': o['expected_date'], 'order_qty': o['order_qty'],
-                'fulfilled_qty': o['fulfilled_qty'], 'qty': o['qty']}) for o in o_lines],
         })
     return results
 

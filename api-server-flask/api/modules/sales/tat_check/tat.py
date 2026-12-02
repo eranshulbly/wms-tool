@@ -7,9 +7,9 @@ A SKU's quantity sits in up to three places, and each place has its own answer:
   In transit   dispatched by the supplier, GRN not yet approved       -> expected date of
                                                                           arrival: dispatch
                                                                           (billing) date + 5 days
-  In PO        on a supplier PO, not yet dispatched (Open Dlv Qty)    -> 'In PO'
-  Ordered      on a DMS primary order the supplier has not booked yet -> 'Ordered in DMS'
-               (no PENDING line and no GRN carries its order id)
+  In PO        on a supplier PO, not yet dispatched (Open Dlv Qty), and -> 'In PO'
+               on a DMS primary order not yet on the PENDING sheet
+               (not_yet_booked: no PENDING line and no GRN carries its order id)
 
 The SKU's overall status is the nearest place that has any quantity.
 """
@@ -23,7 +23,6 @@ TRANSIT_DAYS = 5
 STATUS_IN_STOCK = 'In stock'
 STATUS_IN_TRANSIT = 'In transit'
 STATUS_IN_PO = 'In PO'
-STATUS_ORDERED = 'Ordered in DMS'
 STATUS_NONE = 'Not available'
 
 # DMS primary orders still waiting on the supplier, as the Order vs Fulfilment report and
@@ -67,9 +66,14 @@ def order_id_of_bill(bill_no):
     return parts[1].strip() if len(parts) == 2 and parts[1].strip().isdigit() else ''
 
 
+def dms_po_number(order_id):
+    """How the supplier's PENDING sheet names a DMS order: '21285' -> 'Bizom_21285'."""
+    return f'Bizom_{order_id}'
+
+
 def not_yet_booked(order_lines, pending_po_numbers, grn_bill_nos):
-    """DMS primary order lines the supplier has not booked yet, each with the quantity
-    still to come (`qty`).
+    """DMS primary order lines not yet on the supplier's PENDING sheet, each with the
+    quantity still to come (`qty`) — counted In PO alongside the PENDING lines.
 
     An order counts once its id is on neither a PENDING line (the supplier booked it: the
     PENDING sheet takes over) nor a GRN (it was billed and received). Whole orders, not
@@ -93,8 +97,8 @@ def expected_arrival(dispatch_date):
     return dispatch_date + timedelta(days=TRANSIT_DAYS) if dispatch_date else None
 
 
-def summarize(stock_qty, transit_lines, po_qty, ordered_qty=0.0):
-    """The four buckets and the SKU's overall status.
+def summarize(stock_qty, transit_lines, po_qty):
+    """The three buckets and the SKU's overall status.
 
     The in-transit bucket carries the expected arrival of its earliest and latest lines
     (`eta`, `eta_last`) — one SKU can be on several invoices dispatched on different days.
@@ -106,7 +110,6 @@ def summarize(stock_qty, transit_lines, po_qty, ordered_qty=0.0):
         {'key': 'transit', 'label': 'In transit', 'qty': transit_qty, 'status': STATUS_IN_TRANSIT,
          'eta': etas[0] if etas else None, 'eta_last': etas[-1] if etas else None},
         {'key': 'po', 'label': 'In PO', 'qty': po_qty, 'status': STATUS_IN_PO},
-        {'key': 'ordered', 'label': 'Ordered in DMS', 'qty': ordered_qty, 'status': STATUS_ORDERED},
     ]
     nearest = next((b for b in buckets if b['qty'] > 0), None)
     return {'status': nearest['status'] if nearest else STATUS_NONE,
