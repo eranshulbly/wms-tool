@@ -15,10 +15,16 @@ from api.modules.sales.dealer_sales import parser as P
 from api.modules.sales.dealer_sales.schema import ensure_tables
 
 FEED = 'order_fulfilment'
+FEED_RETURNS = 'sale_returns'
 
 _COLS = ['order_id', 'sku_id', 'order_date', 'order_state', 'outlet_id', 'outlet_name', 'district',
          'beat', 'employee', 'sku_code', 'category', 'sku_name', 'order_qty', 'fulfilled_qty', 'order_amount', 'fulfilled_amount',
          'fulfilled_ex_gst', 'gst_pct', 'fulfilled_date', 'bill_no']
+
+_RETURN_COLS = ['return_no', 'line_id', 'return_date', 'return_state', 'return_type', 'reason', 'outlet_id',
+                'outlet_name', 'outlet_city', 'sku_id', 'sku_code', 'sku_name', 'category', 'return_qty',
+                'return_amount', 'taxable_value', 'tax_value', 'bill_no', 'sale_date', 'credit_note_no',
+                'modified_on']
 
 
 class DealerSalesError(Exception):
@@ -61,26 +67,63 @@ def ingest(stream, filename, company_id, user):
             'warnings': warnings[:50], 'warning_count': len(warnings)}
 
 
+def ingest_returns(stream, filename, company_id, user):
+    """The DMS Secondary Sale Return report, incremental like the orders: each return
+    (Sale_Return_No) in the file replaces that return's stored lines, every other return
+    is kept, in one transaction."""
+    lines, warnings, (first, last) = P.parse_returns(stream.read(), filename)
+    ensure_tables()
+    with mysql_manager.get_cursor() as cur:
+        cur.execute(
+            """INSERT INTO ds_return_upload_log (company_id, filename, row_count, date_from, date_to, uploaded_by)
+               VALUES (%s, %s, %s, %s, %s, %s)""",
+            (company_id, (filename or '')[:255], len(lines), first, last, (user or 'system')[:100]))
+        upload_id = cur.lastrowid
+        return_nos = {l['return_no'] for l in lines}
+        cur.execute('SELECT COUNT(DISTINCT return_no) AS n FROM ds_return_line WHERE company_id = %s '
+                    f'AND return_no IN ({", ".join(["%s"] * len(return_nos))})', (company_id, *return_nos))
+        updated = (cur.fetchone() or {}).get('n', 0)
+        cur.executemany('DELETE FROM ds_return_line WHERE company_id = %s AND return_no = %s',
+                        [(company_id, r) for r in return_nos])
+        # a line DMS has since moved to another return goes from the old one too
+        cur.executemany('DELETE FROM ds_return_line WHERE company_id = %s AND line_id = %s',
+                        [(company_id, l['line_id']) for l in lines])
+        all_cols = ['company_id', 'upload_id'] + _RETURN_COLS
+        cur.executemany(
+            f'INSERT INTO ds_return_line ({", ".join(all_cols)}) VALUES ({", ".join(["%s"] * len(all_cols))})',
+            [(company_id, upload_id, *[l[c] for c in _RETURN_COLS]) for l in lines])
+    return {'feed': FEED_RETURNS, 'filename': filename, 'counts': {'return line': len(lines)},
+            'returns': len(return_nos), 'returns_new': len(return_nos) - updated, 'returns_updated': updated,
+            'date_from': first.isoformat(), 'date_to': last.isoformat(),
+            'warnings': warnings[:50], 'warning_count': len(warnings)}
+
+
 def _fmt(d):
     return d.strftime('%d-%b-%y') if d else ''
 
 
-def feed_status(company_id):
-    """The last upload, in the shape the shared upload row reads (DmsFeedUpload.UploadRow)."""
-    ensure_tables()
+def _last_upload(company_id, feed, table, what):
     last = mysql_manager.execute_query(
-        """SELECT filename, row_count, date_from, date_to, uploaded_by, uploaded_on FROM ds_upload_log
-           WHERE company_id = %s ORDER BY id DESC LIMIT 1""", (company_id,))
+        f"""SELECT filename, row_count, date_from, date_to, uploaded_by, uploaded_on FROM {table}
+            WHERE company_id = %s ORDER BY id DESC LIMIT 1""", (company_id,))
     if not last:
-        return [{'feed': FEED, 'last_upload': None}]
+        return {'feed': feed, 'last_upload': None}
     r = last[0]
-    return [{'feed': FEED,
-             'distributor': f"orders {_fmt(r['date_from'])} to {_fmt(r['date_to'])}",
-             'last_upload': {'filename': r['filename'], 'row_count': r['row_count'],
-                             'uploaded_by': r['uploaded_by'],
-                             # MySQL CURRENT_TIMESTAMP is UTC: sent marked as UTC
-                             'uploaded_on': r['uploaded_on'].isoformat() + 'Z'
-                             if isinstance(r['uploaded_on'], datetime) else r['uploaded_on']}}]
+    return {'feed': feed,
+            'distributor': f"{what} {_fmt(r['date_from'])} to {_fmt(r['date_to'])}",
+            'last_upload': {'filename': r['filename'], 'row_count': r['row_count'],
+                            'uploaded_by': r['uploaded_by'],
+                            # MySQL CURRENT_TIMESTAMP is UTC: sent marked as UTC
+                            'uploaded_on': r['uploaded_on'].isoformat() + 'Z'
+                            if isinstance(r['uploaded_on'], datetime) else r['uploaded_on']}}
+
+
+def feed_status(company_id):
+    """The last upload of each feed, in the shape the shared upload row reads
+    (DmsFeedUpload.UploadRow): the orders, then the sale returns."""
+    ensure_tables()
+    return [_last_upload(company_id, FEED, 'ds_upload_log', 'orders'),
+            _last_upload(company_id, FEED_RETURNS, 'ds_return_upload_log', 'returns')]
 
 
 def report(company_id):

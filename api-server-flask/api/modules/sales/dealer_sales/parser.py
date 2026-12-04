@@ -7,6 +7,8 @@ code, name, category) and the quantity ordered and fulfilled, the Order and Fulf
 amounts as DMS gives them (with GST), and what was billed before GST
 (Amount_Without_GST) and when (Fulfilled_Date). Nothing is worked out of the unit price."""
 
+from datetime import datetime
+
 from api.modules.sales.beat_outstanding.parser import ParseError, _date, _require, _s, _table
 
 LABEL = 'DMS Order vs Fulfilment report'
@@ -80,4 +82,72 @@ def parse(data, filename):
         raise ParseError(f'No order line in this file — nothing was changed.')
     out = list(lines.values())
     dates = [l['order_date'] for l in out]
+    return out, warnings, (min(dates), max(dates))
+
+
+# ── Secondary Sale Return ────────────────────────────────────────────────────
+
+RETURN_LABEL = 'DMS Secondary Sale Return report'
+
+RETURN_REQUIRED = ['Sale_Return_No', 'SalereturnId', 'Sale_Return_Date', 'Outlet_id', 'Outlet_Name',
+                   'SKU_ID', 'Sku Code', 'Return_Qty_Pcs', 'Return Amount', 'Total_Taxable_Value',
+                   'Sale_Return_State']
+
+
+def _datetime(v):
+    """'2026-11-07 12:52:29' as a datetime; None when it is not one."""
+    if isinstance(v, datetime):
+        return v
+    try:
+        return datetime.strptime(_s(v)[:19], '%Y-%m-%d %H:%M:%S')
+    except ValueError:
+        return None
+
+
+def parse_returns(data, filename):
+    """The DMS Secondary Sale Return report: one row per returned SKU of a sale return
+    (Sale_Return_No, e.g. 26-27-EB-SR-10), each line with its own SalereturnId.
+
+    (lines, warnings, (first return date, last return date)). Refuses a file that is not
+    this report, or has no return line. A line with no return number / date or an amount
+    that is not a number is skipped with a warning; the same line twice keeps the last."""
+    header, rows = _table(data, filename)
+    _require(header, RETURN_REQUIRED, RETURN_LABEL)
+    lines, warnings = {}, []
+    for n, r in enumerate(rows, start=2):
+        return_no, line_id = _s(r.get('Sale_Return_No')), _s(r.get('SalereturnId'))
+        return_date = _date(r.get('Sale_Return_Date'))
+        qty, amount = _num(r.get('Return_Qty_Pcs')), _num(r.get('Return Amount'))
+        taxable, tax = _num(r.get('Total_Taxable_Value')), _num(r.get('Total_Tax_Value'))
+        if not return_no or not line_id or not return_date or None in (qty, amount, taxable, tax):
+            warnings.append(f'Row {n}: no return number / line id / return date, or an amount that is not '
+                            'a number — skipped.')
+            continue
+        if line_id in lines:
+            warnings.append(f'Row {n}: return line {line_id} is in the file twice — the last row kept.')
+        lines[line_id] = {
+            'return_no': return_no[:32], 'line_id': line_id[:32],
+            'return_date': return_date,
+            'return_state': _s(r.get('Sale_Return_State')).lower()[:32],
+            'return_type': _s(r.get('Sale_Return_Type'))[:64],
+            'reason': _s(r.get('Reason'))[:128],
+            'outlet_id': _s(r.get('Outlet_id'))[:32],
+            'outlet_name': _s(r.get('Outlet_Name'))[:255],
+            'outlet_city': _s(r.get('Outlet_City'))[:128],
+            'sku_id': _s(r.get('SKU_ID'))[:32],
+            'sku_code': _s(r.get('Sku Code'))[:64],
+            'sku_name': _s(r.get('Sku Name'))[:255],
+            'category': _s(r.get('Category'))[:128],
+            'return_qty': qty,
+            # with GST, as DMS gives it; and before GST
+            'return_amount': amount, 'taxable_value': taxable, 'tax_value': tax,
+            'bill_no': _s(r.get('Bill_Number'))[:64],
+            'sale_date': _date(r.get('Sales_Date')),
+            'credit_note_no': _s(r.get('Creditnotenumber'))[:64],
+            'modified_on': _datetime(r.get('Modified_Date')),
+        }
+    if not lines:
+        raise ParseError('No sale return line in this file — nothing was changed.')
+    out = list(lines.values())
+    dates = [l['return_date'] for l in out]
     return out, warnings, (min(dates), max(dates))

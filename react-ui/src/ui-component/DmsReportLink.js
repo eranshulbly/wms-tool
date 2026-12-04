@@ -21,6 +21,18 @@ export const DMS_REPORTS = {
     url: 'https://reports.bizom.in/reports/view/6344',
     range: 'Last 30 Days',
   },
+  // Uploads merge (returns in the file updated, others kept), so 30 days is enough.
+  sale_returns: {
+    path: 'DMS → Analytics → Secondary Sale Return Report',
+    url: 'https://reports.bizom.in/reports/view/21046',
+    range: 'Last 30 Days',
+  },
+  // Uploads merge (orders in the file updated, others kept), so 30 days is enough.
+  primary_orders: {
+    path: 'DMS → Analytics → Primary Standard Order Report with SKU Details',
+    url: 'https://reports.bizom.in/reports/view/15152',
+    range: 'Last 30 Days',
+  },
   sku_master: {
     path: 'DMS → Analytics → Category Wise SKU Master',
     url: 'https://reports.bizom.in/reports/view/21905',

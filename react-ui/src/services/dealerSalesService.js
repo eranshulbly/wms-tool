@@ -17,6 +17,13 @@ export const uploadDealerSales = (feed, file) => {
   return data(api.post('dealer-sales/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } }));
 };
 
+// The DMS Secondary Sale Return report, the same way (its own row, next to the orders').
+export const uploadSaleReturns = (feed, file) => {
+  const fd = new FormData();
+  fd.append('file', file);
+  return data(api.post('dealer-sales/returns/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } }));
+};
+
 // Dealer Slab Tracker: each dealer's pre-GST order value in the scheme months against the
 // slabs, one sheet per salesperson (Executive Beats) and Unmapped, with the run report.
 export const getSlabReport = () => data(api.get('dealer-sales/slab'));

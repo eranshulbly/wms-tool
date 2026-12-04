@@ -24,7 +24,7 @@ import {
 import { IconChevronDown, IconDownload } from '@tabler/icons';
 import { exportSlabReport, getDealerSalesStatus, getSlabReport } from '../../../services/dealerSalesService';
 import { UploadRow } from '../../dms-uploads/DmsFeedUpload';
-import { FEED_DEF } from '../DealerMonthlySales';
+import { FEED_DEF, RETURNS_FEED_DEF, feedStatuses } from '../DealerMonthlySales';
 
 // Analytics → Dealer Slab Tracker (Ebco; in Scheme Tracker's place, same address). Each
 // dealer's ORDER value before GST in Nov / Dec / Jan (by order date, rejected lines left
@@ -250,7 +250,8 @@ const SlabTracker = () => {
       </Typography>
 
       <Paper variant="outlined" sx={{ px: 2, mb: 2, borderRadius: 2 }}>
-        <UploadRow def={FEED_DEF} statuses={feeds} onUploaded={load} />
+        <UploadRow def={FEED_DEF} statuses={feedStatuses(feeds, FEED_DEF)} onUploaded={load} />
+        <UploadRow def={RETURNS_FEED_DEF} statuses={feedStatuses(feeds, RETURNS_FEED_DEF)} onUploaded={load} />
       </Paper>
 
       {error && (

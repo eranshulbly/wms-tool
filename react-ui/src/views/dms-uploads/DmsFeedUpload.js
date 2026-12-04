@@ -51,7 +51,7 @@ export const FEEDS = [
     feed: 'primary_orders',
     label: 'DMS Primary Orders',
     title: 'DMS Primary Order Upload',
-    hint: 'DMS → Primary Standard Order Report with SKU Details (last 30 days)',
+    report: DMS_REPORTS.primary_orders,
     accept: '.csv,.xlsx',
     replacedText: 'Orders already here updated, new ones added; all other orders kept.',
     ...TAT_API,

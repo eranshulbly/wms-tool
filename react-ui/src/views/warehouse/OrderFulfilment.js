@@ -20,7 +20,7 @@ import { getOrderFulfilment, setOrderHold } from '../../services/orderFulfilment
 import { getDealerSalesStatus } from '../../services/dealerSalesService';
 import { getFeedStatus } from '../../services/tatCheckService';
 import { FEEDS, UploadRow } from '../dms-uploads/DmsFeedUpload';
-import { FEED_DEF as ORDERS_FEED } from '../analytics/DealerMonthlySales';
+import { FEED_DEF as ORDERS_FEED, RETURNS_FEED_DEF, feedStatuses } from '../analytics/DealerMonthlySales';
 
 // Order Tracking → Order Fulfilment (Ebco): which open DMS orders the stock can fill, dealer
 // by dealer. Open orders come from the DMS Order vs Fulfilment report, stock from the DMS
@@ -145,12 +145,13 @@ const OrderFulfilment = () => {
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
         Which open DMS orders (placed, accepted or part fulfilled) today&apos;s stock can fill, dealer by dealer. Oldest
         order first: an order whose every item is in stock takes that stock, and later orders are checked against what
-        is left. Upload both files below, the inventory first thing in the day.
+        is left. Upload the inventory and orders below, the inventory first thing in the day.
       </Typography>
 
       <Paper variant="outlined" sx={{ px: 2, mb: 2, borderRadius: 2 }}>
         <UploadRow def={INVENTORY_FEED} statuses={invStatus} onUploaded={load} />
-        <UploadRow def={ORDERS_FEED} statuses={ordStatus} onUploaded={load} />
+        <UploadRow def={ORDERS_FEED} statuses={feedStatuses(ordStatus, ORDERS_FEED)} onUploaded={load} />
+        <UploadRow def={RETURNS_FEED_DEF} statuses={feedStatuses(ordStatus, RETURNS_FEED_DEF)} onUploaded={load} />
       </Paper>
 
       {error && (

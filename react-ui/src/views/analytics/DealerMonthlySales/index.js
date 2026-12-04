@@ -17,7 +17,7 @@ import {
   Typography,
 } from '@material-ui/core';
 import { IconChevronDown, IconChevronRight } from '@tabler/icons';
-import { getDealerSales, getDealerSalesProducts, getDealerSalesStatus, uploadDealerSales } from '../../../services/dealerSalesService';
+import { getDealerSales, getDealerSalesProducts, getDealerSalesStatus, uploadDealerSales, uploadSaleReturns } from '../../../services/dealerSalesService';
 import { UploadRow } from '../../dms-uploads/DmsFeedUpload';
 import { DMS_REPORTS } from '../../../ui-component/DmsReportLink';
 import ProductTable from './ProductTable';
@@ -37,6 +37,19 @@ export const FEED_DEF = {
   upload: uploadDealerSales,
   replacedText: 'Orders already here updated, new ones added; all other orders kept.',
 };
+
+// Uploaded next to it wherever it is (here, Order Fulfilment, Dealer Slab Tracker).
+export const RETURNS_FEED_DEF = {
+  feed: 'sale_returns',
+  label: 'Secondary Sale Returns',
+  report: DMS_REPORTS.sale_returns,
+  accept: '.csv,.xlsx',
+  upload: uploadSaleReturns,
+  replacedText: 'Returns already here updated, new ones added; all other returns kept.',
+};
+
+// The status rows of one feed, out of /api/dealer-sales/status.
+export const feedStatuses = (feeds, def) => feeds.filter((f) => f.feed === def.feed);
 
 // Quantities only by product: units of different products do not add up per dealer.
 const MEASURES = [
@@ -194,7 +207,8 @@ const DealerMonthlySales = () => {
       </Typography>
 
       <Paper variant="outlined" sx={{ px: 2, mb: 2, borderRadius: 2 }}>
-        <UploadRow def={FEED_DEF} statuses={feeds} onUploaded={load} />
+        <UploadRow def={FEED_DEF} statuses={feedStatuses(feeds, FEED_DEF)} onUploaded={load} />
+        <UploadRow def={RETURNS_FEED_DEF} statuses={feedStatuses(feeds, RETURNS_FEED_DEF)} onUploaded={load} />
       </Paper>
 
       {error && (

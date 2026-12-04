@@ -5,6 +5,10 @@
                   are incremental: each order in a file replaces that order's lines (its
                   latest state); every other order is kept.
   ds_upload_log   one row per upload, for "last updated"
+  ds_return_line  the DMS Secondary Sale Return report, one row per returned SKU line.
+                  Incremental too: each return (Sale_Return_No) in a file replaces that
+                  return's lines; every other return is kept.
+  ds_return_upload_log  one row per returns upload
 
 Created by ensure_tables() on first use, so no change to the boot-time table list is
 needed; registered too, for when it is added there."""
@@ -58,19 +62,56 @@ CREATE TABLE IF NOT EXISTS ds_upload_log (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 """
 
+RETURN_LINE_DDL = """
+CREATE TABLE IF NOT EXISTS ds_return_line (
+    id                BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    company_id        INT NOT NULL,
+    upload_id         BIGINT UNSIGNED NOT NULL,
+    return_no         VARCHAR(32)  NOT NULL,
+    line_id           VARCHAR(32)  NOT NULL,
+    return_date       DATE NOT NULL,
+    return_state      VARCHAR(32)  NOT NULL DEFAULT '',
+    return_type       VARCHAR(64)  NOT NULL DEFAULT '',
+    reason            VARCHAR(128) NOT NULL DEFAULT '',
+    outlet_id         VARCHAR(32)  NOT NULL DEFAULT '',
+    outlet_name       VARCHAR(255) NOT NULL DEFAULT '',
+    outlet_city       VARCHAR(128) NOT NULL DEFAULT '',
+    sku_id            VARCHAR(32)  NOT NULL DEFAULT '',
+    sku_code          VARCHAR(64)  NOT NULL DEFAULT '',
+    sku_name          VARCHAR(255) NOT NULL DEFAULT '',
+    category          VARCHAR(128) NOT NULL DEFAULT '',
+    return_qty        DECIMAL(14,2) NOT NULL DEFAULT 0,
+    return_amount     DECIMAL(14,2) NOT NULL DEFAULT 0,
+    taxable_value     DECIMAL(14,2) NOT NULL DEFAULT 0,
+    tax_value         DECIMAL(14,2) NOT NULL DEFAULT 0,
+    bill_no           VARCHAR(64)  NOT NULL DEFAULT '',
+    sale_date         DATE NULL,
+    credit_note_no    VARCHAR(64)  NOT NULL DEFAULT '',
+    modified_on       DATETIME NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_ds_return_line (company_id, line_id),
+    KEY idx_ds_return_no (company_id, return_no),
+    KEY idx_ds_return_date (company_id, return_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+"""
+
+RETURN_UPLOAD_LOG_DDL = UPLOAD_LOG_DDL.replace('ds_upload_log', 'ds_return_upload_log')
+
 register_table("ds_order_line", ORDER_LINE_DDL, order=130)
 register_table("ds_upload_log", UPLOAD_LOG_DDL, order=131)
+register_table("ds_return_line", RETURN_LINE_DDL, order=132)
+register_table("ds_return_upload_log", RETURN_UPLOAD_LOG_DDL, order=133)
 
 _READY = False
 
 
 def ensure_tables():
-    """Create both tables if missing. Once per process; idempotent."""
+    """Create the tables if missing. Once per process; idempotent."""
     global _READY
     if _READY:
         return
     from api.shared.db_manager import mysql_manager
-    for ddl in (ORDER_LINE_DDL, UPLOAD_LOG_DDL):
+    for ddl in (ORDER_LINE_DDL, UPLOAD_LOG_DDL, RETURN_LINE_DDL, RETURN_UPLOAD_LOG_DDL):
         mysql_manager.execute_query(ddl, fetch=False)
     # a table made before the billed columns were added gets them here
     has = mysql_manager.execute_query(
