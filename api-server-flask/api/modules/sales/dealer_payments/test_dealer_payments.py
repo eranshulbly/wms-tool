@@ -788,3 +788,37 @@ def test_name_key_treats_and_and_plurals_alike():
     assert R.name_key('R.K. & SONS') == R.name_key('RK And Son')
     assert R.name_key('ANAND HARDWARE') == 'ANANDHARDWARE'             # only the word AND
     assert R.name_key('BUS STAND') == 'BUSSTAND'                       # short words kept
+
+
+# ── Warning Dealers ───────────────────────────────────────────────────────────
+
+def test_warning_dealers_counts_30_days_from_the_bill_date_after_credits_and_lists_pdcs():
+    from datetime import date as _d
+    from decimal import Decimal as _D
+    from api.modules.sales.dealer_payments import rules as RR
+    today = _d(2026, 12, 7)
+
+    def bill(dealer, ref, day, amt, due=None):
+        return {'dealer_id': dealer, 'ref_no': ref, 'kind': 'invoice', 'bill_date': day,
+                'opening_amt': _D(amt), 'pending_amt': _D(amt), 'due_on': due or day, 'overdue_days': None}
+
+    bills = RR.age_bills([
+        bill('A', 'INV-1', _d(2026, 10, 20), '1000', due=_d(2026, 11, 19)),   # 48 days old
+        bill('A', 'INV-2', _d(2026, 11, 20), '500'),                           # 17 days: not late
+        bill('B', 'INV-3', _d(2026, 11, 1), '800'),                            # 36 days, but paid below
+        bill('C', 'INV-4', _d(2026, 11, 7), '300'),                            # exactly 30 days: not late
+        {**bill('B', 'CN-1', _d(2026, 11, 3), '-200'), 'kind': 'credit_note'},
+    ], today)
+    dealers = [{'dealer_id': x, 'dealer_name': f'Dealer {x}', 'town': 'Agra'} for x in 'ABC']
+    pays = [{'dealer_id': 'B', 'status': RR.OPEN, 'amount': _D('600')}]
+    cheques = [{'dealer_id': 'A', 'status': RR.HOLDING, 'cheque_no': '1', 'bank': 'X', 'cheque_date': _d(2026, 12, 15),
+                'amount': _D('700')},
+               {'dealer_id': 'A', 'status': RR.CLEARED, 'cheque_no': '2', 'bank': 'X', 'cheque_date': _d(2026, 11, 1),
+                'amount': _D('100')}]
+    out = RR.warning_dealers(dealers, bills, pays, cheques)
+    assert [w['dealer_id'] for w in out] == ['A']
+    a = out[0]
+    assert (a['oldest_days'], a['late_amount'], a['effective_os']) == (48, _D('1000'), _D('1500'))
+    assert [b['ref_no'] for b in a['bills']] == ['INV-1']
+    assert [(p['cheque_date'], p['amount']) for p in a['pdcs']] == [(_d(2026, 12, 15), _D('700'))]
+    assert a['pdc_amount'] == _D('700') and a['dealer'] == 'Dealer A (Agra)'

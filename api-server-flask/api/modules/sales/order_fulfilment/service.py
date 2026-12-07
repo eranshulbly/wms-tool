@@ -4,11 +4,21 @@ report (Dealer Monthly Sales' upload, ds_order_line), against the stock in the D
 Inventory Report (TAT Check's upload, tat_inventory). The rules are in rules.py.
 
   of_order_hold   orders put on hold on the page: they take no stock until released
+  of_order_mark   orders marked to fulfil on the page: they take their stock first (what
+                  the stock gave them when marked) until DMS shows them billed — the next
+                  Order vs Fulfilment upload has the order fulfilled, or more of it
+                  fulfilled than when it was marked — or they are unmarked
 """
 
+import json
+
+from api.core.logging import get_logger
 from api.shared.db_manager import mysql_manager
 from api.modules.sales.dealer_sales.schema import ensure_tables
 from api.modules.sales.order_fulfilment import rules as R
+
+
+logger = get_logger(__name__)
 
 
 class OrderFulfilmentError(Exception):
@@ -62,6 +72,106 @@ def set_hold(company_id, order_id, hold, user):
     return {'order_id': order_id, 'held': bool(hold)}
 
 
+MARK_DDL = """
+CREATE TABLE IF NOT EXISTS of_order_mark (
+    company_id        INT NOT NULL,
+    order_id          VARCHAR(32)  NOT NULL,
+    quantities        TEXT NOT NULL,
+    fulfilled_at_mark DECIMAL(14,2) NOT NULL DEFAULT 0,
+    marked_by         VARCHAR(100) NOT NULL DEFAULT '',
+    marked_on         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (company_id, order_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+"""
+_MARK_READY = False
+
+
+def _ensure_mark_table():
+    global _MARK_READY
+    if not _MARK_READY:
+        mysql_manager.execute_query(MARK_DDL, fetch=False)
+        _MARK_READY = True
+
+
+def _iso(ts):
+    # MySQL CURRENT_TIMESTAMP is UTC: sent marked as UTC
+    return ts.isoformat() + 'Z' if ts else None
+
+
+def _fulfilled(company_id, order_ids):
+    """{order_id: (fulfilled pieces of all its lines, open?)} as the last upload has them."""
+    if not order_ids:
+        return {}
+    rows = mysql_manager.execute_query(
+        f"""SELECT order_id, SUM(fulfilled_qty) AS f,
+                   MAX(order_state IN ({', '.join(['%s'] * len(R.OPEN_STATES))})) AS is_open
+            FROM ds_order_line WHERE company_id = %s
+              AND order_id IN ({', '.join(['%s'] * len(order_ids))}) GROUP BY order_id""",
+        (*R.OPEN_STATES, company_id, *order_ids)) or []
+    return {str(r['order_id']): (float(r['f'] or 0), bool(r['is_open'])) for r in rows}
+
+
+def marks(company_id):
+    """The orders marked to fulfil, in the order they were marked: [{order_id, quantities
+    {sku code: pieces}, marked_by, marked_on}]. A mark DMS has since billed is cleared here
+    first: its order is no longer open, or more of it is fulfilled than when it was marked
+    (the uploads then show that stock gone, so keeping the mark would count it twice)."""
+    _ensure_mark_table()
+    rows = mysql_manager.execute_query(
+        """SELECT order_id, quantities, fulfilled_at_mark, marked_by, marked_on FROM of_order_mark
+           WHERE company_id = %s ORDER BY marked_on, order_id""", (company_id,)) or []
+    now = _fulfilled(company_id, [str(r['order_id']) for r in rows])
+    out, billed = [], []
+    for r in rows:
+        oid = str(r['order_id'])
+        fulfilled, is_open = now.get(oid, (0.0, False))
+        if not is_open or fulfilled > float(r['fulfilled_at_mark'] or 0) + 1e-6:
+            billed.append(oid)
+            continue
+        out.append({'order_id': oid, 'quantities': json.loads(r['quantities'] or '{}'),
+                    'marked_by': r['marked_by'], 'marked_on': _iso(r['marked_on'])})
+    if billed:
+        mysql_manager.execute_query(
+            f"DELETE FROM of_order_mark WHERE company_id = %s AND order_id IN ({', '.join(['%s'] * len(billed))})",
+            (company_id, *billed), fetch=False)
+    return out
+
+
+def set_mark(company_id, order_id, mark, user):
+    """Mark an order to fulfil — it keeps what the stock gives it now, ahead of every other
+    order — or unmark it. Only an order the stock can fill, completely or in part."""
+    order_id = str(order_id or '').strip()
+    if not order_id:
+        raise OrderFulfilmentError('No order given.')
+    _ensure_mark_table()
+    if not mark:
+        mysql_manager.execute_query('DELETE FROM of_order_mark WHERE company_id = %s AND order_id = %s',
+                                    (company_id, order_id), fetch=False)
+        return {'order_id': order_id, 'marked': False}
+    lines, stock = _inputs(company_id)
+    current = marks(company_id)
+    if any(m['order_id'] == order_id for m in current):
+        return {'order_id': order_id, 'marked': True}
+    orders, _ = R.allocate(R.open_orders(lines), stock, holds(company_id),
+                           [(m['order_id'], m['quantities']) for m in current])
+    o = next((o for o in orders if str(o['order_id']) == order_id), None)
+    if o is None:
+        raise OrderFulfilmentError(f'Order {order_id} is not open.')
+    if o['status'] not in (R.FULL, R.PARTIAL):
+        raise OrderFulfilmentError(f'Order {order_id} has nothing in stock to fulfil'
+                                   + (' (it is on hold)' if o['status'] == R.HELD else '') + '.')
+    qty = {}
+    for l in o['lines']:
+        if l['fill'] > 0:
+            qty[l['sku_code']] = qty.get(l['sku_code'], 0.0) + l['fill']
+    fulfilled, _open = _fulfilled(company_id, [order_id]).get(order_id, (0.0, True))
+    mysql_manager.execute_query(
+        """INSERT INTO of_order_mark (company_id, order_id, quantities, fulfilled_at_mark, marked_by)
+           VALUES (%s, %s, %s, %s, %s)""",
+        (company_id, order_id, json.dumps(qty), fulfilled, (user or '')[:100]), fetch=False)
+    return {'order_id': order_id, 'marked': True, 'quantities': qty}
+
+
 def ebco_company_id():
     from api.modules.procurement.po_builder import service as pob
     try:
@@ -70,7 +180,8 @@ def ebco_company_id():
         raise OrderFulfilmentError(str(e))
 
 
-def report(company_id):
+def _inputs(company_id):
+    """(open order lines, {sku code: pieces in stock}) as the last uploads have them."""
     ensure_tables()
     lines = mysql_manager.execute_query(
         f"""SELECT order_id, order_date, order_state, outlet_id, outlet_name, district, sku_code, sku_name,
@@ -86,23 +197,59 @@ def report(company_id):
     stock_rows = mysql_manager.execute_query(
         'SELECT sku_code, SUM(stock_qty) AS qty FROM tat_inventory WHERE company_id = %s GROUP BY sku_code',
         (company_id,)) or []
-    return build(lines, {r['sku_code']: float(r['qty'] or 0) for r in stock_rows}, holds(company_id))
+    return lines, {r['sku_code']: float(r['qty'] or 0) for r in stock_rows}
 
 
-def build(lines, stock, held=None):
+def _warnings():
+    """Dealer Payments' Warning Dealers by DMS name key ({} when it cannot be worked out:
+    the page still shows the orders, without the line)."""
+    try:
+        from api.modules.sales.dealer_payments import service as dp
+        return dp.warning_names(dp.company_id())
+    except Exception:
+        logger.exception('order-fulfilment: Warning Dealers could not be read')
+        return {}
+
+
+def report(company_id):
+    lines, stock = _inputs(company_id)
+    return build(lines, stock, holds(company_id), marks(company_id), _warnings())
+
+
+def build(lines, stock, held=None, marked=None, warnings=None):
     """The page's report: each dealer with its open orders, the stock check of each.
-    `held` {order_id: {held_by, held_on}}: orders on hold, which take no stock."""
+    `held` {order_id: {held_by, held_on}}: orders on hold, which take no stock; `marked`
+    (marks()) the orders marked to fulfil, which take their stock first; `warnings`
+    {outlet name key: Warning Dealer} (dealer_payments.service.warning_names): a dealer
+    among them gets `warning` — check with the owner before dispatching."""
+    from api.modules.sales.beat_outstanding.parser import name_key
+    warnings = warnings or {}
     held = held or {}
-    orders, _ = R.allocate(R.open_orders(lines), stock, held)
+    marked = marked or []
+    mark_of = {m['order_id']: m for m in marked}
+    orders, _ = R.allocate(R.open_orders(lines), stock, held,
+                           [(m['order_id'], m['quantities']) for m in marked])
     dealers = {}
     for o in orders:
-        d = dealers.setdefault(o['outlet_id'], {'outlet_id': o['outlet_id'], 'outlet_name': o['outlet_name'],
-                                                'district': o['district'], 'orders': []})
+        d = dealers.get(o['outlet_id'])
+        if d is None:
+            k = name_key(o['outlet_name'])
+            w = warnings.get(k)
+            d = dealers[o['outlet_id']] = {
+                'outlet_id': o['outlet_id'], 'outlet_name': o['outlet_name'], 'district': o['district'],
+                'orders': [],
+                'warning': {'oldest_days': w['oldest_days'], 'late_amount': float(w['late_amount']),
+                            'pdcs': [{'cheque_date': str(c['cheque_date']), 'amount': float(c['amount'])}
+                                     for c in w['pdcs']]} if w else None}
         d['orders'].append({
             'order_id': o['order_id'], 'order_date': o['order_date'].isoformat(),
             'order_state': o['order_state'], 'status': o['status'], 'value': o['value'],
             'fill_value': o['fill_value'], 'line_count': len(o['lines']), 'lines_full': o['lines_full'],
             'hold': held.get(str(o['order_id'])),
+            'mark': ({'marked_by': mark_of[str(o['order_id'])]['marked_by'],
+                      'marked_on': mark_of[str(o['order_id'])]['marked_on'],
+                      'position': marked.index(mark_of[str(o['order_id'])]) + 1}
+                     if o['status'] == R.MARKED else None),
             'lines': [{'sku_code': l['sku_code'], 'sku_name': l['sku_name'], 'need': l['need'],
                        'fill': l['fill'], 'short': l['short']}
                       for l in o['lines']]})
@@ -115,6 +262,7 @@ def build(lines, stock, held=None):
     count = lambda s: sum(1 for o in orders if o['status'] == s)  # noqa: E731
     return {'dealers': out, 'stock_skus': sum(1 for q in stock.values() if q > 0),
             'counts': {R.FULL: count(R.FULL), R.PARTIAL: count(R.PARTIAL), R.NONE: count(R.NONE),
-                       R.HELD: count(R.HELD)},
+                       R.HELD: count(R.HELD), R.MARKED: count(R.MARKED)},
+            'marked_value': round(sum(o['fill_value'] for o in orders if o['status'] == R.MARKED), 2),
             'full_value': round(sum(o['value'] for o in orders if o['status'] == R.FULL), 2)}
 

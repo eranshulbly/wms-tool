@@ -5,6 +5,9 @@ Admin and the Ebco ops manager.
   GET  /api/order-fulfilment/report   each dealer's open DMS orders, checked against stock
   POST /api/order-fulfilment/hold     {order_id, hold: true|false} — put an order on hold
                                       (it takes no stock) or release it
+  POST /api/order-fulfilment/mark     {order_id, mark: true|false} — mark an order to fulfil
+                                      (it takes its stock first, until DMS shows it billed)
+                                      or unmark it
 """
 
 from functools import wraps
@@ -55,3 +58,13 @@ class OrderFulfilmentHold(Resource):
         user = getattr(current_user, 'username', None) or getattr(current_user, 'email', '') or ''
         return {'success': True, **svc.set_hold(svc.ebco_company_id(), body.get('order_id'),
                                                 bool(body.get('hold')), user)}, 200
+
+
+@rest_api.route(f'{BASE}/mark')
+class OrderFulfilmentMark(Resource):
+    @_guard
+    def post(self, current_user):
+        body = request.get_json(silent=True) or {}
+        user = getattr(current_user, 'username', None) or getattr(current_user, 'email', '') or ''
+        return {'success': True, **svc.set_mark(svc.ebco_company_id(), body.get('order_id'),
+                                                bool(body.get('mark')), user)}, 200

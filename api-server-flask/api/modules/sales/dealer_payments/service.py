@@ -727,6 +727,54 @@ def _beats(company_id, inputs):
     return B.executives(rows), placed, unassigned
 
 
+# ── Warning Dealers: a bill unpaid more than 30 days since its bill date ─────
+
+def warning_dealers(company_id, today=None, read_cheques=False):
+    """The Warning Dealers list (rules.warning_dealers), worked out afresh from the latest
+    Tally Outstanding upload, the payment log and the cheques each time it is asked for:
+    nothing is stored. `read_cheques` (the page being opened, like the tile) reads the cheque
+    system first; otherwise the last read is used. Each dealer with the executive(s) whose
+    beats it is on (as the beat-wise downloads place them), or why none."""
+    from api.modules.sales.dealer_payments import beats as B
+    today = today or today_ist()
+    if read_cheques:
+        _read_cheques(company_id, today)
+    inputs = _export_inputs(company_id, today)
+    found = R.warning_dealers(inputs['dealers'], inputs['bills'], inputs['payments'], inputs['cheques'],
+                              inputs['bounced_cheques'].keys(), inputs['cleared'])
+    by_id = {d['dealer_id']: d for d in inputs['dealers']}
+    placed, unassigned, note = {}, {}, ''
+    rows, outlets = exec_beats(company_id), _outlets(company_id)
+    if rows and outlets:
+        placed, unassigned = B.assign([by_id[w['dealer_id']] for w in found], outlets, rows)
+    else:
+        note = ('No executive has beats yet (Dealer Payments → Executive Beats).' if not rows
+                else 'No DMS Outlet Master yet (uploaded under Beat Outstanding).')
+    for w in found:
+        p = placed.get(w['dealer_id'])
+        w['executives'] = p['executives'] if p else []
+        w['beat'] = (p or {}).get('beat_name') or ''
+        w['unassigned_why'] = '' if p else (unassigned.get(w['dealer_id']) or note)
+    return {'tally_as_of': inputs['as_of'], 'today': inputs['today'], 'days': R.WARNING_AFTER_DAYS,
+            'cheques_note': inputs['cheques_note'], 'dealers': found}
+
+
+def warning_names(company_id, today=None):
+    """{name key: warning} for the Warning Dealers, by the names they may go by in the DMS
+    (beats._names: the dealer name and the Tally ledger name's first part, and the Outlet
+    Master name OUTLET_ALIASES gives for it) — for Order Fulfilment to flag their orders."""
+    from api.modules.sales.beat_outstanding.parser import OUTLET_ALIASES
+    from api.modules.sales.dealer_payments import beats as B
+    rep = warning_dealers(company_id, today)
+    by_id = {d['dealer_id']: d for d in dealers(company_id)}
+    out = {}
+    for w in rep['dealers']:
+        names = B._names(by_id.get(w['dealer_id'], {}))
+        for k in names + [OUTLET_ALIASES[k] for k in names if k in OUTLET_ALIASES]:
+            out.setdefault(k, w)
+    return out
+
+
 def _todays_beats(company_id, today):
     """{executive name (casefolded): [beat]} on the Beat Plan for today (Beat Outstanding's
     upload, read only), and the plan's latest date."""

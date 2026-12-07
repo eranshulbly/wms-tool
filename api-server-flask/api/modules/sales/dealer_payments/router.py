@@ -25,6 +25,8 @@ out itself. Admin only on Ebco.
   POST /api/dealer-payments/exec-beats/parse    form field file (User, Beat columns) -> rows,
                                                 not stored
   GET  /api/dealer-payments/uploads             the last upload of each Tally file
+  GET  /api/dealer-payments/warning-dealers     dealers with a bill unpaid more than 30 days since
+                                               its bill date (latest Tally Outstanding), their PDCs
   GET  /api/dealer-payments/beats               per sales executive (Beat Outstanding's
                                                 Executive Beats): dealers and totals
   GET  /api/dealer-payments/export/beats        all executives' files (.zip); ?se=<name> one
@@ -197,6 +199,13 @@ class DptExportOutstanding(Resource):
         name, data = svc.outstanding_export(svc.company_id())
         return send_file(io.BytesIO(data), as_attachment=True, download_name=name,
                          mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+
+@rest_api.route(f'{BASE}/warning-dealers')
+class DptWarningDealers(Resource):
+    @_guard
+    def get(self, current_user):
+        return {'success': True, **svc.warning_dealers(svc.company_id(), read_cheques=True)}, 200
 
 
 @rest_api.route(f'{BASE}/beats')

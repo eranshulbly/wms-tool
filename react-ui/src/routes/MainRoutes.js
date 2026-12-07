@@ -49,6 +49,7 @@ const DealerPayments = Loadable(lazy(() => import('../views/dealer-payments/Deal
 const PaymentLog = Loadable(lazy(() => import('../views/dealer-payments/PaymentLog')));
 const DptExecutiveBeats = Loadable(lazy(() => import('../views/dealer-payments/ExecutiveBeats')));
 const DptOutstanding = Loadable(lazy(() => import('../views/dealer-payments/DealerOutstanding')));
+const DptWarningDealers = Loadable(lazy(() => import('../views/dealer-payments/WarningDealers')));
 const LogPaymentPage = Loadable(lazy(() =>
     import('../views/dealer-payments/PaymentLog').then((m) => ({ default: m.LogPaymentPage }))));
 
@@ -88,6 +89,7 @@ const MainRoutes = () => {
                 '/dealer-payments/payments',
                 '/dealer-payments/executive-beats',
                 '/dealer-payments/outstanding',
+                '/dealer-payments/warning-dealers',
                 '/po-builder',
                 '/tat-check',
             ]}
@@ -222,6 +224,16 @@ const MainRoutes = () => {
                             <AuthGuard>
                                 <AdminGuard>
                                     <DptOutstanding />
+                                </AdminGuard>
+                            </AuthGuard>
+                        )}
+                    />
+                    <Route
+                        path="/dealer-payments/warning-dealers"
+                        render={() => (
+                            <AuthGuard>
+                                <AdminGuard>
+                                    <DptWarningDealers />
                                 </AdminGuard>
                             </AuthGuard>
                         )}

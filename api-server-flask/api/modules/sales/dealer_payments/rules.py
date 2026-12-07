@@ -543,6 +543,56 @@ def dealer_rows(dealers, bills, payments, cheques, today, bounced_cheque_keys=()
     return rows
 
 
+# A dealer with a bill still unpaid more than this many days after its BILL date is a
+# Warning Dealer: no new order of theirs is dispatched without the owner's say-so.
+WARNING_AFTER_DAYS = 30
+
+
+def warning_dealers(dealers, bills, payments, cheques, bounced_cheque_keys=(), cleared=(),
+                    days=WARNING_AFTER_DAYS):
+    """The dealers with a bill unpaid more than `days` days since its bill date, oldest first.
+
+    `bills` the latest Outstanding snapshot, aged (age_bills). Unpaid is as on the dealer
+    screen: credits (on-account receipts, credit notes) and payments not in Tally yet (open
+    payments logged, cleared cheques) settle the oldest bills first (settle_oldest_first).
+    Each dealer with those bills (ref, date, days, what is left), what is left of them in all,
+    its Effective O/S and the PDCs held (date, amount, number, bank) — held PDCs do not clear
+    the warning, they are listed beside it."""
+    bounced = set(bounced_cheque_keys)
+    by_dealer = defaultdict(list)
+    for b in bills:
+        by_dealer[b['dealer_id']].append(b)
+    out = []
+    for d in dealers:
+        dbills = by_dealer.get(d['dealer_id'])
+        if not dbills or not d.get('active', True):
+            continue
+        received = (sum((p['amount'] for p in payments if p['dealer_id'] == d['dealer_id'] and p['status'] == OPEN),
+                        ZERO)
+                    + sum((c['amount'] for c in cleared if c.get('dealer_id') == d['dealer_id']), ZERO))
+        late = [b for b in settle_oldest_first(dbills, received)
+                if b['left'] > 0 and b.get('age_days') is not None and b['age_days'] > days]
+        if not late:
+            continue
+        held = sorted((c for c in cheques if c.get('dealer_id') == d['dealer_id'] and c['status'] in HELD
+                       and (c['cheque_no'], c['bank']) not in bounced),
+                      key=lambda c: (c['cheque_date'], c['cheque_no']))
+        out.append({
+            'dealer_id': d['dealer_id'],
+            'dealer': f"{d['dealer_name']} ({d['town']})" if d.get('town') else d['dealer_name'],
+            'oldest_days': max(b['age_days'] for b in late),
+            'late_amount': sum((b['left'] for b in late), ZERO),
+            'effective_os': sum((b['pending_amt'] for b in dbills), ZERO) - received,
+            'bills': [{'ref_no': b['ref_no'], 'bill_date': b['bill_date'], 'days': b['age_days'],
+                       'amount': b['left']} for b in late],
+            'pdcs': [{'cheque_date': c['cheque_date'], 'amount': c['amount'], 'cheque_no': c['cheque_no'],
+                      'bank': c['bank'], 'status': c['status']} for c in held],
+            'pdc_amount': sum((c['amount'] for c in held), ZERO),
+        })
+    out.sort(key=lambda w: (-w['oldest_days'], -w['late_amount'], w['dealer']))
+    return out
+
+
 def pdcs_to_deposit(cheques, today, bounced_cheque_keys=()):
     """HOLDING cheques dated today or tomorrow: the ones to deposit (4)."""
     bounced = set(bounced_cheque_keys)

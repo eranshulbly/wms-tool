@@ -82,6 +82,10 @@ export const downloadOutstanding = () => saveFrom('dealer-payments/export/outsta
 
 // Beat-wise: each sales executive's dealers (Beat Outstanding's Executive Beats).
 export const getBeats = () => data(api.get('dealer-payments/beats'));
+
+// Warning Dealers: a bill unpaid more than 30 days since its bill date (the server reads the
+// cheques afresh for it, as when the tile is opened).
+export const getWarningDealers = () => data(api.get('dealer-payments/warning-dealers'));
 // One executive's file (se = name, or 'Unassigned'); without se, all of them as a .zip.
 export const downloadBeatFile = (se) =>
   saveFrom('dealer-payments/export/beats', se ? { se } : {}, se ? `${se} Outstanding.xlsx` : 'Beat-wise Outstanding.zip');

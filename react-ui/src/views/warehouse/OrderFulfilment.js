@@ -1,4 +1,5 @@
 import React, { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import PropTypes from 'prop-types';
 import {
   Alert,
   Box,
@@ -16,7 +17,7 @@ import {
   Typography,
 } from '@material-ui/core';
 import { IconChevronDown, IconChevronRight } from '@tabler/icons';
-import { getOrderFulfilment, setOrderHold } from '../../services/orderFulfilmentService';
+import { getOrderFulfilment, setOrderHold, setOrderMark } from '../../services/orderFulfilmentService';
 import { getDealerSalesStatus } from '../../services/dealerSalesService';
 import { getFeedStatus } from '../../services/tatCheckService';
 import { FEEDS, UploadRow } from '../dms-uploads/DmsFeedUpload';
@@ -27,7 +28,9 @@ import { FEED_DEF as ORDERS_FEED, RETURNS_FEED_DEF, feedStatuses } from '../anal
 // Inventory Report — both uploaded here (the same uploads as Dealer Monthly Sales and TAT
 // Check). Oldest order first: an order the stock can fill completely takes its stock, the
 // next order sees what is left (api/modules/sales/order_fulfilment/rules.py). An order put
-// on hold takes no stock, so what it would have taken goes to the others.
+// on hold takes no stock, so what it would have taken goes to the others. An order marked
+// to fulfil takes its stock before all of them and is listed apart, until DMS shows it
+// billed (the next Order vs Fulfilment upload) or it is unmarked.
 
 const INVENTORY_FEED = FEEDS.find((f) => f.feed === 'inventory');
 
@@ -36,12 +39,30 @@ const STATUS = {
   partial: { label: 'Partly', color: 'warning', hint: 'Some items are in stock, some short' },
   none: { label: 'Nothing in stock', color: 'default', hint: 'None of its items is in stock' },
   held: { label: 'On hold', color: 'secondary', hint: 'Takes no stock until released' },
+  marked: { label: 'Marked to fulfil', color: 'success', hint: 'Takes its stock first, until DMS shows it billed' },
 };
 const DMS_STATE = { placed: 'Placed', accepted: 'Accepted', partialfulfilled: 'Part fulfilled' };
 
 const nf = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
 const qf = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 const money = (v) => (v ? `₹${nf.format(v)}` : '—');
+const stamp = (iso) =>
+  iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+const markedLabel = (m) => (m ? `Marked${m.marked_by ? ` by ${m.marked_by}` : ''}${m.marked_on ? `, ${stamp(m.marked_on)}` : ''}` : '');
+// A Warning Dealer (Dealer Payments): a bill unpaid more than 30 days since its bill date.
+const warningText = (w) =>
+  `Check with Sir — a bill unpaid ${w.oldest_days} days, ${money(w.late_amount)} unpaid over 30 days` +
+  (w.pdcs.length
+    ? ` · ${w.pdcs.map((c) => `PDC dated ${dateLabel(c.cheque_date)}, ${money(c.amount)}`).join(' · ')}`
+    : '');
+const WarningLine = ({ w }) =>
+  w ? (
+    <Typography variant="body2" sx={{ color: 'error.main', fontWeight: 600, mt: 0.25 }}>
+      {warningText(w)}
+    </Typography>
+  ) : null;
+WarningLine.propTypes = { w: PropTypes.object };
+
 const heldLabel = (h) =>
   h ? `On hold${h.held_by ? ` by ${h.held_by}` : ''}${h.held_on ? `, ${new Date(h.held_on).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}` : '';
 const dateLabel = (iso) =>
@@ -60,6 +81,39 @@ const COLUMNS = [
   { key: 'status', label: 'Status', text: (o) => STATUS[o.status].label },
 ];
 
+// An order's lines: what it needs, what the stock gives it, what is short.
+const LinesTable = ({ lines, fillLabel }) => (
+  <Table size="small">
+    <TableHead>
+      <TableRow>
+        {['SKU', 'Product', 'Qty', fillLabel, 'Short'].map((h, i) => (
+          <TableCell key={h} align={i >= 2 ? 'right' : 'left'} sx={{ fontWeight: 600 }}>
+            {h}
+          </TableCell>
+        ))}
+      </TableRow>
+    </TableHead>
+    <TableBody>
+      {lines.map((l) => (
+        <TableRow key={l.sku_code}>
+          <TableCell sx={{ fontFamily: 'monospace' }}>{l.sku_code}</TableCell>
+          <TableCell sx={{ color: 'text.secondary' }}>{l.sku_name}</TableCell>
+          <TableCell align="right">{qf.format(l.need)}</TableCell>
+          <TableCell align="right">{qf.format(l.fill)}</TableCell>
+          <TableCell align="right" sx={{ color: l.short ? 'error.main' : undefined, fontWeight: l.short ? 600 : 400 }}>
+            {l.short ? qf.format(l.short) : '—'}
+          </TableCell>
+        </TableRow>
+      ))}
+    </TableBody>
+  </Table>
+);
+
+LinesTable.propTypes = {
+  lines: PropTypes.arrayOf(PropTypes.object).isRequired,
+  fillLabel: PropTypes.string.isRequired,
+};
+
 const OrderFulfilment = () => {
   const [report, setReport] = useState(null);
   const [invStatus, setInvStatus] = useState([]);
@@ -67,7 +121,7 @@ const OrderFulfilment = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [show, setShow] = useState(['full', 'partial', 'held']);
-  const [holding, setHolding] = useState('');
+  const [busy, setBusy] = useState('');
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState({});
   const [filters, setFilters] = useState({});
@@ -101,6 +155,7 @@ const OrderFulfilment = () => {
         const hit = !term || `${d.outlet_name} ${d.district}`.toLowerCase().includes(term);
         const orders = d.orders.filter(
           (o) =>
+            o.status !== 'marked' &&
             show.includes(o.status) &&
             (hit || o.order_id.includes(term)) &&
             COLUMNS.every((c) => !filters[c.key] || c.text(o).toLowerCase().includes(filters[c.key].trim().toLowerCase()))
@@ -109,6 +164,15 @@ const OrderFulfilment = () => {
       })
       .filter((d) => d.orders.length);
   }, [report, show, search, filters]);
+
+  // The orders marked to fulfil, in the order they were marked (they take stock in that order).
+  const marked = useMemo(
+    () =>
+      (report?.dealers || [])
+        .flatMap((d) => d.orders.filter((o) => o.status === 'marked').map((o) => ({ ...o, dealer: d })))
+        .sort((a, b) => (a.mark?.position || 0) - (b.mark?.position || 0)),
+    [report]
+  );
 
   // Totals of the orders on screen, after the status chips, search and column filters.
   const shown = useMemo(() => {
@@ -123,15 +187,18 @@ const OrderFulfilment = () => {
     return t;
   }, [dealers]);
 
-  // Hold or release one order, then work the stock out again.
-  const hold = (o, on) => {
-    setHolding(o.order_id);
+  // Hold / release, or mark / unmark one order, then work the stock out again.
+  const act = (o, call, failed) => {
+    setBusy(o.order_id);
     setError('');
-    setOrderHold(o.order_id, on)
+    call()
       .then(load)
-      .catch((e) => setError(errMsg(e, 'Could not change the hold.')))
-      .finally(() => setHolding(''));
+      .catch((e) => setError(errMsg(e, failed)))
+      .finally(() => setBusy(''));
   };
+  const hold = (o, on) => act(o, () => setOrderHold(o.order_id, on), 'Could not change the hold.');
+  const mark = (o, on) => act(o, () => setOrderMark(o.order_id, on), on ? 'Could not mark the order.' : 'Could not unmark the order.');
+  const toggleOpen = (id) => setOpen((x) => ({ ...x, [id]: !x[id] }));
 
   const toggle = (k) => setShow((s) => (s.includes(k) ? s.filter((x) => x !== k) : [...s, k]));
   const counts = report?.counts || {};
@@ -143,9 +210,9 @@ const OrderFulfilment = () => {
         Order Fulfilment
       </Typography>
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-        Which open DMS orders (placed, accepted or part fulfilled) today&apos;s stock can fill, dealer by dealer. Oldest
-        order first: an order whose every item is in stock takes that stock, and later orders are checked against what
-        is left. Upload the inventory and orders below, the inventory first thing in the day.
+        Which open DMS orders (placed, accepted or part fulfilled) today&apos;s stock can fill, dealer by dealer. Orders
+        you mark Fulfil take their stock first. Then oldest order first: an order whose every item is in stock takes that
+        stock, and later orders are checked against what is left. Upload the inventory and orders below, the inventory first thing in the day.
       </Typography>
 
       <Paper variant="outlined" sx={{ px: 2, mb: 2, borderRadius: 2 }}>
@@ -160,9 +227,83 @@ const OrderFulfilment = () => {
         </Alert>
       )}
 
+      {marked.length > 0 && (
+        <Paper variant="outlined" sx={{ p: 2, mb: 2, borderRadius: 2, borderColor: 'success.main' }}>
+          <Box display="flex" gap={1.5} alignItems="baseline" flexWrap="wrap" sx={{ mb: 1 }}>
+            <Typography variant="h5">Marked to fulfil</Typography>
+            <Typography variant="body2" color="textSecondary">
+              {marked.length} order{marked.length === 1 ? '' : 's'} · {money(report?.marked_value)} to send. They take their stock
+              first, in the order marked, until the next Order vs Fulfilment upload shows them billed.
+            </Typography>
+          </Box>
+          <TableContainer>
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  {['Dealer', 'Order', 'Date', 'Lines in stock', 'Order Amount', 'To send', 'Marked', ''].map((h, i) => (
+                    <TableCell key={h || i} align={i >= 3 && i <= 5 ? 'right' : 'left'} sx={{ fontWeight: 600 }}>
+                      {h}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {marked.map((o) => (
+                  <Fragment key={o.order_id}>
+                    <TableRow hover sx={{ cursor: 'pointer' }} onClick={() => toggleOpen(o.order_id)}>
+                      <TableCell>
+                        <b>{o.dealer.outlet_name}</b>
+                        <Typography component="span" variant="body2" color="textSecondary" sx={{ ml: 1 }}>
+                          {o.dealer.district}
+                        </Typography>
+                        <WarningLine w={o.dealer.warning} />
+                      </TableCell>
+                      <TableCell sx={{ fontWeight: 600 }}>
+                        <Box display="flex" alignItems="center" gap={0.5}>
+                          {open[o.order_id] ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
+                          {o.order_id}
+                        </Box>
+                      </TableCell>
+                      <TableCell>{dateLabel(o.order_date)}</TableCell>
+                      <TableCell align="right">
+                        {o.lines_full} of {o.line_count}
+                      </TableCell>
+                      <TableCell align="right">{money(o.value)}</TableCell>
+                      <TableCell align="right">{money(o.fill_value)}</TableCell>
+                      <TableCell sx={{ color: 'text.secondary', whiteSpace: 'nowrap' }}>{markedLabel(o.mark)}</TableCell>
+                      <TableCell align="right" onClick={(e) => e.stopPropagation()}>
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          disabled={busy === o.order_id}
+                          onClick={() => mark(o, false)}
+                          title="Unmark: its stock goes back to the other orders"
+                          sx={{ whiteSpace: 'nowrap', minWidth: 76 }}
+                        >
+                          {busy === o.order_id ? <CircularProgress size={14} /> : 'Unmark'}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                    {open[o.order_id] && (
+                      <TableRow>
+                        <TableCell colSpan={8} sx={{ bgcolor: '#fafbfc', py: 1 }}>
+                          <LinesTable lines={o.lines} fillLabel="To send" />
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </Fragment>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </Paper>
+      )}
+
       <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
         <Box display="flex" gap={1} flexWrap="wrap" alignItems="center" sx={{ mb: 2 }}>
-          {Object.entries(STATUS).map(([k, s]) => (
+          {Object.entries(STATUS)
+            .filter(([k]) => k !== 'marked')
+            .map(([k, s]) => (
             <Chip
               key={k}
               title={s.hint}
@@ -171,7 +312,7 @@ const OrderFulfilment = () => {
               variant={show.includes(k) ? 'filled' : 'outlined'}
               onClick={() => toggle(k)}
             />
-          ))}
+            ))}
           {report && (
             <Typography variant="body2" sx={{ ml: 1 }}>
               <b>{shown.orders}</b> order{shown.orders === 1 ? '' : 's'} · Order Amount <b>{money(shown.value)}</b> · Fulfillable{' '}
@@ -237,6 +378,7 @@ const OrderFulfilment = () => {
                             {d.district}
                           </Typography>
                         </Box>
+                        <WarningLine w={d.warning} />
                       </TableCell>
                     </TableRow>
                     {d.orders.map((o) => {
@@ -244,7 +386,7 @@ const OrderFulfilment = () => {
                       const isOpen = open[o.order_id];
                       return (
                         <Fragment key={o.order_id}>
-                          <TableRow hover sx={{ cursor: 'pointer' }} onClick={() => setOpen((x) => ({ ...x, [o.order_id]: !x[o.order_id] }))}>
+                          <TableRow hover sx={{ cursor: 'pointer' }} onClick={() => toggleOpen(o.order_id)}>
                             <TableCell sx={{ fontWeight: 600 }}>
                               <Box display="flex" alignItems="center" gap={0.5}>
                                 {isOpen ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
@@ -262,46 +404,38 @@ const OrderFulfilment = () => {
                               <Chip size="small" label={st.label} color={st.color} title={o.hold ? heldLabel(o.hold) : st.hint} />
                             </TableCell>
                             <TableCell align="right" onClick={(e) => e.stopPropagation()}>
-                              <Button
-                                size="small"
-                                variant={o.hold ? 'contained' : 'outlined'}
-                                color={o.hold ? 'secondary' : 'primary'}
-                                disabled={holding === o.order_id}
-                                onClick={() => hold(o, !o.hold)}
-                                title={o.hold ? `${heldLabel(o.hold)} — release it to give it stock again` : 'Put on hold: it takes no stock, so other orders can use it'}
-                                sx={{ whiteSpace: 'nowrap', minWidth: 76 }}
-                              >
-                                {holding === o.order_id ? <CircularProgress size={14} /> : o.hold ? 'Release' : 'Hold'}
-                              </Button>
+                              <Box display="flex" gap={1} justifyContent="flex-end">
+                                {(o.status === 'full' || o.status === 'partial') && (
+                                  <Button
+                                    size="small"
+                                    variant="contained"
+                                    color="success"
+                                    disabled={busy === o.order_id}
+                                    onClick={() => mark(o, true)}
+                                    title="Mark to fulfil: it keeps the stock it gets now, ahead of every other order, until DMS shows it billed"
+                                    sx={{ whiteSpace: 'nowrap', minWidth: 76 }}
+                                  >
+                                    {busy === o.order_id ? <CircularProgress size={14} /> : 'Fulfil'}
+                                  </Button>
+                                )}
+                                <Button
+                                  size="small"
+                                  variant={o.hold ? 'contained' : 'outlined'}
+                                  color={o.hold ? 'secondary' : 'primary'}
+                                  disabled={busy === o.order_id}
+                                  onClick={() => hold(o, !o.hold)}
+                                  title={o.hold ? `${heldLabel(o.hold)} — release it to give it stock again` : 'Put on hold: it takes no stock, so other orders can use it'}
+                                  sx={{ whiteSpace: 'nowrap', minWidth: 76 }}
+                                >
+                                  {busy === o.order_id ? <CircularProgress size={14} /> : o.hold ? 'Release' : 'Hold'}
+                                </Button>
+                              </Box>
                             </TableCell>
                           </TableRow>
                           {isOpen && (
                             <TableRow>
                               <TableCell colSpan={COLS} sx={{ bgcolor: '#fafbfc', py: 1 }}>
-                                <Table size="small">
-                                  <TableHead>
-                                    <TableRow>
-                                      {['SKU', 'Product', 'Qty', 'In stock', 'Short'].map((h, i) => (
-                                        <TableCell key={h} align={i >= 2 ? 'right' : 'left'} sx={{ fontWeight: 600 }}>
-                                          {h}
-                                        </TableCell>
-                                      ))}
-                                    </TableRow>
-                                  </TableHead>
-                                  <TableBody>
-                                    {o.lines.map((l) => (
-                                      <TableRow key={l.sku_code}>
-                                        <TableCell sx={{ fontFamily: 'monospace' }}>{l.sku_code}</TableCell>
-                                        <TableCell sx={{ color: 'text.secondary' }}>{l.sku_name}</TableCell>
-                                        <TableCell align="right">{qf.format(l.need)}</TableCell>
-                                        <TableCell align="right">{qf.format(l.fill)}</TableCell>
-                                        <TableCell align="right" sx={{ color: l.short ? 'error.main' : undefined, fontWeight: l.short ? 600 : 400 }}>
-                                          {l.short ? qf.format(l.short) : '—'}
-                                        </TableCell>
-                                      </TableRow>
-                                    ))}
-                                  </TableBody>
-                                </Table>
+                                <LinesTable lines={o.lines} fillLabel="In stock" />
                               </TableCell>
                             </TableRow>
                           )}

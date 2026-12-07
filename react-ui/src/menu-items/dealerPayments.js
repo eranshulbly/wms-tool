@@ -1,6 +1,6 @@
 // Dealer Payment Tracker menu group (views/dealer-payments/).
 
-import { IconCurrencyRupee, IconPlus, IconReceipt2, IconRoute, IconUsers } from '@tabler/icons';
+import { IconAlertTriangle, IconCurrencyRupee, IconPlus, IconReceipt2, IconRoute, IconUsers } from '@tabler/icons';
 
 // ==============================|| DEALER PAYMENTS MENU ITEMS ||============================== //
 
@@ -23,6 +23,14 @@ const dealerPayments = {
             type: 'item',
             url: '/dealer-payments',
             icon: IconCurrencyRupee,
+            breadcrumbs: false
+        },
+        {
+            id: 'dealer-payments-warning',
+            title: 'Warning Dealers',
+            type: 'item',
+            url: '/dealer-payments/warning-dealers',
+            icon: IconAlertTriangle,
             breadcrumbs: false
         },
         {

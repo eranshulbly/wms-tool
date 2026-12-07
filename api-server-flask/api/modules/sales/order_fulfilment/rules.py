@@ -15,6 +15,10 @@ The rules, as agreed:
      none of whose lines can be filled at all is NONE.
   5. An order put ON HOLD on the page takes no stock at all: it is HELD, and what it
      would have taken is left for the other orders. It stays held until released.
+  6. Before rules 3 and 4, an order MARKED to fulfil on the page takes its stock first, in
+     the order they were marked: each line what was marked for it (what the stock gave it
+     when it was marked), or less if the stock has less now. It is MARKED. The mark ends
+     when DMS shows the order billed (service.py).
 
 Nothing here reads the database."""
 
@@ -22,6 +26,7 @@ FULL = 'full'
 PARTIAL = 'partial'
 NONE = 'none'
 HELD = 'held'
+MARKED = 'marked'
 
 OPEN_STATES = ('placed', 'accepted', 'partialfulfilled')
 
@@ -56,16 +61,32 @@ def open_orders(lines):
     return orders
 
 
-def allocate(orders, stock, held=()):
+def allocate(orders, stock, held=(), marked=None):
     """Each order with its status and, per line, `fill` (what the stock gives it) and
     `short`; and the stock left. `stock` {sku code: pieces}; `held` the order ids on hold,
-    which take nothing."""
+    which take nothing; `marked` the orders marked to fulfil, in the order they were
+    marked: [(order id, {sku code: pieces marked})], which take their stock first."""
     held = {str(h) for h in held}
     left = {}
     for c, q in stock.items():
         left[_code(c)] = left.get(_code(c), 0.0) + float(q or 0)
     ordered = sorted(orders.values(), key=_order_key)
+    by_id = {str(o['order_id']): o for o in ordered}
+    for oid, qty in (marked or []):
+        o = by_id.get(str(oid))
+        if o is None or o.get('status'):
+            continue
+        qty = {_code(c): float(q or 0) for c, q in (qty or {}).items()}
+        o['status'] = MARKED
+        for l in o['lines']:
+            c = _code(l['sku_code'])
+            have = max(0.0, left.get(c, 0.0))
+            l['fill'] = min(have, l['need'], qty.get(c, 0.0))
+            l['short'] = round(l['need'] - l['fill'], 3)
+            left[c] = have - l['fill']
     for o in ordered:
+        if o.get('status') == MARKED:
+            continue
         if str(o['order_id']) in held:
             o['status'] = HELD
             for l in o['lines']:
@@ -77,7 +98,7 @@ def allocate(orders, stock, held=()):
                 left[_code(l['sku_code'])] -= l['need']
                 l['fill'], l['short'] = l['need'], 0.0
     for o in ordered:
-        if o.get('status') in (FULL, HELD):
+        if o.get('status') in (FULL, HELD, MARKED):
             continue
         for l in o['lines']:
             have = max(0.0, left.get(_code(l['sku_code']), 0.0))
