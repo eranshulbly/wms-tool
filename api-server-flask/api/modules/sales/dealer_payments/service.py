@@ -756,6 +756,7 @@ def warning_dealers(company_id, today=None, read_cheques=False):
         w['beat'] = (p or {}).get('beat_name') or ''
         w['unassigned_why'] = '' if p else (unassigned.get(w['dealer_id']) or note)
     return {'tally_as_of': inputs['as_of'], 'today': inputs['today'], 'days': R.WARNING_AFTER_DAYS,
+            'min_amount': R.WARNING_MIN_AMOUNT,
             'cheques_note': inputs['cheques_note'], 'dealers': found}
 
 

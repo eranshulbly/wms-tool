@@ -546,11 +546,14 @@ def dealer_rows(dealers, bills, payments, cheques, today, bounced_cheque_keys=()
 # A dealer with a bill still unpaid more than this many days after its BILL date is a
 # Warning Dealer: no new order of theirs is dispatched without the owner's say-so.
 WARNING_AFTER_DAYS = 30
+# ... unless what is unpaid of those bills is less than this (a rounding leftover in Tally).
+WARNING_MIN_AMOUNT = Decimal('200')
 
 
 def warning_dealers(dealers, bills, payments, cheques, bounced_cheque_keys=(), cleared=(),
-                    days=WARNING_AFTER_DAYS):
-    """The dealers with a bill unpaid more than `days` days since its bill date, oldest first.
+                    days=WARNING_AFTER_DAYS, min_amount=WARNING_MIN_AMOUNT):
+    """The dealers with a bill unpaid more than `days` days since its bill date, oldest first;
+    not a dealer whose unpaid of those bills is less than `min_amount` in all.
 
     `bills` the latest Outstanding snapshot, aged (age_bills). Unpaid is as on the dealer
     screen: credits (on-account receipts, credit notes) and payments not in Tally yet (open
@@ -572,7 +575,7 @@ def warning_dealers(dealers, bills, payments, cheques, bounced_cheque_keys=(), c
                     + sum((c['amount'] for c in cleared if c.get('dealer_id') == d['dealer_id']), ZERO))
         late = [b for b in settle_oldest_first(dbills, received)
                 if b['left'] > 0 and b.get('age_days') is not None and b['age_days'] > days]
-        if not late:
+        if not late or sum((b['left'] for b in late), ZERO) < min_amount:
             continue
         held = sorted((c for c in cheques if c.get('dealer_id') == d['dealer_id'] and c['status'] in HELD
                        and (c['cheque_no'], c['bank']) not in bounced),

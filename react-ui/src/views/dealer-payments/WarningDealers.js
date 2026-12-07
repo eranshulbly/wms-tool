@@ -87,7 +87,8 @@ const WarningDealers = () => {
         Warning Dealers
       </Typography>
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-        Dealers with a bill unpaid more than {rep?.days || 30} days after its bill date.{' '}
+        Dealers with a bill unpaid more than {rep?.days || 30} days after its bill date (₹{Number(rep?.min_amount || 200).toLocaleString('en-IN')} or more
+        unpaid).{' '}
         <b>Check with Sir before dispatching any new order to them.</b>{' '}
         {rep?.tally_as_of
           ? `From the Tally Outstanding of ${fmtDate(rep.tally_as_of)}, counted to today (${fmtDate(rep.today)}), less payments logged here that are not in Tally yet.`

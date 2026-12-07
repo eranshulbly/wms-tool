@@ -822,3 +822,14 @@ def test_warning_dealers_counts_30_days_from_the_bill_date_after_credits_and_lis
     assert [b['ref_no'] for b in a['bills']] == ['INV-1']
     assert [(p['cheque_date'], p['amount']) for p in a['pdcs']] == [(_d(2026, 12, 15), _D('700'))]
     assert a['pdc_amount'] == _D('700') and a['dealer'] == 'Dealer A (Agra)'
+
+
+def test_warning_dealers_leave_out_less_than_200_unpaid():
+    from datetime import date as _d
+    from decimal import Decimal as _D
+    from api.modules.sales.dealer_payments import rules as RR
+    bills = RR.age_bills([{'dealer_id': x, 'ref_no': f'INV-{x}', 'kind': 'invoice', 'bill_date': _d(2026, 10, 1),
+                           'opening_amt': _D(a), 'pending_amt': _D(a), 'due_on': None, 'overdue_days': None}
+                          for x, a in (('A', '199.99'), ('B', '200'))], _d(2026, 12, 7))
+    dealers = [{'dealer_id': x, 'dealer_name': x, 'town': ''} for x in 'AB']
+    assert [w['dealer_id'] for w in RR.warning_dealers(dealers, bills, [], [])] == ['B']
