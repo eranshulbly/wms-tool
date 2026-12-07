@@ -229,6 +229,11 @@ def build(lines, stock, held=None, marked=None, warnings=None):
     mark_of = {m['order_id']: m for m in marked}
     orders, _ = R.allocate(R.open_orders(lines), stock, held,
                            [(m['order_id'], m['quantities']) for m in marked])
+    # The whole stock of each SKU, shown beside what this order gets of it (older and
+    # marked orders take theirs first, so the two differ when they share a SKU).
+    total = {}
+    for c, q in stock.items():
+        total[R._code(c)] = total.get(R._code(c), 0.0) + float(q or 0)
     dealers = {}
     for o in orders:
         d = dealers.get(o['outlet_id'])
@@ -251,7 +256,7 @@ def build(lines, stock, held=None, marked=None, warnings=None):
                       'position': marked.index(mark_of[str(o['order_id'])]) + 1}
                      if o['status'] == R.MARKED else None),
             'lines': [{'sku_code': l['sku_code'], 'sku_name': l['sku_name'], 'need': l['need'],
-                       'fill': l['fill'], 'short': l['short']}
+                       'fill': l['fill'], 'short': l['short'], 'in_stock': total.get(R._code(l['sku_code']), 0.0)}
                       for l in o['lines']]})
     for d in dealers.values():
         d['full'] = sum(1 for o in d['orders'] if o['status'] == R.FULL)

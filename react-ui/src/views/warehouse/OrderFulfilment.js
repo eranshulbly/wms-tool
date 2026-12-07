@@ -82,11 +82,13 @@ const COLUMNS = [
 ];
 
 // An order's lines: what it needs, what the stock gives it, what is short.
-const LinesTable = ({ lines, fillLabel }) => (
+// `showStock`: the whole stock of each SKU in place of what this order gets of it. Short is
+// still what this order cannot get: older and marked orders take their stock first.
+const LinesTable = ({ lines, fillLabel, showStock }) => (
   <Table size="small">
     <TableHead>
       <TableRow>
-        {['SKU', 'Product', 'Qty', fillLabel, 'Short'].map((h, i) => (
+        {['SKU', 'Product', 'Qty', showStock ? 'Available in stock' : fillLabel, 'Short'].map((h, i) => (
           <TableCell key={h} align={i >= 2 ? 'right' : 'left'} sx={{ fontWeight: 600 }}>
             {h}
           </TableCell>
@@ -99,8 +101,16 @@ const LinesTable = ({ lines, fillLabel }) => (
           <TableCell sx={{ fontFamily: 'monospace' }}>{l.sku_code}</TableCell>
           <TableCell sx={{ color: 'text.secondary' }}>{l.sku_name}</TableCell>
           <TableCell align="right">{qf.format(l.need)}</TableCell>
-          <TableCell align="right">{qf.format(l.fill)}</TableCell>
-          <TableCell align="right" sx={{ color: l.short ? 'error.main' : undefined, fontWeight: l.short ? 600 : 400 }}>
+          <TableCell align="right">{qf.format(showStock ? l.in_stock ?? l.fill : l.fill)}</TableCell>
+          <TableCell
+            align="right"
+            title={
+              showStock && l.short && (l.in_stock ?? l.fill) > l.fill
+                ? `${qf.format(l.in_stock - l.fill)} of the ${qf.format(l.in_stock)} goes to older or marked orders first`
+                : undefined
+            }
+            sx={{ color: l.short ? 'error.main' : undefined, fontWeight: l.short ? 600 : 400 }}
+          >
             {l.short ? qf.format(l.short) : '—'}
           </TableCell>
         </TableRow>
@@ -112,7 +122,10 @@ const LinesTable = ({ lines, fillLabel }) => (
 LinesTable.propTypes = {
   lines: PropTypes.arrayOf(PropTypes.object).isRequired,
   fillLabel: PropTypes.string.isRequired,
+  showStock: PropTypes.bool,
 };
+
+LinesTable.defaultProps = { showStock: false };
 
 const OrderFulfilment = () => {
   const [report, setReport] = useState(null);
@@ -434,7 +447,7 @@ const OrderFulfilment = () => {
                           {isOpen && (
                             <TableRow>
                               <TableCell colSpan={COLS} sx={{ bgcolor: '#fafbfc', py: 1 }}>
-                                <LinesTable lines={o.lines} fillLabel="In stock" />
+                                <LinesTable lines={o.lines} fillLabel="In stock" showStock />
                               </TableCell>
                             </TableRow>
                           )}
