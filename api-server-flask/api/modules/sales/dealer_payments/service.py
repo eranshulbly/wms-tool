@@ -705,8 +705,10 @@ def save_exec_beats(company_id, rows, user):
 
 
 def _beats(company_id, inputs):
-    """(executives {se_name: [beat]}, placed, unassigned) for the dealers in the Outstanding
-    file (see beats.assign). Refused until both Tally files are uploaded."""
+    """(executives {se_name: [beat]}, placed, unassigned, on_day, day) for the dealers in
+    the Outstanding file (see beats.assign); `day` {se_name: [beat]} the beats each covers
+    today and `on_day` {se_name: {dealer_id}} the dealers on them (beats.on_day), which is
+    what their file holds. Refused until both Tally files are uploaded."""
     from api.modules.sales.dealer_payments import beats as B
     from api.modules.sales.dealer_payments.exports import dealers_in_file
     uploads = last_uploads(company_id)
@@ -724,7 +726,10 @@ def _beats(company_id, inputs):
     ids = dealers_in_file(**{k: inputs[k] for k in ('dealers', 'bills', 'payments', 'cheques', 'cleared')})
     shown = [d for d in inputs['dealers'] if d['dealer_id'] in ids]
     placed, unassigned = B.assign(shown, outlets, rows)
-    return B.executives(rows), placed, unassigned
+    execs = B.executives(rows)
+    todays, _latest = _todays_beats(company_id, inputs['today'])
+    day = {se: todays.get(' '.join(se.split()).casefold(), []) for se in execs}
+    return execs, placed, unassigned, B.on_day(placed, shown, outlets, day), day
 
 
 # ── Warning Dealers: a bill unpaid more than 30 days since its bill date ─────
@@ -793,17 +798,20 @@ def _todays_beats(company_id, today):
 
 
 def beat_summary(company_id, today=None):
-    """Per executive: their beats, today's beats on the Beat Plan, the dealers in their file
-    (each with its line from the dealer screen; how many placed by town) and the totals; and
-    the dealers no executive gets, each with why."""
+    """Per executive: their beats, the beats they cover today (set on this page or Beat
+    Outstanding's, the same day plan), the dealers on those beats — what their file holds —
+    each with its line from the dealer screen (how many placed by town), and the totals;
+    the dealers no executive's beats cover, each with why; and every beat in the Outlet
+    Master, for the day's beats to be picked from."""
     from api.modules.sales.dealer_payments import beats as B
     inputs = _export_inputs(company_id, today or today_ist())
-    execs, placed, unassigned = _beats(company_id, inputs)
+    execs, placed, unassigned, on_day, _day = _beats(company_id, inputs)
     rows = {r['dealer_id']: r for r in R.dealer_rows(
         [{**d, 'active': True, 'exclude_from_chase': False} for d in inputs['dealers']], inputs['bills'],
         inputs['payments'], inputs['cheques'], inputs['today'], inputs['bounced_cheques'].keys(),
         inputs['cleared'])}
     todays, plan_latest = _todays_beats(company_id, inputs['today'])
+    outlets = _outlets(company_id)
 
     def item(i, note):
         r = rows.get(i) or {}
@@ -825,7 +833,7 @@ def beat_summary(company_id, today=None):
 
     out = []
     for se, beat_names in execs.items():
-        ids = [i for i, p in placed.items() if se in p['executives']]
+        ids = sorted(on_day.get(se, set()))
         out.append({'se_name': se, 'beats': beat_names, **totals(ids),
                     'todays_beats': todays.get(' '.join(se.split()).casefold(), []),
                     'by_town': sum(1 for i in ids if placed[i]['how'] == B.BY_TOWN),
@@ -834,6 +842,8 @@ def beat_summary(company_id, today=None):
         'tally_as_of': inputs['as_of'],
         'today': inputs['today'],
         'plan_latest': plan_latest,
+        'beat_names': sorted({o['beat_name'] for o in outlets if o['beat_id'] and o['beat_name']},
+                             key=str.casefold),
         'cheques_note': inputs['cheques_note'],
         'executives': out,
         'unassigned': {**totals(list(unassigned)),
@@ -841,16 +851,16 @@ def beat_summary(company_id, today=None):
     }
 
 
-def _beat_file(inputs, execs, placed, unassigned, se_name):
+def _beat_file(inputs, placed, unassigned, on_day, day, se_name):
     from api.modules.sales.dealer_payments import beats as B
     from api.modules.sales.dealer_payments.exports import build_outstanding_xlsx
     if se_name == UNASSIGNED:
         return build_outstanding_xlsx(**inputs, only_ids=set(unassigned), party_notes=unassigned,
                                       heading='Unassigned — dealers no executive\'s beats cover')
-    ids = {i for i, p in placed.items() if se_name in p['executives']}
+    ids = on_day.get(se_name, set())
     return build_outstanding_xlsx(**inputs, only_ids=ids,
                                   party_notes={i: B.note_for(placed[i]) for i in ids},
-                                  heading=f"{se_name} · beats: {', '.join(execs[se_name])}")
+                                  heading=f"{se_name} · beats today: {', '.join(day.get(se_name, []))}")
 
 
 def _beat_filename(inputs, se_name):
@@ -858,22 +868,29 @@ def _beat_filename(inputs, se_name):
 
 
 def beat_export(company_id, se_name, today=None):
-    """(filename, xlsx bytes): one executive's file, or the Unassigned one."""
+    """(filename, xlsx bytes): one executive's file — the dealers on the beats they cover
+    today — or the Unassigned one."""
     inputs = _export_inputs(company_id, today or today_ist())
-    execs, placed, unassigned = _beats(company_id, inputs)
+    execs, placed, unassigned, on_day, day = _beats(company_id, inputs)
     if se_name != UNASSIGNED and se_name not in execs:
         raise DealerPaymentsError(f'{se_name} is not in Executive Beats.')
-    return _beat_filename(inputs, se_name), _beat_file(inputs, execs, placed, unassigned, se_name)
+    if se_name != UNASSIGNED and not on_day.get(se_name):
+        raise DealerPaymentsError(f'No dealer with outstanding on {se_name}\'s beats today — pick the beats first.')
+    return _beat_filename(inputs, se_name), _beat_file(inputs, placed, unassigned, on_day, day, se_name)
 
 
 def beat_export_all(company_id, today=None):
-    """(filename, zip bytes): every executive's file, and the Unassigned one when any dealer is."""
+    """(filename, zip bytes): the file of every executive with dealers on today's beats, and
+    the Unassigned one when any dealer is."""
     import io
     import zipfile
     inputs = _export_inputs(company_id, today or today_ist())
-    execs, placed, unassigned = _beats(company_id, inputs)
+    execs, placed, unassigned, on_day, day = _beats(company_id, inputs)
+    names = [se for se in execs if on_day.get(se)] + ([UNASSIGNED] if unassigned else [])
+    if not names:
+        raise DealerPaymentsError('No dealer with outstanding on anyone\'s beats today — pick the beats first.')
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
-        for se in list(execs) + ([UNASSIGNED] if unassigned else []):
-            z.writestr(_beat_filename(inputs, se), _beat_file(inputs, execs, placed, unassigned, se))
+        for se in names:
+            z.writestr(_beat_filename(inputs, se), _beat_file(inputs, placed, unassigned, on_day, day, se))
     return f"{inputs['company']} Beat-wise Outstanding {_stamp(inputs)}.zip", buf.getvalue()

@@ -1,32 +1,54 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import PropTypes from 'prop-types';
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
+  Checkbox,
+  Chip,
   CircularProgress,
   Collapse,
   IconButton,
+  Paper,
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
+  TextField,
   Typography,
 } from '@material-ui/core';
-import { IconChevronDown, IconChevronRight, IconDownload } from '@tabler/icons';
+import { IconChevronDown, IconChevronRight, IconDownload, IconFileZip } from '@tabler/icons';
 import { downloadBeatFile, errMsg, getBeats } from '../../services/dealerPaymentsService';
+import { setDayBeats } from '../../services/beatOutstandingService';
 import { ActionChip, RemindChip } from './DealerDetail';
 
-// Beat-wise: the Outstanding file cut per sales executive, by the beats each owns in
-// Dealer Payments → Executive Beats. A dealer is placed on a beat by its name in the DMS
-// Outlet Master, else by its town when that town is wholly one executive's; the rest are in
-// Unassigned, each with why. Shown on the Outstanding page.
+// Beat-wise, laid out as Beat Outstanding: each sales executive gets the Outstanding file of
+// the dealers on the beats they cover TODAY, ticked in their row. The day's beats are Beat
+// Outstanding's day plan — ticking one here ticks it there too. A dealer is placed on a beat
+// by its name in the DMS Outlet Master, else by its town when that town is wholly one
+// executive's; dealers on no executive's beats are in Unassigned, each with why. Shown on
+// the Outstanding page.
 
 const inr = (v) =>
   v === null || v === undefined ? '—' : `₹${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 const UNASSIGNED = 'Unassigned';
 const NUM = { whiteSpace: 'nowrap' };
 const H = { fontWeight: 600, whiteSpace: 'nowrap' };
+const COLS = 9;
+
+// '2026-12-07' -> 'Monday, 7th Dec 2026' (as on Beat Outstanding)
+const dayLabel = (iso) => {
+  const d = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return iso || '';
+  const n = d.getDate();
+  const th = n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th';
+  const weekday = d.toLocaleDateString('en-IN', { weekday: 'long' });
+  const month = d.toLocaleDateString('en-IN', { month: 'short' });
+  return `${weekday}, ${n}${th} ${month} ${d.getFullYear()}`;
+};
 
 // The dealers in one executive's file, worst first — as on the dealer screen.
 const Dealers = ({ items, noteHead }) => (
@@ -54,12 +76,68 @@ const Dealers = ({ items, noteHead }) => (
           <TableCell><Typography variant="caption" color="textSecondary">{d.note}</Typography></TableCell>
         </TableRow>
       ))}
-      {!items.length && (
-        <TableRow><TableCell colSpan={8} sx={{ color: 'text.secondary' }}>No dealer with outstanding on these beats.</TableCell></TableRow>
-      )}
     </TableBody>
   </Table>
 );
+
+Dealers.propTypes = { items: PropTypes.arrayOf(PropTypes.object).isRequired, noteHead: PropTypes.string.isRequired };
+
+// Today's beats for one executive: ticking or unticking a beat saves it at once (the list
+// stays open), then the amounts are fetched again. A failed save puts the row back.
+const DayBeats = ({ exec, beatNames, onSaved, onError }) => {
+  const saved = exec.todays_beats || [];
+  const savedKey = saved.join('|');
+  const [current, setCurrent] = useState(saved);
+  // Saves still in flight: while any is, a reload from an earlier one must not undo a tick made since.
+  const pending = useRef(0);
+  useEffect(() => {
+    if (!pending.current) setCurrent(savedKey ? savedKey.split('|') : []);
+  }, [savedKey]);
+  const save = async (names) => {
+    setCurrent(names);
+    pending.current += 1;
+    try {
+      await setDayBeats(exec.se_name, names);
+    } catch (e) {
+      setCurrent(savedKey ? savedKey.split('|') : []);
+      onError(errMsg(e, 'Could not save the beats.'));
+    } finally {
+      pending.current -= 1;
+      if (!pending.current) onSaved();
+    }
+  };
+  // The executive's own beats (Executive Beats) first, then every other beat.
+  const options = [...new Set([...current, ...exec.beats, ...beatNames])];
+  return (
+    <Autocomplete
+      multiple
+      disableCloseOnSelect
+      disableClearable
+      size="small"
+      options={options}
+      value={current}
+      onChange={(_, v) => save(v)}
+      renderOption={(props, option, { selected }) => (
+        <li {...props}>
+          <Checkbox size="small" checked={selected} style={{ marginRight: 4, padding: 2 }} />
+          {option}
+        </li>
+      )}
+      renderTags={(value, getTagProps) =>
+        value.map((name, index) => <Chip {...getTagProps({ index })} key={name} size="small" variant="outlined" label={name} />)
+      }
+      style={{ width: 260 }}
+      renderInput={(params) => <TextField {...params} variant="standard" placeholder={current.length ? '' : 'Select beats'} />}
+    />
+  );
+};
+
+DayBeats.propTypes = {
+  exec: PropTypes.object.isRequired,
+  beatNames: PropTypes.arrayOf(PropTypes.string).isRequired,
+  onSaved: PropTypes.func.isRequired,
+  onError: PropTypes.func.isRequired,
+};
 
 const BeatDownloads = ({ reloadKey = 0 }) => {
   const [info, setInfo] = useState(null);
@@ -68,17 +146,23 @@ const BeatDownloads = ({ reloadKey = 0 }) => {
   const [busy, setBusy] = useState(''); // which file is downloading; '*' for the zip
   const [open, setOpen] = useState({}); // se_name -> expanded
 
-  useEffect(() => {
-    setLoading(true);
-    setError('');
+  const load = useCallback((quiet) => {
+    if (!quiet) setLoading(true);
     getBeats()
-      .then(setInfo)
+      .then((r) => {
+        setInfo(r);
+        setError('');
+      })
       .catch((e) => {
-        setInfo(null);
+        if (!quiet) setInfo(null);
         setError(errMsg(e, 'Could not load the beats.'));
       })
       .finally(() => setLoading(false));
-  }, [reloadKey]);
+  }, []);
+
+  useEffect(() => {
+    load(false);
+  }, [load, reloadKey]);
 
   const get = async (se) => {
     setBusy(se || '*');
@@ -92,94 +176,118 @@ const BeatDownloads = ({ reloadKey = 0 }) => {
     }
   };
 
-  const btn = (se) => (
-    <Button size="small" variant="outlined" onClick={() => get(se)} disabled={!!busy}
-      startIcon={busy === se ? <CircularProgress size={14} /> : <IconDownload size={16} />}>
-      Excel
-    </Button>
-  );
-  const toggle = (k) => setOpen((o) => ({ ...o, [k]: !o[k] }));
-  const chevron = (k) => (
-    <IconButton size="small" onClick={() => toggle(k)} aria-label="Show dealers">
-      {open[k] ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
-    </IconButton>
-  );
-
-  if (loading) return <Box textAlign="center" py={4}><CircularProgress size={24} /></Box>;
+  if (loading && !info) return <Box textAlign="center" py={4}><CircularProgress size={24} /></Box>;
   if (!info) return <Alert severity="warning">{error}</Alert>;
   const un = info.unassigned || {};
-  const rows = [...(info.executives || []), ...(un.dealers ? [{ ...un, se_name: UNASSIGNED, beats: [] }] : [])];
+  const execs = info.executives || [];
+  const rows = [...execs, ...(un.dealers ? [{ ...un, se_name: UNASSIGNED, beats: [] }] : [])];
+  // Download all: one file per executive with dealers on today's beats, plus Unassigned's.
+  const zipFiles = execs.filter((e) => e.dealers > 0).length + (un.dealers ? 1 : 0);
 
   return (
     <Box>
-      {error && <Alert severity="error" sx={{ mb: 1 }}>{error}</Alert>}
-      <Box display="flex" alignItems="center" flexWrap="wrap" sx={{ gap: 1, mb: 1 }}>
-        <Typography variant="body2" color="textSecondary" sx={{ flexGrow: 1 }}>
-          Each executive gets the dealers on all their beats (Executive Beats), in the Outstanding layout. PDCs: {info.cheques_note}.
-        </Typography>
-        <Button variant="contained" disableElevation onClick={() => get('')} disabled={!!busy}
-          startIcon={busy === '*' ? <CircularProgress size={14} color="inherit" /> : <IconDownload size={16} />}>
-          Download all (.zip)
-        </Button>
-      </Box>
-      <Table size="small">
-        <TableHead>
-          <TableRow>
-            {['', 'Executive', 'Beats', 'Dealers', 'Tally O/S', 'Effective O/S', 'Chase', 'Remind', ''].map((h, i) => (
-              <TableCell key={`${h}-${i}`} sx={H} align={i >= 3 && i <= 7 ? 'right' : 'left'}>{h}</TableCell>
-            ))}
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {rows.map((e) => {
-            const un2 = e.se_name === UNASSIGNED;
-            return (
-              <React.Fragment key={e.se_name}>
-                <TableRow hover sx={un2 ? { bgcolor: '#fff7ed' } : undefined}>
-                  <TableCell sx={{ width: 40 }}>{chevron(e.se_name)}</TableCell>
-                  <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{e.se_name}</TableCell>
-                  <TableCell sx={{ maxWidth: 380 }}>
-                    {un2 ? (
-                      <Typography variant="caption" color="textSecondary">Not on any executive&apos;s beats — open to see why</Typography>
-                    ) : (
-                      <>
-                        <Typography variant="caption" component="div">{e.beats.join(', ')}</Typography>
-                        <Typography variant="caption" component="div" color="textSecondary">
-                          Today: {e.todays_beats?.length ? e.todays_beats.join(', ') : '—'}
-                        </Typography>
-                      </>
+      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      <Paper variant="outlined" sx={{ p: 2, mb: 2, borderRadius: 2 }}>
+        <Box display="flex" alignItems="center" flexWrap="wrap" sx={{ gap: 2 }}>
+          <Box sx={{ flexGrow: 1 }}>
+            <Typography variant="h5">{dayLabel(info.today)}</Typography>
+            <Typography variant="caption" color="textSecondary" component="div">
+              PDCs: {info.cheques_note}.
+            </Typography>
+          </Box>
+          <Button
+            variant="contained"
+            disableElevation
+            onClick={() => get('')}
+            disabled={!!busy || !zipFiles}
+            startIcon={busy === '*' ? <CircularProgress size={14} color="inherit" /> : <IconFileZip size={16} />}
+          >
+            Download all ({zipFiles})
+          </Button>
+        </Box>
+      </Paper>
+
+      <Paper variant="outlined" sx={{ borderRadius: 2 }}>
+        <TableContainer>
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                {['', 'Executive', 'Beats this day', 'Dealers', 'Tally O/S', 'Effective O/S', 'Chase', 'Remind', ''].map((h, i) => (
+                  <TableCell key={`${h}-${i}`} sx={H} align={i >= 3 && i <= 7 ? 'right' : 'left'}>{h}</TableCell>
+                ))}
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {rows.map((e) => {
+                const un2 = e.se_name === UNASSIGNED;
+                const has = e.dealers > 0;
+                return (
+                  <React.Fragment key={e.se_name}>
+                    <TableRow hover sx={un2 ? { bgcolor: '#fff7ed' } : undefined}>
+                      <TableCell sx={{ width: 40 }}>
+                        {has && (
+                          <IconButton size="small" onClick={() => setOpen((o) => ({ ...o, [e.se_name]: !o[e.se_name] }))} aria-label="Show dealers">
+                            {open[e.se_name] ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
+                          </IconButton>
+                        )}
+                      </TableCell>
+                      <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{e.se_name}</TableCell>
+                      <TableCell>
+                        {un2 ? (
+                          <Typography variant="caption" color="textSecondary">Not on any executive&apos;s beats — open to see why</Typography>
+                        ) : (
+                          <DayBeats exec={e} beatNames={info.beat_names || []} onSaved={() => load(true)} onError={setError} />
+                        )}
+                      </TableCell>
+                      <TableCell align="right">
+                        {e.dealers}
+                        {e.by_town ? <Typography variant="caption" component="div" color="textSecondary">{e.by_town} by town</Typography> : null}
+                      </TableCell>
+                      <TableCell align="right" sx={NUM}>{has ? inr(e.tally_os) : '—'}</TableCell>
+                      <TableCell align="right" sx={{ ...NUM, fontWeight: 600 }}>{has ? inr(e.effective_os) : '—'}</TableCell>
+                      <TableCell align="right">{e.chase || '—'}</TableCell>
+                      <TableCell align="right">{e.remind || '—'}</TableCell>
+                      <TableCell align="right">
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          onClick={() => get(e.se_name)}
+                          disabled={!!busy || !has}
+                          startIcon={busy === e.se_name ? <CircularProgress size={14} /> : <IconDownload size={16} />}
+                        >
+                          Excel
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                    {has && (
+                      <TableRow>
+                        <TableCell colSpan={COLS} sx={{ p: 0, borderBottom: open[e.se_name] ? undefined : 'none' }}>
+                          <Collapse in={!!open[e.se_name]} unmountOnExit>
+                            <Box px={2} py={1} sx={{ bgcolor: '#fafbfc' }}>
+                              <Dealers items={e.items || []} noteHead={un2 ? 'Why unassigned' : 'Placed'} />
+                            </Box>
+                          </Collapse>
+                        </TableCell>
+                      </TableRow>
                     )}
-                  </TableCell>
-                  <TableCell align="right">
-                    {e.dealers}
-                    {e.by_town ? <Typography variant="caption" component="div" color="textSecondary">{e.by_town} by town</Typography> : null}
-                  </TableCell>
-                  <TableCell align="right" sx={NUM}>{inr(e.tally_os)}</TableCell>
-                  <TableCell align="right" sx={{ ...NUM, fontWeight: 600 }}>{inr(e.effective_os)}</TableCell>
-                  <TableCell align="right">{e.chase || '—'}</TableCell>
-                  <TableCell align="right">{e.remind || '—'}</TableCell>
-                  <TableCell>{btn(e.se_name)}</TableCell>
-                </TableRow>
+                  </React.Fragment>
+                );
+              })}
+              {!execs.length && (
                 <TableRow>
-                  <TableCell colSpan={9} sx={{ p: 0, borderBottom: open[e.se_name] ? undefined : 'none' }}>
-                    <Collapse in={!!open[e.se_name]} unmountOnExit>
-                      <Box px={2} py={1} sx={{ bgcolor: '#fafbfc' }}>
-                        <Dealers items={e.items || []} noteHead={un2 ? 'Why unassigned' : 'Placed'} />
-                      </Box>
-                    </Collapse>
+                  <TableCell colSpan={COLS} sx={{ color: 'text.secondary' }}>
+                    No executives yet — add them and their beats under Dealer Payments → Executive Beats.
                   </TableCell>
                 </TableRow>
-              </React.Fragment>
-            );
-          })}
-        </TableBody>
-      </Table>
-      <Typography variant="caption" color="textSecondary" component="div" sx={{ mt: 1 }}>
-        Executives and their beats are kept under Dealer Payments → Executive Beats. A dealer is matched to an outlet in
-        the Outlet Master by name, else by town when the whole town is one executive&apos;s.
-      </Typography>
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </Paper>
     </Box>
   );
 };
+
+BeatDownloads.propTypes = { reloadKey: PropTypes.number };
 
 export default BeatDownloads;

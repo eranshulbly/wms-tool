@@ -96,6 +96,25 @@ def assign(dealers, outlets, exec_beats):
     return placed, unassigned
 
 
+def on_day(placed, dealers, outlets, day_beats):
+    """{se_name: {dealer_id}} — each executive's dealers on the beats they cover that day
+    (`day_beats` {se_name: [beat]}, Beat Outstanding's day plan). A dealer placed by name is
+    in when its beat is one of them; one placed by town when any of the day's beats has
+    outlets in its town. An executive with no beats that day has no dealers."""
+    town_beats = defaultdict(set)                 # city key -> beat name keys with outlets there
+    for o in outlets:
+        if o.get('beat_id') and name_key(o.get('city')):
+            town_beats[name_key(o['city'])].add(name_key(o['beat_name']))
+    town_of = {d['dealer_id']: name_key(d.get('town')) for d in dealers}
+    out = {}
+    for se, beats in day_beats.items():
+        keys = {name_key(b) for b in beats}
+        out[se] = {i for i, p in placed.items() if se in p['executives'] and (
+            name_key(p['beat_name']) in keys if p['how'] == BY_NAME
+            else bool(town_beats.get(town_of.get(i), set()) & keys))}
+    return out
+
+
 def executives(exec_beats):
     """{se_name: [beat_name, …]} in the order Executive Beats lists them."""
     out = {}

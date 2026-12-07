@@ -725,6 +725,20 @@ def test_beats_assign_by_name_town_and_unassigned():
     assert B.executives(_beat_fixture()[2])['Nitesh Massey'] == ['Anmol_BULANDSHAHR', 'anmol_udham singh nagar ']
 
 
+def test_beats_on_day_keeps_only_the_dealers_on_todays_beats():
+    from api.modules.sales.dealer_payments import beats as B
+    dealers, outlets, exec_beats = _beat_fixture()
+    placed, _ = B.assign(dealers, outlets, exec_beats)
+    day = B.on_day(placed, dealers, outlets, {
+        'Arun Dixit': ['anmol_agra'],                             # not Mathura today
+        'Nitesh Massey': ['Anmol_UDHAM SINGH NAGAR'],             # Rudrapur's beat: EB-3, by town
+        'Kamlesh Kumar': []})
+    assert day == {'Arun Dixit': set(), 'Nitesh Massey': {'EB-3'}, 'Kamlesh Kumar': set()}
+    day = B.on_day(placed, dealers, outlets, {'Arun Dixit': ['Anmol_Mathura', 'Anmol_Agra'],
+                                              'Nitesh Massey': ['Anmol_BULANDSHAHR']})
+    assert day == {'Arun Dixit': {'EB-1'}, 'Nitesh Massey': {'EB-2'}}
+
+
 def test_outstanding_xlsx_only_ids_heading_and_notes():
     from api.modules.sales.dealer_payments.exports import build_outstanding_xlsx
     dealers = [{'dealer_id': 'EB-1', 'tally_ledger_name': 'Alpha | Ebco | X', 'dealer_name': 'Alpha', 'town': 'X'},
@@ -739,10 +753,33 @@ def test_outstanding_xlsx_only_ids_heading_and_notes():
     cells = [c for r in ws.iter_rows(values_only=True) for c in r if c is not None]
     assert 'Nitesh · beats: B' in cells and 'Beat: B' in cells and 'Beta | Ebco | Y' in cells
     assert 'Alpha | Ebco | X' not in cells
+    # the party total says the Effective Outstanding: pending less received-not-in-Tally (none here)
+    assert 'Effective Outstanding: ₹100' in cells
     empty = build_outstanding_xlsx(as_of=date(2026, 11, 18), dealers=dealers, bills=bills, payments=[], cheques=[],
                                    bounced_cheques={}, cheques_note='n', today=date(2026, 11, 19), only_ids=set())
     cells = [c for r in openpyxl.load_workbook(io.BytesIO(empty)).active.iter_rows(values_only=True) for c in r if c]
     assert 'No dealer with outstanding.' in cells
+
+
+def test_outstanding_xlsx_effective_takes_off_received_not_pdcs():
+    from api.modules.sales.dealer_payments.exports import build_outstanding_xlsx
+    dealers = [{'dealer_id': 'EB-2', 'tally_ledger_name': 'Beta | Ebco | Y', 'dealer_name': 'Beta', 'town': 'Y'}]
+    bills = [dict(dealer_id='EB-2', ref_no='A000002', kind='invoice', bill_date=date(2026, 11, 1),
+                  opening_amt=D('125000'), pending_amt=D('125000'), due_on=date(2026, 11, 20), overdue_days=None)]
+    pdc = {**_chq('11', 'Beta', D('20000'), date(2026, 12, 20)), 'dealer_id': 'EB-2'}
+    data = build_outstanding_xlsx(as_of=date(2026, 11, 18), dealers=dealers, bills=bills,
+                                  payments=[_pay(1, 'EB-2', D('5000'), date(2026, 11, 19))], cheques=[pdc],
+                                  bounced_cheques={}, cheques_note='n', today=date(2026, 11, 19))
+    notes = [r[10] for r in openpyxl.load_workbook(io.BytesIO(data)).active.iter_rows(values_only=True)
+             if r[2] and str(r[2]).startswith('Total (')]
+    # 1,25,000 pending less the 5,000 not in Tally; the 20,000 PDC is not taken off
+    assert notes[0].startswith('Effective Outstanding: ₹1,20,000') and 'not in Tally' not in notes[0]
+
+
+def test_inr_groups_in_lakhs():
+    from api.modules.sales.dealer_payments.exports import _inr
+    assert [_inr(v) for v in (0, 999, 1000, 123456, 1234567.6, D('-500'))] == \
+        ['₹0', '₹999', '₹1,000', '₹1,23,456', '₹12,34,568', '-₹500']
 
 
 def test_beats_assign_uses_the_outlet_alias():

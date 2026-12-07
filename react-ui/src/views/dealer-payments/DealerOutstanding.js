@@ -41,8 +41,8 @@ const OutstandingPage = () => {
     <Box>
       <Typography variant="h3" gutterBottom>Outstanding</Typography>
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-        Each executive in Executive Beats gets the outstanding of the dealers on all their beats. Dealers no executive
-        covers are under Unassigned.
+        Each executive in Executive Beats gets the outstanding of the dealers on the beats they cover that day. Dealers
+        no executive covers are under Unassigned.
       </Typography>
       {error && <Alert severity="error" sx={{ mb: 1 }}>{error}</Alert>}
 
@@ -56,9 +56,7 @@ const OutstandingPage = () => {
         ))}
       </Paper>
 
-      <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
-        <BeatDownloads reloadKey={reloadKey} />
-      </Paper>
+      <BeatDownloads reloadKey={reloadKey} />
     </Box>
   );
 };

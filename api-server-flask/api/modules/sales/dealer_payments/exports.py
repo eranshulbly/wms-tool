@@ -60,6 +60,20 @@ def dealers_in_file(*, dealers, bills, payments, cheques, cleared=()):
     return ids & known
 
 
+def _inr(v):
+    """'₹1,23,456' (Indian grouping, whole rupees; '-₹500' when the dealer is in credit)."""
+    n = int(round(float(v or 0)))
+    digits = str(abs(n))
+    if len(digits) > 3:
+        head, tail = digits[:-3], digits[-3:]
+        groups = []
+        while len(head) > 2:
+            groups.insert(0, head[-2:])
+            head = head[:-2]
+        digits = ','.join(([head] if head else []) + groups) + ',' + tail
+    return ('-' if n < 0 else '') + '₹' + digits
+
+
 def build_outstanding_xlsx(*, as_of, dealers, bills, payments, cheques, bounced_cheques, cheques_note, today,
                            company='', cleared=(), only_ids=None, heading=None, party_notes=None):
     """`bills` the snapshot of `as_of`; `cheques` mapped cheques (with dealer_id), any status;
@@ -125,9 +139,9 @@ def build_outstanding_xlsx(*, as_of, dealers, bills, payments, cheques, bounced_
                             (8, s['pdc_amount'] or None, MONEY)):
             c = ws.cell(row=row, column=col, value=_f(v))
             c.number_format, c.font = fmt, BOLD
-        notes = []
-        if s['open_payments']:
-            notes.append(f"{s['open_payments']} payment{'s' if s['open_payments'] != 1 else ''} not in Tally")
+        # Effective Outstanding: Pending Amount less what was received but is not in Tally
+        # yet. PDCs held are not taken off.
+        notes = [f"Effective Outstanding: {_inr(s['tally_os'] - (s['received_not_in_tally'] or R.ZERO))}"]
         if s['cleared_cheques']:
             notes.append(f"{s['cleared_cheques']} cleared cheque{'s' if s['cleared_cheques'] != 1 else ''} not in Tally")
         if s['pdc_count']:
