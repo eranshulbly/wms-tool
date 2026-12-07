@@ -21,7 +21,7 @@ import { getOrderFulfilment, setOrderHold, setOrderMark } from '../../services/o
 import { getDealerSalesStatus } from '../../services/dealerSalesService';
 import { getFeedStatus } from '../../services/tatCheckService';
 import { FEEDS, UploadRow } from '../dms-uploads/DmsFeedUpload';
-import { FEED_DEF as ORDERS_FEED, RETURNS_FEED_DEF, feedStatuses } from '../analytics/DealerMonthlySales';
+import { FEED_DEF as ORDERS_FEED, feedStatuses } from '../analytics/DealerMonthlySales';
 
 // Order Tracking → Order Fulfilment (Ebco): which open DMS orders the stock can fill, dealer
 // by dealer. Open orders come from the DMS Order vs Fulfilment report, stock from the DMS
@@ -51,7 +51,7 @@ const stamp = (iso) =>
 const markedLabel = (m) => (m ? `Marked${m.marked_by ? ` by ${m.marked_by}` : ''}${m.marked_on ? `, ${stamp(m.marked_on)}` : ''}` : '');
 // A Warning Dealer (Dealer Payments): a bill unpaid more than 30 days since its bill date.
 const warningText = (w) =>
-  `Check with Sir — a bill unpaid ${w.oldest_days} days, ${money(w.late_amount)} unpaid over 30 days` +
+  `Check with Sir — ${money(w.late_amount)} unpaid over 30 days` +
   (w.pdcs.length
     ? ` · ${w.pdcs.map((c) => `PDC dated ${dateLabel(c.cheque_date)}, ${money(c.amount)}`).join(' · ')}`
     : '');
@@ -218,7 +218,6 @@ const OrderFulfilment = () => {
       <Paper variant="outlined" sx={{ px: 2, mb: 2, borderRadius: 2 }}>
         <UploadRow def={INVENTORY_FEED} statuses={invStatus} onUploaded={load} />
         <UploadRow def={ORDERS_FEED} statuses={feedStatuses(ordStatus, ORDERS_FEED)} onUploaded={load} />
-        <UploadRow def={RETURNS_FEED_DEF} statuses={feedStatuses(ordStatus, RETURNS_FEED_DEF)} onUploaded={load} />
       </Paper>
 
       {error && (
