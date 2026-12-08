@@ -212,7 +212,10 @@ class DptWarningDealers(Resource):
 class DptBeats(Resource):
     @_guard
     def get(self, current_user):
-        return {'success': True, **svc.beat_summary(svc.company_id())}, 200
+        # ?cheques=1 when the Outstanding page opens: the cheque system is read then, as
+        # the tile does; later reloads (a beat ticked) reuse that read.
+        read = request.args.get('cheques') == '1'
+        return {'success': True, **svc.beat_summary(svc.company_id(), read_cheques=read)}, 200
 
 
 @rest_api.route(f'{BASE}/export/beats')

@@ -141,9 +141,13 @@ const BeatDownloads = ({ reloadKey = 0 }) => {
   const [busy, setBusy] = useState(''); // which file is downloading; '*' for the zip
   const [open, setOpen] = useState({}); // se_name -> expanded
 
+  // The first load (the page opening) reads the cheque system; reloads reuse that read.
+  const opened = useRef(false);
   const load = useCallback((quiet) => {
     if (!quiet) setLoading(true);
-    getBeats()
+    const read = !opened.current;
+    opened.current = true;
+    getBeats(read)
       .then((r) => {
         setInfo(r);
         setError('');

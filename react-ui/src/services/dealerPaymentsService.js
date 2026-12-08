@@ -81,7 +81,9 @@ const saveFrom = async (path, params, fallback) => {
 export const downloadOutstanding = () => saveFrom('dealer-payments/export/outstanding', {}, 'Dealer Outstanding.xlsx');
 
 // Beat-wise: each sales executive's dealers (Beat Outstanding's Executive Beats).
-export const getBeats = () => data(api.get('dealer-payments/beats'));
+// readCheques: the Outstanding page being opened — the server reads the cheque system then.
+export const getBeats = (readCheques = false) =>
+    data(api.get('dealer-payments/beats', { params: readCheques ? { cheques: 1 } : {} }));
 
 // Warning Dealers: a bill unpaid more than 30 days since its bill date (the server reads the
 // cheques afresh for it, as when the tile is opened).

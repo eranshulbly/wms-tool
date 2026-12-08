@@ -797,14 +797,18 @@ def _todays_beats(company_id, today):
     return out, (latest[0]['d'] if latest else None)
 
 
-def beat_summary(company_id, today=None):
+def beat_summary(company_id, today=None, read_cheques=False):
     """Per executive: their beats, the beats they cover today (set on this page or Beat
     Outstanding's, the same day plan), the dealers on those beats — what their file holds —
     each with its line from the dealer screen (how many placed by town), and the totals;
     the dealers no executive's beats cover, each with why; and every beat in the Outlet
-    Master, for the day's beats to be picked from."""
+    Master, for the day's beats to be picked from. `read_cheques` (the Outstanding page being
+    opened) reads the cheque system first, as the tile does; otherwise the last read is used."""
     from api.modules.sales.dealer_payments import beats as B
-    inputs = _export_inputs(company_id, today or today_ist())
+    today = today or today_ist()
+    if read_cheques:
+        _read_cheques(company_id, today)
+    inputs = _export_inputs(company_id, today)
     execs, placed, unassigned, on_day, _day = _beats(company_id, inputs)
     rows = {r['dealer_id']: r for r in R.dealer_rows(
         [{**d, 'active': True, 'exclude_from_chase': False} for d in inputs['dealers']], inputs['bills'],
