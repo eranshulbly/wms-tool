@@ -194,6 +194,40 @@ def match_payments(payments, receipts, matched_keys):
     return posted, ambiguous
 
 
+def held_in_tally(cheques, receipts, matched_keys, covered_from):
+    """The cheques with those the cheque system still shows HOLDING or DEPOSITED but Tally
+    already has a Receipt for turned CLEARED — the money is in Tally, the cheque system was
+    not updated, so it is no PDC. Each such cheque gets `system_status` (what the cheque
+    system says) and `tally_receipt` (the receipt's voucher no.).
+
+    Matched as cleared_not_in_tally matches: a Receipt of the same dealer, amount within
+    ±₹10, dated cheque_date − 2 … + 20 days, not taken by a logged payment (`matched_keys`)
+    or an earlier cheque — oldest cheque first, the nearest receipt; only cheques dated on or
+    after `covered_from` (no register uploaded: none). Other cheques are returned as they are."""
+    if covered_from is None:
+        return list(cheques)
+    taken = set(matched_keys)
+    by_dealer = defaultdict(list)
+    for r in receipts:
+        if r.get('vch_type', RECEIPT) == RECEIPT:
+            by_dealer[r['dealer_id']].append(r)
+    found = {}
+    for c in sorted((c for c in cheques if c['status'] in HELD and c.get('dealer_id')
+                     and c['cheque_date'] >= covered_from),
+                    key=lambda c: (c['cheque_date'], c['cheque_no'])):
+        lo = c['cheque_date'] - timedelta(days=MATCH_DAYS_BEFORE)
+        hi = c['cheque_date'] + timedelta(days=MATCH_DAYS_AFTER)
+        cands = [r for r in by_dealer.get(c['dealer_id'], [])
+                 if receipt_key(r) not in taken and lo <= r['vch_date'] <= hi
+                 and abs(r['amount'] - c['amount']) <= MATCH_AMOUNT_TOLERANCE]
+        if cands:
+            best = min(cands, key=lambda r: (abs((r['vch_date'] - c['cheque_date']).days), r['vch_date'], str(r['vch_no'])))
+            taken.add(receipt_key(best))
+            found[id(c)] = best
+    return [{**c, 'status': CLEARED, 'system_status': c['status'], 'tally_receipt': str(found[id(c)]['vch_no'])}
+            if id(c) in found else c for c in cheques]
+
+
 def cleared_not_in_tally(cheques, receipts, matched_keys, covered_from, bounced_cheque_keys=()):
     """CLEARED cheques (passed in the bank) that Tally has no receipt for yet: the money is
     in, so it counts in Received, not in Tally until Tally posts it.

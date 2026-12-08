@@ -351,6 +351,10 @@ def fetch_cheques(company_id, dealer_list, today, read=False):
     if got is None:
         return [], [], [], 'Cheques are read when you open the Dealer Payments tile; open it again to read them.', None
     mapped, unmapped, other = R.map_cheques(got['cheques'], dealer_list, cheque_parties(company_id))
+    # A cheque still HOLDING/DEPOSITED there that Tally already has a receipt for is cleared:
+    # it is no PDC (rules.held_in_tally).
+    covered_from, matched = _receipt_match_inputs(company_id, payments(company_id))
+    mapped = R.held_in_tally(mapped, receipts(company_id), matched, covered_from)
     return mapped, unmapped, other, got['error'], got['read_at']
 
 
@@ -559,13 +563,19 @@ def screen(company_id, today=None, include_reviewed=False, read_cheques=False):
     }
 
 
-def _cleared_not_in_tally(company_id, mapped, bounced_keys, pays):
-    """The cleared cheques Tally has no receipt for yet (rules.cleared_not_in_tally)."""
+def _receipt_match_inputs(company_id, pays):
+    """(covered_from, matched_keys): where the Receipt Register uploads start, and the
+    receipts logged payments have taken — what cheques are matched to receipts against."""
     got = mysql_manager.execute_query(
         'SELECT MIN(period_from) AS d FROM dpt_upload WHERE company_id = %s AND kind = %s',
         (company_id, KIND_RECEIPTS))
     covered_from = got[0]['d'] if got else None
-    matched = {(str(p['matched_vch_no']), p['matched_vch_date']) for p in pays if p['matched_vch_no']}
+    return covered_from, {(str(p['matched_vch_no']), p['matched_vch_date']) for p in pays if p['matched_vch_no']}
+
+
+def _cleared_not_in_tally(company_id, mapped, bounced_keys, pays):
+    """The cleared cheques Tally has no receipt for yet (rules.cleared_not_in_tally)."""
+    covered_from, matched = _receipt_match_inputs(company_id, pays)
     return R.cleared_not_in_tally(mapped, receipts(company_id), matched, covered_from, bounced_keys)
 
 

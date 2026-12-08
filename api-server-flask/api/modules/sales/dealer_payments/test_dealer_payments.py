@@ -635,6 +635,30 @@ def test_outstanding_reads_only_the_companys_own_sheet():
     assert P.parse_outstanding(ebco, company='Ebco')['grand_total'] == D('6474522.80')
 
 
+def test_held_cheque_tally_has_a_receipt_for_is_cleared_not_a_pdc():
+    # Hindustan Traders, Ebco: cheque dated 28-Nov still DEPOSITED in the cheque system;
+    # Tally has Receipt 5940 of 04-Dec for the same 1,18,425.
+    chq = lambda no, amt, d, st=R.DEPOSITED: {**_chq(no, 'Hindustan', D(amt), d, st), 'dealer_id': 'EB-024'}
+    cheques = [chq('1', '118425', date(2026, 11, 28)),
+               chq('2', '50000', date(2026, 12, 20), R.HOLDING),            # a real PDC: no receipt
+               chq('3', '118425', date(2026, 11, 29))]                     # same amount: one receipt, one cheque
+    receipts = [{'vch_no': '5940', 'vch_date': date(2026, 12, 4), 'dealer_id': 'EB-024', 'amount': D('118425'),
+                 'vch_type': 'Receipt'}]
+    out = R.held_in_tally(cheques, receipts, set(), date(2026, 4, 1))
+    assert [(c['cheque_no'], c['status'], c.get('tally_receipt')) for c in out] == [
+        ('1', R.CLEARED, '5940'), ('2', R.HOLDING, None), ('3', R.DEPOSITED, None)]
+    assert out[0]['system_status'] == R.DEPOSITED
+    # now cleared and in Tally: neither a PDC nor received-not-in-Tally
+    assert R.cleared_not_in_tally(out, receipts, set(), date(2026, 4, 1)) == []
+    s = R.dealer_summary({'dealer_id': 'EB-024', 'dealer_name': 'Hindustan Traders'},
+                         [{'kind': 'invoice', 'ref_no': 'a', 'pending_amt': D('64241'), 'overdue_days': 9}],
+                         [], out, cleared=[])
+    assert s['pdc_amount'] == D('168425') and s['received_not_in_tally'] == D('0')
+    # a receipt a logged payment took is not used again; no register uploaded: nothing changes
+    assert R.held_in_tally(cheques, receipts, {('5940', date(2026, 12, 4))}, date(2026, 4, 1)) == cheques
+    assert R.held_in_tally(cheques, receipts, set(), None) == cheques
+
+
 def test_name_key_ignores_leading_for():
     assert R.name_key('FOR FUTURE INDUSTRIES') == R.name_key('Future Industries | Ebco | Bareilly')
     assert R.name_key('For  Future Industries') == R.name_key('FUTURE INDUSTRIES')

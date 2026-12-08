@@ -112,9 +112,19 @@ const Stat = ({ label, value, strong }) => (
   </Grid>
 );
 
-export const ChequeStatusChip = ({ c }) => (
-  <Chip size="small" color={CHEQUE_STATUS[c.status]?.color || 'default'} label={CHEQUE_STATUS[c.status]?.label || c.status} />
-);
+// A cheque the cheque system still shows held/deposited but Tally has a receipt for is
+// cleared (server: rules.held_in_tally) — said so, with the receipt.
+export const ChequeStatusChip = ({ c }) =>
+  c.tally_receipt ? (
+    <Chip
+      size="small"
+      color="success"
+      label={`Cleared in Tally · receipt ${c.tally_receipt}`}
+      title={`The cheque system still shows it ${CHEQUE_STATUS[c.system_status]?.label || c.system_status}; Tally has receipt ${c.tally_receipt} for it, so it is not a PDC.`}
+    />
+  ) : (
+    <Chip size="small" color={CHEQUE_STATUS[c.status]?.color || 'default'} label={CHEQUE_STATUS[c.status]?.label || c.status} />
+  );
 
 const BillRow = ({ b }) => {
   const [open, setOpen] = useState(false);
