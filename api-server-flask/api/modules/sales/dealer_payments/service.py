@@ -836,6 +836,7 @@ def beat_summary(company_id, today=None):
         ids = sorted(on_day.get(se, set()))
         out.append({'se_name': se, 'beats': beat_names, **totals(ids),
                     'todays_beats': todays.get(' '.join(se.split()).casefold(), []),
+                    'all_dealers': sum(1 for p in placed.values() if se in p['executives']),
                     'by_town': sum(1 for i in ids if placed[i]['how'] == B.BY_TOWN),
                     'items': worst_first(item(i, B.note_for(placed[i])) for i in ids)})
     return {
@@ -851,16 +852,24 @@ def beat_summary(company_id, today=None):
     }
 
 
-def _beat_file(inputs, placed, unassigned, on_day, day, se_name):
+def _beat_file(inputs, execs, placed, unassigned, on_day, day, se_name):
+    """One executive's file, two sheets as on Beat Outstanding: the dealers on the beats they
+    cover today, and the dealers on all their beats (Executive Beats). Unassigned: one sheet."""
     from api.modules.sales.dealer_payments import beats as B
     from api.modules.sales.dealer_payments.exports import build_outstanding_xlsx
     if se_name == UNASSIGNED:
         return build_outstanding_xlsx(**inputs, only_ids=set(unassigned), party_notes=unassigned,
                                       heading='Unassigned — dealers no executive\'s beats cover')
-    ids = on_day.get(se_name, set())
-    return build_outstanding_xlsx(**inputs, only_ids=ids,
-                                  party_notes={i: B.note_for(placed[i]) for i in ids},
-                                  heading=f"{se_name} · beats today: {', '.join(day.get(se_name, []))}")
+    today_ids = on_day.get(se_name, set())
+    all_ids = {i for i, p in placed.items() if se_name in p['executives']}
+    todays = ', '.join(day.get(se_name, [])) or 'none picked'
+    return build_outstanding_xlsx(**inputs, sheets=[
+        {'title': "Today's beats", 'only_ids': today_ids,
+         'party_notes': {i: B.note_for(placed[i]) for i in today_ids},
+         'heading': f"{se_name} · {inputs['today']:%A, %d %b %Y} · beats today: {todays}"},
+        {'title': 'All beats', 'only_ids': all_ids,
+         'party_notes': {i: B.note_for(placed[i]) for i in all_ids},
+         'heading': f"{se_name} · all beats: {', '.join(execs[se_name])}"}])
 
 
 def _beat_filename(inputs, se_name):
@@ -868,29 +877,26 @@ def _beat_filename(inputs, se_name):
 
 
 def beat_export(company_id, se_name, today=None):
-    """(filename, xlsx bytes): one executive's file — the dealers on the beats they cover
-    today — or the Unassigned one."""
+    """(filename, xlsx bytes): one executive's file — today's beats and all their beats, a
+    sheet each — or the Unassigned one."""
     inputs = _export_inputs(company_id, today or today_ist())
     execs, placed, unassigned, on_day, day = _beats(company_id, inputs)
     if se_name != UNASSIGNED and se_name not in execs:
         raise DealerPaymentsError(f'{se_name} is not in Executive Beats.')
-    if se_name != UNASSIGNED and not on_day.get(se_name):
-        raise DealerPaymentsError(f'No dealer with outstanding on {se_name}\'s beats today — pick the beats first.')
-    return _beat_filename(inputs, se_name), _beat_file(inputs, placed, unassigned, on_day, day, se_name)
+    return _beat_filename(inputs, se_name), _beat_file(inputs, execs, placed, unassigned, on_day, day, se_name)
 
 
 def beat_export_all(company_id, today=None):
-    """(filename, zip bytes): the file of every executive with dealers on today's beats, and
-    the Unassigned one when any dealer is."""
+    """(filename, zip bytes): the file of every executive with a dealer on any of their
+    beats, and the Unassigned one when any dealer is."""
     import io
     import zipfile
     inputs = _export_inputs(company_id, today or today_ist())
     execs, placed, unassigned, on_day, day = _beats(company_id, inputs)
-    names = [se for se in execs if on_day.get(se)] + ([UNASSIGNED] if unassigned else [])
-    if not names:
-        raise DealerPaymentsError('No dealer with outstanding on anyone\'s beats today — pick the beats first.')
+    names = [se for se in execs if any(se in p['executives'] for p in placed.values())] \
+        + ([UNASSIGNED] if unassigned else [])
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
         for se in names:
-            z.writestr(_beat_filename(inputs, se), _beat_file(inputs, placed, unassigned, on_day, day, se))
+            z.writestr(_beat_filename(inputs, se), _beat_file(inputs, execs, placed, unassigned, on_day, day, se))
     return f"{inputs['company']} Beat-wise Outstanding {_stamp(inputs)}.zip", buf.getvalue()

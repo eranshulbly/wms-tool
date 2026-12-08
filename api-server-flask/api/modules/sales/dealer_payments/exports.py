@@ -75,13 +75,15 @@ def _inr(v):
 
 
 def build_outstanding_xlsx(*, as_of, dealers, bills, payments, cheques, bounced_cheques, cheques_note, today,
-                           company='', cleared=(), only_ids=None, heading=None, party_notes=None):
+                           company='', cleared=(), only_ids=None, heading=None, party_notes=None,
+                           sheets=None):
     """`bills` the snapshot of `as_of`; `cheques` mapped cheques (with dealer_id), any status;
     `bounced_cheques` {(cheque_no, bank): boo_ref}; `cheques_note` says where/when they were read;
     `cleared` the cleared cheques Tally has no receipt for yet (rules.cleared_not_in_tally).
 
     For one executive's file: `only_ids` the dealers to show, `heading` a line under the title
-    (whose list this is), `party_notes` {dealer_id: text} beside each party's name."""
+    (whose list this is), `party_notes` {dealer_id: text} beside each party's name. `sheets`
+    [{title, only_ids, heading, party_notes}]: one sheet for each, in place of the one."""
     by_id = {d['dealer_id']: d for d in dealers}
     bills_by = defaultdict(list)
     for b in bills:
@@ -89,84 +91,90 @@ def build_outstanding_xlsx(*, as_of, dealers, bills, payments, cheques, bounced_
     for v in bills_by.values():
         v.sort(key=lambda b: (b['bill_date'] or as_of, b['ref_no']))
 
-    # Dealers with anything to show, in ledger-name order as Tally lists them.
-    ids = dealers_in_file(dealers=dealers, bills=bills, payments=payments, cheques=cheques, cleared=cleared)
-    if only_ids is not None:
-        ids &= set(only_ids)
-    shown = sorted((by_id[i] for i in ids), key=lambda d: d['tally_ledger_name'].lower())
-    summaries = {d['dealer_id']: R.dealer_summary(d, bills_by.get(d['dealer_id'], []), payments, cheques,
-                                                  bounced_cheques.keys(), cleared) for d in shown}
-    as_of_txt = as_of.strftime('%d-%b-%y') if as_of else 'no Outstanding upload yet'
-    subtitle = f'Tally as of {as_of_txt} · PDCs: {cheques_note} · downloaded {today.strftime("%d-%b-%y")}'
+    def fill(ws, only_ids, heading, party_notes):
+        # Dealers with anything to show, in ledger-name order as Tally lists them.
+        ids = dealers_in_file(dealers=dealers, bills=bills, payments=payments, cheques=cheques, cleared=cleared)
+        if only_ids is not None:
+            ids &= set(only_ids)
+        shown = sorted((by_id[i] for i in ids), key=lambda d: d['tally_ledger_name'].lower())
+        summaries = {d['dealer_id']: R.dealer_summary(d, bills_by.get(d['dealer_id'], []), payments, cheques,
+                                                      bounced_cheques.keys(), cleared) for d in shown}
+        as_of_txt = as_of.strftime('%d-%b-%y') if as_of else 'no Outstanding upload yet'
+        subtitle = f'Tally as of {as_of_txt} · PDCs: {cheques_note} · downloaded {today.strftime("%d-%b-%y")}'
 
-    wb = Workbook()
-    ws = wb.active
-    ws.title = 'Outstanding'
-    row = _title(ws, [f'{company} — Bills outstanding (dealer-wise)'.lstrip(' —')]
-                 + ([heading] if heading else []) + [subtitle])
-    titles = ['Date', 'Ref. No.', "Party's Name", 'Type', 'Opening Amount', 'Pending Amount',
-              'Received, not in Tally', 'PDCs held', 'Due on', 'Overdue by days', 'Note']
-    ncol = len(titles)
-    _header(ws, row, titles, [11, 14, 46, 15, 16, 16, 16, 16, 11, 10, 40])
-    row += 1
-    grand = {'pending': R.ZERO, 'received': R.ZERO, 'pdc': R.ZERO}
-    for d in shown:
-        s = summaries[d['dealer_id']]
-        # Each bill as it stands once the dealer's credits are set against the oldest bills
-        # first (settled_lines): a bill a credit paid off, and a used-up credit, are not listed.
-        dbills = R.settled_lines(bills_by.get(d['dealer_id'], []))
-        ws.cell(row=row, column=3, value=d['tally_ledger_name']).font = BOLD
-        if party_notes and party_notes.get(d['dealer_id']):
-            ws.cell(row=row, column=11, value=party_notes[d['dealer_id']]).font = Font(italic=True, color='7A869A')
-        for col in range(1, ncol + 1):
-            ws.cell(row=row, column=col).fill = PARTY_FILL
+        row = _title(ws, [f'{company} — Bills outstanding (dealer-wise)'.lstrip(' —')]
+                     + ([heading] if heading else []) + [subtitle])
+        titles = ['Date', 'Ref. No.', "Party's Name", 'Type', 'Opening Amount', 'Pending Amount',
+                  'Received, not in Tally', 'PDCs held', 'Due on', 'Overdue by days', 'Note']
+        ncol = len(titles)
+        _header(ws, row, titles, [11, 14, 46, 15, 16, 16, 16, 16, 11, 10, 40])
         row += 1
-        for b in dbills:
-            vals = {1: b['bill_date'], 2: b['ref_no'], 4: KIND_LABEL.get(b['kind'], b['kind'] or ''),
-                    5: _f(b['opening_amt']), 6: _f(b['pending_amt']), 9: b['due_on'], 10: b['overdue_days'],
-                    11: R.BOUNCE_LABEL if b['kind'] == KIND_BOUNCE else None}
-            for col, v in vals.items():
-                ws.cell(row=row, column=col, value=v)
-            for col in (1, 9):
-                ws.cell(row=row, column=col).number_format = DATE
-            for col in (5, 6):
-                ws.cell(row=row, column=col).number_format = DRCR
+        grand = {'pending': R.ZERO, 'received': R.ZERO, 'pdc': R.ZERO}
+        for d in shown:
+            s = summaries[d['dealer_id']]
+            # Each bill as it stands once the dealer's credits are set against the oldest bills
+            # first (settled_lines): a bill a credit paid off, and a used-up credit, are not listed.
+            dbills = R.settled_lines(bills_by.get(d['dealer_id'], []))
+            ws.cell(row=row, column=3, value=d['tally_ledger_name']).font = BOLD
+            if party_notes and party_notes.get(d['dealer_id']):
+                ws.cell(row=row, column=11, value=party_notes[d['dealer_id']]).font = Font(italic=True, color='7A869A')
+            for col in range(1, ncol + 1):
+                ws.cell(row=row, column=col).fill = PARTY_FILL
             row += 1
+            for b in dbills:
+                vals = {1: b['bill_date'], 2: b['ref_no'], 4: KIND_LABEL.get(b['kind'], b['kind'] or ''),
+                        5: _f(b['opening_amt']), 6: _f(b['pending_amt']), 9: b['due_on'], 10: b['overdue_days'],
+                        11: R.BOUNCE_LABEL if b['kind'] == KIND_BOUNCE else None}
+                for col, v in vals.items():
+                    ws.cell(row=row, column=col, value=v)
+                for col in (1, 9):
+                    ws.cell(row=row, column=col).number_format = DATE
+                for col in (5, 6):
+                    ws.cell(row=row, column=col).number_format = DRCR
+                row += 1
 
-        # The party total: Tally O/S, and beside it what Tally does not know yet.
-        ws.cell(row=row, column=3, value=f'Total ({len(dbills)} bill{"s" if len(dbills) != 1 else ""})').font = BOLD
-        for col, v, fmt in ((6, s['tally_os'], DRCR), (7, s['received_not_in_tally'] or None, MONEY),
-                            (8, s['pdc_amount'] or None, MONEY)):
+            # The party total: Tally O/S, and beside it what Tally does not know yet.
+            ws.cell(row=row, column=3, value=f'Total ({len(dbills)} bill{"s" if len(dbills) != 1 else ""})').font = BOLD
+            for col, v, fmt in ((6, s['tally_os'], DRCR), (7, s['received_not_in_tally'] or None, MONEY),
+                                (8, s['pdc_amount'] or None, MONEY)):
+                c = ws.cell(row=row, column=col, value=_f(v))
+                c.number_format, c.font = fmt, BOLD
+            # Effective Outstanding: Pending Amount less what was received but is not in Tally
+            # yet. PDCs held are not taken off.
+            notes = [f"Effective Outstanding: {_inr(s['tally_os'] - (s['received_not_in_tally'] or R.ZERO))}"]
+            if s['cleared_cheques']:
+                notes.append(f"{s['cleared_cheques']} cleared cheque{'s' if s['cleared_cheques'] != 1 else ''} not in Tally")
+            if s['pdc_count']:
+                notes.append(f"{s['pdc_count']} PDC{'s' if s['pdc_count'] != 1 else ''}, next "
+                             f"{s['next_pdc_date'].strftime('%d-%b-%y')}")
+            if d.get('exclude_from_chase'):
+                notes.append('Excluded from chase')
+            if notes:
+                ws.cell(row=row, column=11, value='; '.join(notes)).font = Font(italic=True)
+            for col in range(1, ncol + 1):
+                ws.cell(row=row, column=col).border = TOTAL_TOP
+            grand['pending'] += s['tally_os']
+            grand['received'] += s['received_not_in_tally']
+            grand['pdc'] += s['pdc_amount']
+            row += 2
+
+        if not shown:
+            ws.cell(row=row, column=3, value='No dealer with outstanding.').font = Font(italic=True)
+            row += 2
+        ws.cell(row=row, column=3, value='Grand Total').font = BOLD
+        for col, v, fmt in ((6, grand['pending'], DRCR), (7, grand['received'], MONEY), (8, grand['pdc'], MONEY)):
             c = ws.cell(row=row, column=col, value=_f(v))
             c.number_format, c.font = fmt, BOLD
-        # Effective Outstanding: Pending Amount less what was received but is not in Tally
-        # yet. PDCs held are not taken off.
-        notes = [f"Effective Outstanding: {_inr(s['tally_os'] - (s['received_not_in_tally'] or R.ZERO))}"]
-        if s['cleared_cheques']:
-            notes.append(f"{s['cleared_cheques']} cleared cheque{'s' if s['cleared_cheques'] != 1 else ''} not in Tally")
-        if s['pdc_count']:
-            notes.append(f"{s['pdc_count']} PDC{'s' if s['pdc_count'] != 1 else ''}, next "
-                         f"{s['next_pdc_date'].strftime('%d-%b-%y')}")
-        if d.get('exclude_from_chase'):
-            notes.append('Excluded from chase')
-        if notes:
-            ws.cell(row=row, column=11, value='; '.join(notes)).font = Font(italic=True)
         for col in range(1, ncol + 1):
-            ws.cell(row=row, column=col).border = TOTAL_TOP
-        grand['pending'] += s['tally_os']
-        grand['received'] += s['received_not_in_tally']
-        grand['pdc'] += s['pdc_amount']
-        row += 2
+            ws.cell(row=row, column=col).border = Border(top=Side(style='thin'), bottom=Side(style='double'))
 
-    if not shown:
-        ws.cell(row=row, column=3, value='No dealer with outstanding.').font = Font(italic=True)
-        row += 2
-    ws.cell(row=row, column=3, value='Grand Total').font = BOLD
-    for col, v, fmt in ((6, grand['pending'], DRCR), (7, grand['received'], MONEY), (8, grand['pdc'], MONEY)):
-        c = ws.cell(row=row, column=col, value=_f(v))
-        c.number_format, c.font = fmt, BOLD
-    for col in range(1, ncol + 1):
-        ws.cell(row=row, column=col).border = Border(top=Side(style='thin'), bottom=Side(style='double'))
+    wb = Workbook()
+    specs = sheets or [{'title': 'Outstanding', 'only_ids': only_ids, 'heading': heading,
+                        'party_notes': party_notes}]
+    for n, spec in enumerate(specs):
+        ws = wb.active if n == 0 else wb.create_sheet()
+        ws.title = spec['title'][:31]
+        fill(ws, spec.get('only_ids'), spec.get('heading'), spec.get('party_notes'))
 
     out = io.BytesIO()
     wb.save(out)

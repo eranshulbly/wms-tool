@@ -776,6 +776,23 @@ def test_outstanding_xlsx_effective_takes_off_received_not_pdcs():
     assert notes[0].startswith('Effective Outstanding: ₹1,20,000') and 'not in Tally' not in notes[0]
 
 
+def test_outstanding_xlsx_two_sheets():
+    from api.modules.sales.dealer_payments.exports import build_outstanding_xlsx
+    dealers = [{'dealer_id': f'EB-{n}', 'tally_ledger_name': f'{n} | Ebco | X', 'dealer_name': n, 'town': 'X'}
+               for n in ('Alpha', 'Beta')]
+    bills = [dict(dealer_id=d['dealer_id'], ref_no=f"R{d['dealer_id']}", kind='invoice', bill_date=date(2026, 11, 1),
+                  opening_amt=D('100'), pending_amt=D('100'), due_on=date(2026, 11, 20), overdue_days=None)
+             for d in dealers]
+    data = build_outstanding_xlsx(as_of=date(2026, 11, 18), dealers=dealers, bills=bills, payments=[], cheques=[],
+                                  bounced_cheques={}, cheques_note='n', today=date(2026, 11, 19), sheets=[
+                                      {'title': "Today's beats", 'only_ids': {'EB-Beta'}, 'heading': 'today'},
+                                      {'title': 'All beats', 'only_ids': {'EB-Alpha', 'EB-Beta'}, 'heading': 'all'}])
+    wb = openpyxl.load_workbook(io.BytesIO(data))
+    assert wb.sheetnames == ["Today's beats", 'All beats']
+    names = {ws.title: [r[2] for r in ws.iter_rows(values_only=True) if r[2] and '|' in str(r[2])] for ws in wb}
+    assert names == {"Today's beats": ['Beta | Ebco | X'], 'All beats': ['Alpha | Ebco | X', 'Beta | Ebco | X']}
+
+
 def test_inr_groups_in_lakhs():
     from api.modules.sales.dealer_payments.exports import _inr
     assert [_inr(v) for v in (0, 999, 1000, 123456, 1234567.6, D('-500'))] == \

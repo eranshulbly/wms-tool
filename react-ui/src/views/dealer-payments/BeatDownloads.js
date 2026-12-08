@@ -23,7 +23,6 @@ import {
 import { IconChevronDown, IconChevronRight, IconDownload, IconFileZip } from '@tabler/icons';
 import { downloadBeatFile, errMsg, getBeats } from '../../services/dealerPaymentsService';
 import { setDayBeats } from '../../services/beatOutstandingService';
-import { ActionChip, RemindChip } from './DealerDetail';
 
 // Beat-wise, laid out as Beat Outstanding: each sales executive gets the Outstanding file of
 // the dealers on the beats they cover TODAY, ticked in their row. The day's beats are Beat
@@ -37,7 +36,7 @@ const inr = (v) =>
 const UNASSIGNED = 'Unassigned';
 const NUM = { whiteSpace: 'nowrap' };
 const H = { fontWeight: 600, whiteSpace: 'nowrap' };
-const COLS = 9;
+const COLS = 7;
 
 // '2026-12-07' -> 'Monday, 7th Dec 2026' (as on Beat Outstanding)
 const dayLabel = (iso) => {
@@ -55,7 +54,7 @@ const Dealers = ({ items, noteHead }) => (
   <Table size="small">
     <TableHead>
       <TableRow>
-        {['Dealer', 'Tally O/S', 'Received, not in Tally', 'PDCs held', 'Effective O/S', 'Overdue days', 'Action', noteHead].map((h, i) => (
+        {['Dealer', 'Tally O/S', 'Received, not in Tally', 'PDCs held', 'Effective O/S', 'Overdue days', noteHead].map((h, i) => (
           <TableCell key={h} sx={H} align={i >= 1 && i <= 5 ? 'right' : 'left'}>{h}</TableCell>
         ))}
       </TableRow>
@@ -69,10 +68,6 @@ const Dealers = ({ items, noteHead }) => (
           <TableCell align="right" sx={NUM}>{d.pdc_amount ? inr(d.pdc_amount) : '—'}</TableCell>
           <TableCell align="right" sx={{ ...NUM, fontWeight: 600 }}>{inr(d.effective_os)}</TableCell>
           <TableCell align="right">{d.oldest_overdue_days > 0 ? d.oldest_overdue_days : '—'}</TableCell>
-          <TableCell sx={NUM}>
-            <ActionChip r={d} />
-            <RemindChip r={d} />
-          </TableCell>
           <TableCell><Typography variant="caption" color="textSecondary">{d.note}</Typography></TableCell>
         </TableRow>
       ))}
@@ -181,8 +176,9 @@ const BeatDownloads = ({ reloadKey = 0 }) => {
   const un = info.unassigned || {};
   const execs = info.executives || [];
   const rows = [...execs, ...(un.dealers ? [{ ...un, se_name: UNASSIGNED, beats: [] }] : [])];
-  // Download all: one file per executive with dealers on today's beats, plus Unassigned's.
-  const zipFiles = execs.filter((e) => e.dealers > 0).length + (un.dealers ? 1 : 0);
+  // Download all: one file per executive with a dealer on any of their beats (the file has
+  // a sheet for today's beats and one for all beats), plus Unassigned's.
+  const zipFiles = execs.filter((e) => (e.all_dealers ?? e.dealers) > 0).length + (un.dealers ? 1 : 0);
 
   return (
     <Box>
@@ -212,8 +208,8 @@ const BeatDownloads = ({ reloadKey = 0 }) => {
           <Table size="small">
             <TableHead>
               <TableRow>
-                {['', 'Executive', 'Beats this day', 'Dealers', 'Tally O/S', 'Effective O/S', 'Chase', 'Remind', ''].map((h, i) => (
-                  <TableCell key={`${h}-${i}`} sx={H} align={i >= 3 && i <= 7 ? 'right' : 'left'}>{h}</TableCell>
+                {['', 'Executive', 'Beats this day', 'Dealers', 'Tally O/S', 'Effective O/S', ''].map((h, i) => (
+                  <TableCell key={`${h}-${i}`} sx={H} align={i >= 3 && i <= 5 ? 'right' : 'left'}>{h}</TableCell>
                 ))}
               </TableRow>
             </TableHead>
@@ -221,6 +217,7 @@ const BeatDownloads = ({ reloadKey = 0 }) => {
               {rows.map((e) => {
                 const un2 = e.se_name === UNASSIGNED;
                 const has = e.dealers > 0;
+                const canExcel = un2 ? has : (e.all_dealers ?? e.dealers) > 0;
                 return (
                   <React.Fragment key={e.se_name}>
                     <TableRow hover sx={un2 ? { bgcolor: '#fff7ed' } : undefined}>
@@ -245,14 +242,13 @@ const BeatDownloads = ({ reloadKey = 0 }) => {
                       </TableCell>
                       <TableCell align="right" sx={NUM}>{has ? inr(e.tally_os) : '—'}</TableCell>
                       <TableCell align="right" sx={{ ...NUM, fontWeight: 600 }}>{has ? inr(e.effective_os) : '—'}</TableCell>
-                      <TableCell align="right">{e.chase || '—'}</TableCell>
-                      <TableCell align="right">{e.remind || '—'}</TableCell>
                       <TableCell align="right">
                         <Button
                           size="small"
                           variant="outlined"
                           onClick={() => get(e.se_name)}
-                          disabled={!!busy || !has}
+                          disabled={!!busy || !canExcel}
+                          title={un2 ? undefined : "Two sheets: today's beats, and all their beats"}
                           startIcon={busy === e.se_name ? <CircularProgress size={14} /> : <IconDownload size={16} />}
                         >
                           Excel
