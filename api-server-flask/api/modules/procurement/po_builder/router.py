@@ -295,6 +295,14 @@ class PobReopen(Resource):
         return {'success': True, **svc.po_view(po_id, _scope())}
 
 
+@rest_api.route(f'{BASE}/pos/<int:po_id>/use-latest-master')
+class PobUseLatestMaster(Resource):
+    @_guard
+    def post(self, current_user, po_id):
+        res = svc.use_latest_master(po_id, _scope())
+        return {'success': True, 'switched': res, **svc.po_view(po_id, _scope())}
+
+
 @rest_api.route(f'{BASE}/pos/<int:po_id>/export')
 class PobExport(Resource):
     @_guard
