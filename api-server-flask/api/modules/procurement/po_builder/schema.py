@@ -16,10 +16,11 @@ Master data (admin uploads, versioned — an upload never edits an older version
                            up through CREATE TABLE IF NOT EXISTS
 
 Purchase orders:
-  pob_po                   header; ties the PO to the SKU master it was drafted against
+  pob_po                   header; ties the PO to its SKU master — a draft always follows the
+                           latest upload, a finalised PO keeps the one it was finalised on
   pob_po_line              one line per SKU (same SKU added twice merges into one line);
-                           MRP/GST/SPU are COPIED from the master when the line is added,
-                           so a later master upload never reprices an existing PO
+                           MRP/GST/SPU are COPIED from the master; a draft's lines are refreshed
+                           when it moves to a newer master, a finalised PO is never repriced
   pob_po_line_source       where a line's qty came from — the line qty is always the sum
                            of its sources, so provenance survives inline edits
   pob_import / _row        bulk imports and every row of them, including the ones that

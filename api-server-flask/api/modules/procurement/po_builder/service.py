@@ -435,6 +435,11 @@ def _get_po(po_id, company_ids):
     r = _one('SELECT * FROM pob_po WHERE id = %s', (po_id,))
     if not r or (company_ids is not None and r['company_id'] not in company_ids):
         raise NotFound('PO not found.')
+    if r['status'] == 'draft':
+        latest = current_master(r['company_id'])
+        if latest and latest['id'] != r['sku_master_id']:
+            _move_to_master(r, latest['id'])
+            r = {**r, 'sku_master_id': latest['id']}
     return r
 
 
@@ -781,38 +786,30 @@ def reopen(po_id, company_ids):
                   "finalised_by = NULL, finalised_on = NULL WHERE id = %s", (po['id'],))
 
 
-def use_latest_master(po_id, company_ids):
-    """Move a draft onto the latest SKU master: its search then offers that master's SKUs,
-    and each line whose SKU is active there takes the new MRP / GST / SPU / description.
-    A line the new master lacks, or has inactive, keeps its old values and is listed on
-    the PO (po_view `not_in_master`) for the user to drop or keep. Qty and sources are
-    untouched. Returns {repriced, kept}."""
-    po = _draft(_get_po(po_id, company_ids))
-    latest = current_master(po['company_id'])
-    if not latest or latest['id'] == po['sku_master_id']:
-        raise PoBuilderError('This PO already uses the latest SKU master.')
+def _move_to_master(po, master_id):
+    """A draft always uses the latest SKU master (_get_po moves it on as soon as a newer one
+    is uploaded): its search offers that master's SKUs, and each line whose SKU is active
+    there takes the new MRP / GST / SPU / description. A line the new master lacks, or has
+    inactive, keeps its old values and is listed on the PO (po_view `not_in_master`) for the
+    user to drop or keep. Qty and sources are untouched. A finalised PO keeps its master."""
     lines = _q('SELECT id, sku_code FROM pob_po_line WHERE po_id = %s', (po['id'],))
-    items = {k.upper(): v for k, v in _master_items(latest['id'], [l['sku_code'] for l in lines],
+    items = {k.upper(): v for k, v in _master_items(master_id, [l['sku_code'] for l in lines],
                                                      active_only=True).items()} if lines else {}
-    repriced, kept = 0, []
     with mysql_manager.get_cursor() as c:
         for l in lines:
             it = items.get(l['sku_code'].upper())
             if not it:
-                kept.append(l['sku_code'])
                 continue
             c.execute('UPDATE pob_po_line SET dms_sku_id = %s, description = %s, category = %s, finish = %s, '
                       'mrp = %s, gst_pct = %s, spu = %s, uom = %s WHERE id = %s',
                       (it['dms_sku_id'], it['description'], it['category'], it['finish'], it['mrp'],
                        it['gst_pct'], it['spu'], it['uom'], l['id']))
-            repriced += 1
-        c.execute('UPDATE pob_po SET sku_master_id = %s WHERE id = %s', (latest['id'], po['id']))
-    return {'repriced': repriced, 'kept': sorted(kept)}
+        c.execute('UPDATE pob_po SET sku_master_id = %s WHERE id = %s', (master_id, po['id']))
 
 
 def _not_in_master(po, lines):
     """Codes of a draft's lines that its SKU master does not have active (only after the
-    PO was moved to a newer master)."""
+    PO was moved onto a newer master)."""
     if po['status'] != 'draft' or not lines:
         return []
     have = {k.upper() for k in _master_items(po['sku_master_id'], [l['sku_code'] for l in lines],

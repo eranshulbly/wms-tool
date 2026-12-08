@@ -339,32 +339,6 @@ const PoEditor = ({ poId, onNewPo }) => {
           />
           <TextField size="small" label="Title" defaultValue={po.title} key={`t${po.title}`} disabled={!isDraft} onBlur={(e) => saveHeader('title', e.target.value)} style={{ minWidth: 240 }} />
         </Box>
-        {po.newer_master && isDraft && (
-          <Alert
-            severity="info"
-            style={{ marginTop: 12 }}
-            action={
-              <Button
-                color="inherit"
-                size="small"
-                disabled={busy}
-                onClick={async () => {
-                  const res = await run(() => poBuilderService.useLatestMaster(id));
-                  const s = res && res.switched;
-                  if (s) {
-                    const kept = s.kept.length ? ` ${s.kept.length} line(s) are not active in it — listed below.` : '';
-                    setToast({ severity: s.kept.length ? 'warning' : 'success', msg: `Now on the latest SKU master: ${s.repriced} line(s) repriced.${kept}` });
-                  }
-                }}
-              >
-                Use latest SKU master
-              </Button>
-            }
-          >
-            A newer SKU master ({po.newer_master.name}) has been uploaded. This draft uses <b>{po.master?.name}</b>, which was current when it was started: SKUs added since are not
-            offered, and MRPs are the old ones. Use the latest to search its SKUs and reprice the lines from it.
-          </Alert>
-        )}
         {isDraft && (view.not_in_master || []).length > 0 && (
           <Alert severity="warning" style={{ marginTop: 12 }}>
             {view.not_in_master.length} line(s) are not active in this PO&apos;s SKU master and keep their old MRP: <b>{view.not_in_master.join(', ')}</b>. Delete them if they should not be ordered.

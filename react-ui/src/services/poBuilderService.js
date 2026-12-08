@@ -71,7 +71,6 @@ const poBuilderService = {
   deleteLine: (id, lineId) => data(api.delete(`po-builder/pos/${id}/lines/${lineId}`)),
   finalise: (id) => data(api.post(`po-builder/pos/${id}/finalise`)),
   reopen: (id) => data(api.post(`po-builder/pos/${id}/reopen`)),
-  useLatestMaster: (id) => data(api.post(`po-builder/pos/${id}/use-latest-master`)),
   exportOrderBook: (id) => download(`po-builder/pos/${id}/export`, {}, 'Order_Book.xlsx'),
   exportDmsOrder: (id) => download(`po-builder/pos/${id}/export-dms`, {}, 'DMS_Order.csv'),
 
