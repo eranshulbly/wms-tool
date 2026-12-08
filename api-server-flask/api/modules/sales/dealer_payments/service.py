@@ -169,7 +169,7 @@ def _ensure_dealers(cur, company_id, party_names):
 
 def load_outstanding(company_id, data, filename, user):
     """Store an Export 1 snapshot. Re-uploading the same as-of date replaces it."""
-    parsed = P.parse_outstanding(_check_size(data))
+    parsed = P.parse_outstanding(_check_size(data), company=company_name(company_id))
     with mysql_manager.get_cursor() as cur:
         ids, new = _ensure_dealers(cur, company_id, [b['party'] for b in parsed['bills']])
         upload_id = _upload_row(cur, company_id, KIND_OUTSTANDING, filename, user,

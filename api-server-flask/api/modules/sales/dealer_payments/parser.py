@@ -2,7 +2,7 @@
 """Dealer Payment Tracker — parsers for the two Tally exports it reads. Pure functions: bytes in,
 plain dicts out, no database. See Cadila/dealer_payment_tracker_spec.md.
 
-  parse_outstanding(data)     Tally Export 1: Outstanding (pending bills) — Cadila's group
+  parse_outstanding(data, company)  Tally Export 1: Outstanding (pending bills) — Cadila's group
                               outstanding, or a plain Bills Receivable (Ebco: no Opening column),
                               with or without bill-wise voucher detail
   parse_receipt_register(data)  Tally Export 2: Receipt Register
@@ -176,8 +176,41 @@ def _find(cols, *prefixes):
     return None
 
 
-def parse_outstanding(data):
-    """Tally Export 1 (Outstanding, pending bills) -> dict:
+# The businesses whose Tally group bills can arrive in one file, a sheet each
+# ('Cadila Dist', 'Ebco Debtors'): each tracker must read only its own.
+COMPANIES = ('Cadila', 'Ebco')
+
+
+def _sheet_group(ws):
+    """The sheet's name and its 'Group : …' line, for telling whose outstanding it is."""
+    first = next(ws.iter_rows(min_row=1, max_row=1, values_only=True), ())
+    group = str(first[1] or '') if len(first) > 1 and str(first[0] or '').strip().startswith('Group') else ''
+    return f'{ws.title} {group}'.casefold()
+
+
+def _outstanding_sheet(wb, company=None):
+    """The sheet to read. Without `company`, the 'Cadila Dist' sheet when there is one, else the
+    first (as always). With it: the sheet whose name or Group line names `company` ('Ebco
+    Debtors' for Ebco); none — and a sheet names another business — the file is refused, so
+    one business's outstanding never lands in the other's tracker; else the first sheet (a
+    plain Bills Receivable)."""
+    if not company:
+        return wb['Cadila Dist'] if 'Cadila Dist' in wb.sheetnames else wb.worksheets[0]
+    me = company.casefold()
+    tags = [(ws, _sheet_group(ws)) for ws in wb.worksheets]
+    for ws, tag in tags:
+        if me in tag:
+            return ws
+    others = [c for c in COMPANIES if c.casefold() != me and any(c.casefold() in t for _w, t in tags)]
+    if others:
+        raise ParseError(f'This is {others[0]}\'s outstanding (sheet "{wb.sheetnames[0]}"), not {company}\'s: '
+                         f'export {company}\'s group from Tally and upload that.')
+    return wb.worksheets[0]
+
+
+def parse_outstanding(data, company=None):
+    """Tally Export 1 (Outstanding, pending bills) -> dict. `company` picks its own sheet from a
+    file holding several businesses' groups (_outstanding_sheet):
 
       as_of         the export date (end of the 'd-Mmm-yy to d-Mmm-yy' range on row 1)
       period_from   the start of that range
@@ -192,7 +225,7 @@ def parse_outstanding(data):
     all bills add up to the grand total.
     """
     wb = _load(data)
-    ws = wb['Cadila Dist'] if 'Cadila Dist' in wb.sheetnames else wb.worksheets[0]
+    ws = _outstanding_sheet(wb, company)
     rows = list(ws.iter_rows())
     head = _header_row(rows, 'Date', 'Ref. No.')
     if head is None:

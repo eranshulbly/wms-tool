@@ -620,6 +620,21 @@ def test_ebco_grpbills_kinds():
     assert by_ref['535'] == P.KIND_OTHER and by_ref['AE/26-27/4795'] == P.KIND_OTHER
 
 
+def test_outstanding_reads_only_the_companys_own_sheet():
+    # 712GrpBills.xlsx: 'Cadila Dist' first, then 'Ebco Debtors'. Ebco reads only its own.
+    out = P.parse_outstanding(_sample('712GrpBills.xlsx'), company='Ebco')
+    assert out['bills'] and all('| Ebco |' in b['party'] for b in out['bills'])
+    assert not any('cadila' in b['party'].casefold() for b in out['bills'])
+    # a Cadila-only file is refused on Ebco, and read as before for Cadila / with no company
+    cadila = _sample('GrpBills.xlsx')
+    with pytest.raises(P.ParseError, match="Cadila's outstanding"):
+        P.parse_outstanding(cadila, company='Ebco')
+    assert P.parse_outstanding(cadila, company='Cadila')['grand_total'] == P.parse_outstanding(cadila)['grand_total']
+    # an Ebco-only file reads the same with or without the company
+    ebco = _sample('EbcoGrpBills.xlsx')
+    assert P.parse_outstanding(ebco, company='Ebco')['grand_total'] == D('6474522.80')
+
+
 def test_name_key_ignores_leading_for():
     assert R.name_key('FOR FUTURE INDUSTRIES') == R.name_key('Future Industries | Ebco | Bareilly')
     assert R.name_key('For  Future Industries') == R.name_key('FUTURE INDUSTRIES')
