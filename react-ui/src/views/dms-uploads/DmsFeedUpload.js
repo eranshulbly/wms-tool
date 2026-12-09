@@ -90,6 +90,16 @@ const lastText = (s) => {
   return `${who}${fmtDateTime(last.uploaded_on)}${last.uploaded_by ? ` by ${last.uploaded_by}` : ''}`;
 };
 
+// Whether a picked file is of a type `accept` ('.csv,.xlsx') allows; no `accept` allows any.
+export const acceptsFile = (file, accept) => {
+  const exts = (accept || '').split(',').map((x) => x.trim().toLowerCase()).filter((x) => x.startsWith('.'));
+  return !exts.length || exts.some((x) => file.name.toLowerCase().endsWith(x));
+};
+export const wrongTypeText = (file, accept) =>
+  `${file.name} is not a ${accept.split(',').map((x) => x.trim()).join(' or ')} file — nothing was uploaded.`;
+
+// Picking a file uploads it at once — no separate Upload button. A file of the wrong type is
+// refused here; one in the wrong layout is refused by the server (nothing is changed).
 export const UploadRow = ({ def, statuses, onUploaded }) => {
   const classes = useStyles();
   const [file, setFile] = useState(null);
@@ -97,11 +107,17 @@ export const UploadRow = ({ def, statuses, onUploaded }) => {
   const [msg, setMsg] = useState(null);
   const inputId = `feed-upload-${def.feed}`;
 
-  const upload = async () => {
-    setBusy(true);
+  const upload = async (picked) => {
+    if (!picked) return;
+    setFile(picked);
     setMsg(null);
+    if (!acceptsFile(picked, def.accept)) {
+      setMsg({ type: 'error', text: wrongTypeText(picked, def.accept) });
+      return;
+    }
+    setBusy(true);
     try {
-      const res = await def.upload(def.feed, file);
+      const res = await def.upload(def.feed, picked);
       const counts = Object.entries(res.result.counts)
         .map(([k, n]) => `${nf.format(n)} ${k} rows`)
         .join(', ');
@@ -143,14 +159,21 @@ export const UploadRow = ({ def, statuses, onUploaded }) => {
                 type="file"
                 accept={def.accept}
                 style={{ display: 'none' }}
+                disabled={busy}
                 onChange={(e) => {
-                  setFile(e.target.files?.[0] || null);
-                  setMsg(null);
+                  const picked = e.target.files?.[0] || null;
                   e.target.value = '';
+                  upload(picked);
                 }}
               />
-              <Button component="span" size="small" variant="outlined">
-                Choose file
+              <Button
+                component="span"
+                size="small"
+                variant="contained"
+                disabled={busy}
+                startIcon={busy ? <CircularProgress size={14} /> : <IconUpload size={14} />}
+              >
+                {busy ? 'Uploading…' : 'Upload file'}
               </Button>
             </label>
             {file && (
@@ -158,15 +181,6 @@ export const UploadRow = ({ def, statuses, onUploaded }) => {
                 {file.name}
               </Typography>
             )}
-            <Button
-              size="small"
-              variant="contained"
-              disabled={!file || busy}
-              onClick={upload}
-              startIcon={busy ? <CircularProgress size={14} /> : <IconUpload size={14} />}
-            >
-              {busy ? 'Uploading…' : 'Upload'}
-            </Button>
           </Box>
         </Grid>
       </Grid>

@@ -35,6 +35,7 @@ import {
   setReviewed,
   uploadTallyExport,
 } from '../../services/dealerPaymentsService';
+import { acceptsFile, wrongTypeText } from '../dms-uploads/DmsFeedUpload';
 import PaymentForm from './PaymentForm';
 import DealerDetail, {
   ActionChip, RemindChip, ChequeStatusChip, CHEQUE_STATUS, countedIn, OverdueList, pdcs, Received
@@ -100,17 +101,23 @@ export const FILES = [
 ];
 
 // Laid out as the DMS uploads' UploadRow (dms-uploads/DmsFeedUpload.js): name, where the
-// file comes from, the red Last Updated line, then Choose file and Upload.
+// file comes from, the red Last Updated line, then one button — picking a file uploads it.
 export const FileRow = ({ def, last, onDone }) => {
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
   const inputId = `tally-upload-${def.key}`;
-  const upload = async () => {
-    setBusy(true);
+  const upload = async (picked) => {
+    if (!picked) return;
+    setFile(picked);
     setMsg(null);
+    if (!acceptsFile(picked, def.accept)) {
+      setMsg({ severity: 'error', text: wrongTypeText(picked, def.accept), extra: [] });
+      return;
+    }
+    setBusy(true);
     try {
-      const res = await def.upload(file);
+      const res = await def.upload(picked);
       const r = res.result || {};
       const extra = [];
       if (r.new_dealers?.length) extra.push(`New dealers added from this file: ${r.new_dealers.join(', ')}.`);
@@ -140,19 +147,18 @@ export const FileRow = ({ def, last, onDone }) => {
         <Grid item xs={12} sm={7}>
           <Box display="flex" alignItems="center" flexWrap="wrap" sx={{ gap: 1 }}>
             <label htmlFor={inputId}>
-              <input id={inputId} type="file" accept={def.accept} style={{ display: 'none' }}
+              <input id={inputId} type="file" accept={def.accept} style={{ display: 'none' }} disabled={busy}
                 onChange={(e) => {
-                  setFile(e.target.files?.[0] || null);
-                  setMsg(null);
+                  const picked = e.target.files?.[0] || null;
                   e.target.value = '';
+                  upload(picked);
                 }} />
-              <Button component="span" size="small" variant="outlined">Choose file</Button>
+              <Button component="span" size="small" variant="contained" disabled={busy}
+                startIcon={busy ? <CircularProgress size={14} /> : <IconUpload size={14} />}>
+                {busy ? 'Uploading…' : 'Upload file'}
+              </Button>
             </label>
             {file && <Typography variant="body2" sx={{ fontFamily: 'monospace', fontSize: '0.85rem' }}>{file.name}</Typography>}
-            <Button size="small" variant="contained" disabled={!file || busy} onClick={upload}
-              startIcon={busy ? <CircularProgress size={14} /> : <IconUpload size={14} />}>
-              {busy ? 'Uploading…' : 'Upload'}
-            </Button>
           </Box>
         </Grid>
       </Grid>
