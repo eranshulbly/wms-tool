@@ -201,6 +201,43 @@ def _city_by_gstin(orders):
         return {}
 
 
+def _mrps(orders, lines):
+    """{(order id, part number): MRP} from the latest SKU master (the DMS CategoryWise SKU
+    master, uploaded under PO Builder) of each order's company. A part the master lacks has
+    no MRP; with no SKU master table at all (an instance without PO Builder) none do."""
+    by_company = {}
+    for o in orders:
+        parts = {l['part_number'] for l in lines.get(o['potential_order_id'], []) if l['part_number']}
+        if parts:
+            by_company.setdefault(o.get('company_id'), set()).update(parts)
+    found = {}                                     # (company_id, PART) -> mrp
+    try:
+        for company_id, parts in by_company.items():
+            parts = sorted(parts)
+            for k in range(0, len(parts), 500):
+                chunk = parts[k:k + 500]
+                ph = ','.join(['%s'] * len(chunk))
+                rows = mysql_manager.execute_query(
+                    f"""SELECT sku_code, mrp FROM dms_sku_master_item
+                        WHERE master_id = (SELECT MAX(id) FROM dms_sku_master WHERE company_id = %s)
+                          AND sku_code IN ({ph})""", (company_id, *chunk)) or []
+                for r in rows:
+                    found[(company_id, r['sku_code'].upper())] = r['mrp']
+    except Exception:                              # no SKU master here: print without MRP
+        logger.warning("picklist: SKU master MRPs not read", exc_info=True)
+        return {}
+    return {(o['potential_order_id'], l['part_number']): found.get((o.get('company_id'), (l['part_number'] or '').upper()))
+            for o in orders for l in lines.get(o['potential_order_id'], [])}
+
+
+def _fmt_mrp(v):
+    """460 -> '460', 412.5 -> '412.50'; no MRP -> ''."""
+    if v is None:
+        return ''
+    v = float(v)
+    return f'{v:,.0f}' if v == int(v) else f'{v:,.2f}'
+
+
 def build(order_ids, company_ids=None):
     """[{header, lines}] for the requested orders. Orders not pickable are omitted."""
     orders = _orders(order_ids, company_ids)
@@ -210,6 +247,10 @@ def build(order_ids, company_ids=None):
     for order in orders:
         order['town'] = cities.get(order['potential_order_id'], '')
     lines = _lines([o['potential_order_id'] for o in orders])
+    mrps = _mrps(orders, lines)
+    for oid, order_lines in lines.items():
+        for l in order_lines:
+            l['mrp'] = mrps.get((oid, l['part_number']))
     out = []
     for order in orders:
         order_lines = lines.get(order['potential_order_id'], [])
@@ -310,9 +351,9 @@ def _sheet_flowables(sheet, centre, title, cell, colors, Table, TableStyle,
 
     # ── The lines ────────────────────────────────────────────────────────────
     header = [
-        ['S.\nNo.', 'Bin Location', '', '', 'Part Number', 'Description', 'HSN No.',
+        ['S.\nNo.', 'Bin Location', '', '', 'Part Number', 'Description', 'HSN No.', 'MRP',
          'Stock on\nHand', 'Order\nQty', 'Cases', 'Picked\nQty'],
-        ['', 'L1', 'L2', 'L3', '', '', '', '', '', '', ''],
+        ['', 'L1', 'L2', 'L3', '', '', '', '', '', '', '', ''],
     ]
     body = []
     for n, line in enumerate(lines, 1):
@@ -330,6 +371,7 @@ def _sheet_flowables(sheet, centre, title, cell, colors, Table, TableStyle,
             Paragraph(_esc(line['part_number']), cell),
             Paragraph(_esc(line['description']), cell),
             line['hsn'],
+            _fmt_mrp(line.get('mrp')),   # from the latest SKU master (_mrps)
             '' if line['stock_on_hand'] is None else str(line['stock_on_hand']),
             str(line['quantity']),
             line['cases_label'],
@@ -337,12 +379,12 @@ def _sheet_flowables(sheet, centre, title, cell, colors, Table, TableStyle,
         ])
     if not body:
         body = [['', '', '', '', Paragraph('<i>No line items on this order</i>', cell),
-                 '', '', '', '', '', '']]
+                 '', '', '', '', '', '', '']]
 
     # Bin columns are wide enough for a full code plus its comma ("A-02-B-01,") at 7pt;
     # the description gives up the millimetres, being the one column that reads fine
     # wrapped onto two lines.
-    widths = [10 * mm, 18 * mm, 18 * mm, 18 * mm, 36 * mm, 64 * mm, 20 * mm,
+    widths = [10 * mm, 18 * mm, 18 * mm, 18 * mm, 36 * mm, 64 * mm, 20 * mm, 16 * mm,
               18 * mm, 15 * mm, 22 * mm, 16 * mm]
     table = Table(header + body, colWidths=widths, repeatRows=2)
     table.setStyle(TableStyle([
@@ -351,14 +393,14 @@ def _sheet_flowables(sheet, centre, title, cell, colors, Table, TableStyle,
         ('FONTSIZE', (0, 0), (-1, -1), 7),
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
         ('ALIGN', (0, 0), (-1, 1), 'CENTER'),
-        ('ALIGN', (7, 2), (10, -1), 'CENTER'),
+        ('ALIGN', (7, 2), (11, -1), 'CENTER'),
         ('ALIGN', (0, 2), (0, -1), 'CENTER'),
         ('BACKGROUND', (0, 0), (-1, 1), colors.Color(0.92, 0.92, 0.92)),
         ('SPAN', (1, 0), (3, 0)),        # 'Bin Location' spans L1..L3
         ('SPAN', (0, 0), (0, 1)),
         ('SPAN', (4, 0), (4, 1)), ('SPAN', (5, 0), (5, 1)), ('SPAN', (6, 0), (6, 1)),
         ('SPAN', (7, 0), (7, 1)), ('SPAN', (8, 0), (8, 1)), ('SPAN', (9, 0), (9, 1)),
-        ('SPAN', (10, 0), (10, 1)),
+        ('SPAN', (10, 0), (10, 1)), ('SPAN', (11, 0), (11, 1)),
         ('TOPPADDING', (0, 0), (-1, -1), 2),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
     ]))
