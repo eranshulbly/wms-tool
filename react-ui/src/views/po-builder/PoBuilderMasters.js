@@ -31,6 +31,7 @@ import {
 import { IconFileSpreadsheet, IconX } from '@tabler/icons';
 
 import poBuilderService, { errorMessage } from '../../services/poBuilderService';
+import { acceptsFile, wrongTypeText } from '../dms-uploads/DmsFeedUpload';
 import { money, num, pct } from './pricing';
 import DmsReportLink, { DMS_REPORTS } from '../../ui-component/DmsReportLink';
 
@@ -100,9 +101,25 @@ const PoBuilderMasters = ({ section: fixedSection }) => {
   );
 };
 
-const FilePick = ({ id, file, onFile, hint }) => (
+// Picking a file hands it straight to `onFile`, which uploads it — there is no separate
+// Upload / Preview step. A file that is not Excel or CSV is refused here.
+const PICK_ACCEPT = '.xlsx,.xls,.csv';
+const FilePick = ({ id, file, onFile, hint, busy, onWrongType }) => (
   <label htmlFor={id}>
-    <input id={id} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={(e) => onFile(e.target.files?.[0] || null)} />
+    <input
+      id={id}
+      type="file"
+      accept={PICK_ACCEPT}
+      style={{ display: 'none' }}
+      disabled={busy}
+      onChange={(e) => {
+        const f = e.target.files?.[0] || null;
+        e.target.value = '';
+        if (!f) return;
+        if (!acceptsFile(f, PICK_ACCEPT)) onWrongType(wrongTypeText(f, PICK_ACCEPT));
+        else onFile(f);
+      }}
+    />
     <Box border="2px dashed #c4cdd5" borderRadius={2} p={2} textAlign="center" style={{ cursor: 'pointer', background: '#fafbfc' }}>
       <IconFileSpreadsheet size={24} />
       <Typography variant="body2" color="textSecondary">
@@ -113,8 +130,8 @@ const FilePick = ({ id, file, onFile, hint }) => (
           {file.name}
         </Typography>
       )}
-      <Button component="span" size="small">
-        Browse
+      <Button component="span" size="small" disabled={busy}>
+        {busy ? 'Uploading…' : 'Browse'}
       </Button>
     </Box>
   </label>
@@ -136,7 +153,7 @@ const Stat = ({ label, value, warn }) => (
 const SKU_MASTER_FORMAT = {
   report: DMS_REPORTS.sku_master,
   intro: 'Exported as CSV or Excel, uploaded as it is. One row per SKU; the header row can sit below a title block.',
-  note: 'A file missing a required column is rejected. A row with a required value blank is skipped and listed in the preview — it is not loaded with a guessed value.',
+  note: 'A file missing a required column is rejected. A row with a required value blank is skipped and listed after the upload — it is not loaded with a guessed value.',
   columns: [
     ['SKU_Code', 'Required', 'HTD1-SC-NP', 'The full code including the finish. Finish is read from the end of the code.'],
     ['Sku_Id', 'Required', '464', 'Bizom’s SKU id.'],
@@ -218,21 +235,19 @@ const SkuMasterTab = ({ notify }) => {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(load, [load]);
 
-  const send = async (commit) => {
+  // Loads the picked file as the new version at once; `preview` then holds what was loaded.
+  const send = async (f) => {
+    setFile(f);
+    setPreview(null);
     setBusy(true);
     try {
-      const r = await poBuilderService.uploadMaster(file, name, commit);
-      if (commit) {
-        notify('success', `SKU master loaded: ${num(r.master.row_count)} SKUs (${num(r.master.active_count)} active). New drafts use it from now on.`);
-        setFile(null);
-        setName('');
-        setPreview(null);
-        load();
-      } else {
-        setPreview(r.preview);
-      }
+      const r = await poBuilderService.uploadMaster(f, name, true);
+      notify('success', `SKU master loaded: ${num(r.master.row_count)} SKUs (${num(r.master.active_count)} active). Draft POs use it from now on.`);
+      setName('');
+      setPreview(r.preview);
+      load();
     } catch (e) {
-      notify('error', errorMessage(e, 'Upload failed'));
+      notify('error', errorMessage(e, 'Upload failed — nothing was loaded.'));
     } finally {
       setBusy(false);
     }
@@ -248,24 +263,9 @@ const SkuMasterTab = ({ notify }) => {
         <Typography variant="h5" gutterBottom>
           Upload a new version
         </Typography>
-        <FilePick
-          id="pob-master-file"
-          file={file}
-          onFile={(f) => {
-            setFile(f);
-            setPreview(null);
-          }}
-          hint="CSV or Excel"
-        />
-        <TextField fullWidth size="small" margin="normal" label="Version name (optional)" placeholder="e.g. SKU master Oct 2026" value={name} onChange={(e) => setName(e.target.value)} />
-        <Box display="flex" style={{ gap: 8 }}>
-          <Button variant="outlined" disabled={!file || busy} onClick={() => send(false)}>
-            Preview
-          </Button>
-          <Button variant="contained" disabled={!file || busy || !preview} onClick={() => send(true)}>
-            Load as new version
-          </Button>
-          {busy && <CircularProgress size={22} />}
+        <TextField fullWidth size="small" margin="dense" label="Version name (optional)" placeholder="e.g. SKU master Oct 2026" value={name} disabled={busy} onChange={(e) => setName(e.target.value)} />
+        <Box mt={1}>
+          <FilePick id="pob-master-file" file={file} busy={busy} onFile={send} onWrongType={(t) => notify('error', t)} hint="CSV or Excel — it is loaded as soon as you pick it" />
         </Box>
         {preview && (
           <Paper variant="outlined" style={{ padding: 12, marginTop: 16 }}>
@@ -280,7 +280,7 @@ const SkuMasterTab = ({ notify }) => {
             </Typography>
             {d ? (
               <Alert severity={d.mrp_changed || d.removed ? 'warning' : 'info'} style={{ marginTop: 8 }}>
-                Compared with the current version: {num(d.new)} new, {num(d.removed)} removed, {num(d.mrp_changed)} MRP changes, {num(d.gst_changed)} GST changes, {num(d.activated)} re-activated,{' '}
+                Compared with the previous version: {num(d.new)} new, {num(d.removed)} removed, {num(d.mrp_changed)} MRP changes, {num(d.gst_changed)} GST changes, {num(d.activated)} re-activated,{' '}
                 {num(d.deactivated)} deactivated.
                 {d.mrp_samples.length > 0 && (
                   <Box mt={1} style={{ fontFamily: 'monospace', fontSize: 12 }}>
@@ -294,7 +294,7 @@ const SkuMasterTab = ({ notify }) => {
               </Alert>
             ) : (
               <Alert severity="info" style={{ marginTop: 8 }}>
-                This will be the first SKU master.
+                This is the first SKU master.
               </Alert>
             )}
             {preview.skipped.length > 0 && (
@@ -377,20 +377,27 @@ const SchemesTab = ({ notify }) => {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(load, [load]);
 
-  const send = async (commit) => {
+  // Saves the picked file at once. It is read first: a file with errors is not saved, and its
+  // errors are listed; otherwise it is saved and `preview` holds what was loaded.
+  const send = async (f) => {
+    const named = { ...fields, name: fields.name.trim() || defaultSchemeName() };
+    setFile(f);
+    setPreview(null);
     setBusy(true);
     try {
-      const r = await poBuilderService.uploadScheme(file, fields, commit);
-      setPreview(r.preview);
-      if (commit) {
-        notify('success', `Scheme “${r.scheme.name}” saved: ${r.scheme.group_count} groups, ${num(r.scheme.sku_count)} SKUs.`);
-        setFile(null);
-        setFields(emptyScheme);
-        setPreview(null);
-        load();
+      const check = await poBuilderService.uploadScheme(f, named, false);
+      if (check.preview.errors.length) {
+        setPreview(check.preview);
+        notify('error', 'The file has errors (listed below) — nothing was saved.');
+        return;
       }
+      const r = await poBuilderService.uploadScheme(f, named, true);
+      notify('success', `Scheme “${r.scheme.name}” saved: ${r.scheme.group_count} groups, ${num(r.scheme.sku_count)} SKUs.`);
+      setFields(emptyScheme);
+      setPreview(r.preview);
+      load();
     } catch (e) {
-      notify('error', errorMessage(e, 'Upload failed'));
+      notify('error', errorMessage(e, 'Upload failed — nothing was saved.'));
     } finally {
       setBusy(false);
     }
@@ -416,34 +423,23 @@ const SchemesTab = ({ notify }) => {
         <Typography variant="h5" gutterBottom>
           Upload a new scheme
         </Typography>
-        <FilePick
-          id="pob-scheme-file"
-          file={file}
-          onFile={(f) => {
-            setFile(f);
-            setPreview(null);
-            // Fill the name unless one was typed by hand.
-            if (f && (!fields.name.trim() || /^scheme_\d{8}$/.test(fields.name))) setFields({ ...fields, name: defaultSchemeName() });
-          }}
-          hint="Excel or CSV"
+        <TextField
+          fullWidth
+          size="small"
+          margin="dense"
+          label="Name (optional)"
+          placeholder={defaultSchemeName()}
+          helperText="Left blank, it is named scheme_ddmmyyyy (today)."
+          value={fields.name}
+          disabled={busy}
+          onChange={(e) => setFields({ ...fields, name: e.target.value })}
         />
-        <TextField fullWidth size="small" margin="dense" label="Name" placeholder="scheme_ddmmyyyy" value={fields.name} onChange={(e) => setFields({ ...fields, name: e.target.value })} />
-        <Typography variant="caption" color="textSecondary" display="block">
+        <Box mt={1}>
+          <FilePick id="pob-scheme-file" file={file} busy={busy} onFile={send} onWrongType={(t) => notify('error', t)} hint="Excel or CSV — it is saved as soon as you pick it" />
+        </Box>
+        <Typography variant="caption" color="textSecondary" display="block" style={{ marginTop: 4 }}>
           Once saved, this scheme replaces the current one for every draft PO. Finalised POs keep the scheme they were finalised with.
         </Typography>
-        <Box display="flex" style={{ gap: 8 }} mt={1}>
-          <Button variant="outlined" disabled={!file || busy} onClick={() => send(false)}>
-            Preview
-          </Button>
-          <Button
-            variant="contained"
-            disabled={!file || busy || !preview || preview.errors.length > 0}
-            onClick={() => send(true)}
-          >
-            Save scheme
-          </Button>
-          {busy && <CircularProgress size={22} />}
-        </Box>
         {preview && (
           <Paper variant="outlined" style={{ padding: 12, marginTop: 16 }}>
             <Box display="flex" flexWrap="wrap" style={{ gap: 16 }}>
