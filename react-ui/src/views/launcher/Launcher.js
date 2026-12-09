@@ -19,7 +19,6 @@ import {
     IconArrowRight,
     IconShoppingCart,
     IconClock,
-    IconRoute,
     IconCurrencyRupee
 } from '@tabler/icons';
 
@@ -125,17 +124,6 @@ const Launcher = () => {
             // Same access as the backend (sales/tat_check/router.py): any logged-in user can
             // check; the uploads on the page are admin only.
             show: true
-        },
-        {
-            key: 'beat-outstanding',
-            title: 'Beat Outstanding',
-            description: "Each executive's dealers' outstanding for the beats they cover today, as Excel.",
-            icon: IconRoute,
-            color: theme.palette.warning.dark,
-            tint: theme.palette.warning.light,
-            path: '/beat-outstanding',
-            // Same access as the backend (sales/beat_outstanding/router.py): admin only.
-            show: isAdmin
         },
         {
             key: 'dealer-payments',

@@ -41,8 +41,6 @@ const AdminControls = Loadable(lazy(() => import('../views/admin/AdminControls')
 const BuildPo = Loadable(lazy(() => import('../views/po-builder/BuildPo')));
 const PoBuilderMasters = Loadable(lazy(() => import('../views/po-builder/PoBuilderMasters')));
 const TatCheck = Loadable(lazy(() => import('../views/tat-check/TatCheck')));
-const BeatOutstanding = Loadable(lazy(() => import('../views/beat-outstanding/BeatOutstanding')));
-const ExecutiveBeats = Loadable(lazy(() => import('../views/beat-outstanding/ExecutiveBeats')));
 
 // dealer payment tracker — Tally outstanding + receipts, payments logged here, PDCs
 const DealerPayments = Loadable(lazy(() => import('../views/dealer-payments/DealerPayments')));
@@ -82,8 +80,6 @@ const MainRoutes = () => {
                 '/admin-controls',
                 '/sku-master-upload',
                 '/scheme-upload',
-                '/beat-outstanding',
-                '/beat-outstanding/executive-beats',
                 '/dealer-payments',
                 '/dealer-payments/log',
                 '/dealer-payments/payments',
@@ -180,28 +176,6 @@ const MainRoutes = () => {
                             <AuthGuard>
                                 <AdminGuard>
                                     <AdminControls />
-                                </AdminGuard>
-                            </AuthGuard>
-                        )}
-                    />
-
-                    {/* Beat Outstanding — each executive's dealers' outstanding for the day, admin only */}
-                    <Route
-                        path="/beat-outstanding/executive-beats"
-                        render={() => (
-                            <AuthGuard>
-                                <AdminGuard>
-                                    <ExecutiveBeats />
-                                </AdminGuard>
-                            </AuthGuard>
-                        )}
-                    />
-                    <Route
-                        path="/beat-outstanding"
-                        render={() => (
-                            <AuthGuard>
-                                <AdminGuard>
-                                    <BeatOutstanding />
                                 </AdminGuard>
                             </AuthGuard>
                         )}

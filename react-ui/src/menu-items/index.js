@@ -5,7 +5,6 @@ import supply from './supply';
 import analytics from './analytics';
 import adminMenu from './admin';
 import poBuilder from './poBuilder';
-import beatOutstanding from './beatOutstanding';
 import dealerPayments from './dealerPayments';
 
 //-----------------------|| MENU ITEMS ||-----------------------//
@@ -13,7 +12,7 @@ import dealerPayments from './dealerPayments';
 // Full set of groups (used by Breadcrumbs). The sidebar itself renders only the
 // group relevant to the current section — see Sidebar/MenuList.
 const menuItems = {
-    items: [home, warehouse, eway, supply, analytics, adminMenu, poBuilder, beatOutstanding, dealerPayments]
+    items: [home, warehouse, eway, supply, analytics, adminMenu, poBuilder, dealerPayments]
 };
 
 // Which section a given route belongs to. Keys are section group ids above.
@@ -22,7 +21,6 @@ export const SECTION_FOR_PATH = [
     { match: (p) => ['/sku-master-upload', '/scheme-upload'].includes(p),
       section: 'admin' },
     { match: (p) => p.startsWith('/po-builder'), section: 'po-builder' },
-    { match: (p) => p.startsWith('/beat-outstanding'), section: 'beat-outstanding' },
     { match: (p) => p.startsWith('/dealer-payments'), section: 'dealer-payments' },
     { match: (p) => p.startsWith('/analytics'), section: 'analytics' },
     { match: (p) => p === '/warehouse/eway-bill', section: 'eway' },
