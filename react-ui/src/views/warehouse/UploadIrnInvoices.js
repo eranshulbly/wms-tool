@@ -105,7 +105,7 @@ const UploadIrnInvoices = () => {
         <Grid item xs={12}>
           <Typography variant="body2" color="textSecondary">
             Upload the invoice PDF after it has been IRN&apos;d. Its picklist is closed and the order moves
-            to Dispatch Ready. The invoice must match an
+            to Dispatch Ready, ready for its supply sheet in the Supply Sheet tile. The invoice must match an
             order whose picklist has been downloaded, line for line.
           </Typography>
         </Grid>
@@ -142,8 +142,8 @@ const UploadIrnInvoices = () => {
                       {!r.ok
                         ? r.msg
                         : r.status === 'already'
-                        ? `invoice ${r.sheet.invoice_number} was already closed.`
-                        : `invoice ${r.sheet.invoice_number} (order ${r.sheet.order_number}) closed — now Dispatch Ready.`}
+                        ? `invoice ${r.invoice.invoice_number} was already closed.`
+                        : `invoice ${r.invoice.invoice_number} (order ${r.invoice.order_number}) closed — now Dispatch Ready; make its supply sheet in the Supply Sheet tile.`}
                     </Alert>
                   ))}
                 </Box>

@@ -39,8 +39,8 @@ export const generateSupplySheet = (payload) =>
 
 /**
  * Upload IRN'd invoice PDFs. Each one closes its order's picking (the order moves to
- * Dispatch Ready) and makes that invoice's supply sheet. One result per file:
- * { file, ok, status: 'closed' | 'already', sheet } or { file, ok: false, msg }.
+ * Dispatch Ready). One result per file:
+ * { file, ok, status: 'closed' | 'already', invoice } or { file, ok: false, msg }.
  */
 export const uploadIrnInvoices = (files, expectedInvoice) => {
   const formData = new FormData();
@@ -67,3 +67,28 @@ export const downloadInvoiceSheet = (id) =>
 /** Invoices whose picklist has been downloaded, waiting for their IRN'd copy. */
 export const getAwaitingIrn = (search) =>
   api.get('supply-sheet/awaiting-irn', { params: search ? { search } : {} }).then((res) => res.data);
+
+/** Dealers with Dispatch Ready invoices that are on no supply sheet yet. */
+export const getPendingSheetDealers = () =>
+  api.get('supply-sheet/pending-dealers').then((res) => res.data);
+
+/** One dealer's invoices waiting for a supply sheet. */
+export const getPendingSheetInvoices = (dealerKey) =>
+  api.get('supply-sheet/pending-invoices', { params: { dealer_key: dealerKey } }).then((res) => res.data);
+
+/**
+ * The dealer's supply sheet for the chosen invoices, as { blob, filename, sheetNumber }.
+ * preview=true changes nothing; otherwise the sheet is numbered and the orders dispatched.
+ */
+export const makeDealerSheet = (potentialOrderIds, preview) =>
+  api
+    .post('supply-sheet/dealer-sheet', { potential_order_ids: potentialOrderIds, preview: !!preview }, { responseType: 'blob' })
+    .then((res) => {
+      const disposition = res.headers['content-disposition'] || '';
+      const match = /filename[^;=\n]*=(?:"?)([^";\n]*)/.exec(disposition);
+      return {
+        blob: res.data,
+        filename: match ? match[1].trim() : 'supply_sheet.pdf',
+        sheetNumber: res.headers['x-sheet-number'] || null
+      };
+    });

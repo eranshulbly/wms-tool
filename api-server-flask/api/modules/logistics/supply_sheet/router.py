@@ -5,7 +5,11 @@ Supply Sheet routes:
   GET  /api/supply-sheet/routes                — all transport routes
   GET  /api/supply-sheet/routes/<id>/dealers   — dealers for a route
   POST /api/supply-sheet/generate              — generate PDF supply sheet
-  POST /api/supply-sheet/irn-upload            — IRN'd invoice(s): close picking, one sheet each
+  GET  /api/supply-sheet/pending-dealers       — dealers with Dispatch Ready invoices on no sheet
+  GET  /api/supply-sheet/pending-invoices      — ?dealer_key= that dealer's such invoices
+  POST /api/supply-sheet/dealer-sheet          — {potential_order_ids, preview}: the dealer's
+                                                 sheet; not a preview → numbered, dispatched
+  POST /api/supply-sheet/irn-upload            — IRN'd invoice(s): close picking → Dispatch Ready
                                                  (form field expected_invoice: only that invoice)
   GET  /api/supply-sheet/awaiting-irn          — invoices whose picklist is out, waiting for the IRN
   GET  /api/supply-sheet/invoice-sheets        — the per-invoice supply sheets
@@ -817,4 +821,77 @@ class SupplySheetInvoiceSheetPdf(Resource):
         resp = send_file(BytesIO(pdf), mimetype='application/pdf', as_attachment=True,
                          download_name=name)
         resp.headers['Access-Control-Expose-Headers'] = 'Content-Disposition'
+        return resp
+
+
+# ---------------------------------------------------------------------------
+# The dealer supply sheet: chosen invoices of one dealer (dealer_sheet.py)
+# ---------------------------------------------------------------------------
+
+@rest_api.route('/api/supply-sheet/pending-dealers')
+class SupplySheetPendingDealers(Resource):
+    """Dealers with Dispatch Ready invoices that are on no supply sheet yet."""
+
+    @token_required
+    @active_required
+    @supply_sheet_required
+    def get(self, current_user):
+        from api.modules.logistics.supply_sheet import dealer_sheet
+        try:
+            company_ids = _irn_scope(current_user)
+        except CompanyAccessDenied as e:
+            return {'success': False, 'msg': str(e)}, 403
+        return {'success': True, 'dealers': dealer_sheet.pending_dealers(company_ids)}, 200
+
+
+@rest_api.route('/api/supply-sheet/pending-invoices')
+class SupplySheetPendingInvoices(Resource):
+    """?dealer_key= — that dealer's invoices waiting for a supply sheet."""
+
+    @token_required
+    @active_required
+    @supply_sheet_required
+    def get(self, current_user):
+        from api.modules.logistics.supply_sheet import dealer_sheet
+        try:
+            company_ids = _irn_scope(current_user)
+        except CompanyAccessDenied as e:
+            return {'success': False, 'msg': str(e)}, 403
+        key = (request.args.get('dealer_key') or '').strip()
+        if not key:
+            return {'success': False, 'msg': 'choose a dealer'}, 400
+        return {'success': True, 'invoices': dealer_sheet.pending_invoices(company_ids, key)}, 200
+
+
+@rest_api.route('/api/supply-sheet/dealer-sheet')
+class SupplySheetDealerSheet(Resource):
+    """JSON {potential_order_ids: [...], preview: bool}. Preview: the PDF, nothing changes.
+    Otherwise the sheet is numbered, its invoices recorded and their orders dispatched."""
+
+    @token_required
+    @active_required
+    @supply_sheet_required
+    def post(self, current_user):
+        from api.modules.logistics.supply_sheet import dealer_sheet
+        try:
+            company_ids = _irn_scope(current_user)
+        except CompanyAccessDenied as e:
+            return {'success': False, 'msg': str(e)}, 403
+        data = request.get_json(silent=True) or {}
+        try:
+            if data.get('preview'):
+                name, pdf = dealer_sheet.preview(company_ids, data.get('potential_order_ids'))
+                number = None
+            else:
+                name, pdf, number = dealer_sheet.make(company_ids, data.get('potential_order_ids'),
+                                                      getattr(current_user, 'id', None))
+        except dealer_sheet.DealerSheetError as e:
+            return {'success': False, 'msg': str(e)}, 409
+        except (TypeError, ValueError):
+            return {'success': False, 'msg': 'potential_order_ids must be a list of ids'}, 400
+        resp = send_file(BytesIO(pdf), mimetype='application/pdf',
+                         as_attachment=not data.get('preview'), download_name=name)
+        resp.headers['Access-Control-Expose-Headers'] = 'Content-Disposition, X-Sheet-Number'
+        if number:
+            resp.headers['X-Sheet-Number'] = number
         return resp

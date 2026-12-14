@@ -1,5 +1,5 @@
 # -*- encoding: utf-8 -*-
-"""Closing picking with the IRN'd invoice, and the supply sheet that makes.
+"""Closing picking with the IRN'd invoice.
 
 The picking flow, one invoice at a time:
 
@@ -8,8 +8,9 @@ The picking flow, one invoice at a time:
   2. The picklist is downloaded ONCE: the order moves to Picking (picklist_issue).
   3. The invoice is IRN'd outside this app, and the IRN'd copy is uploaded here. That
      closes the picking: the invoice is stored with its IRN, the order passes through
-     Invoiced to Dispatch Ready, the picklist is closed, and the invoice gets its own
-     supply sheet (SS-nnn), downloadable as a PDF then and later.
+     Invoiced to Dispatch Ready and the picklist is closed.
+  4. On the Supply Sheet page the user puts that dealer's Dispatch Ready invoices on a
+     supply sheet, which marks them dispatched (dealer_sheet.py).
 
 An IRN'd invoice is matched to its order by INVOICE number — an order part fulfilled is
 billed on two invoices, each its own picklist, so the order number alone cannot say which.
@@ -99,11 +100,11 @@ def _cases(potential_order_id):
 
 
 def close_with_irn(data, filename, company_ids, user_id, parse=None, expected_invoice=None):
-    """Close the picking of the invoice in this IRN'd PDF and make its supply sheet.
+    """Close the picking of the invoice in this IRN'd PDF.
 
-    `data` the PDF's bytes. Returns {status: 'closed' | 'already', sheet: {...}}:
-    'already' when this invoice's picking was closed before (its sheet is returned, nothing
-    changes). Raises IrnCloseError, with nothing changed, when it cannot close.
+    `data` the PDF's bytes. Returns {status: 'closed' | 'already', invoice: {...}}:
+    'already' when this invoice's picking was closed before (nothing changes). Raises
+    IrnCloseError, with nothing changed, when it cannot close.
     `expected_invoice`: the invoice the user uploaded this against (a row of the waiting
     list); a PDF of any other invoice is refused rather than closing the wrong one.
     """
@@ -127,10 +128,6 @@ def close_with_irn(data, filename, company_ids, user_id, parse=None, expected_in
         raise IrnCloseError(f'Invoice {inv_no} has no IRN on it — upload the invoice after it '
                             f'is IRN\'d.')
 
-    done = sheet_for_invoice(inv_no, company_ids)
-    if done:
-        return {'status': 'already', 'sheet': sheet_out(done)}
-
     po = _order_for_invoice(inv_no, company_ids)
     if not po:
         raise IrnCloseError(f'Invoice {inv_no} is not in the app — upload the invoice first '
@@ -138,6 +135,10 @@ def close_with_irn(data, filename, company_ids, user_id, parse=None, expected_in
     if str(po['original_order_id']) != str(doc['order_number']):
         raise IrnCloseError(f'Invoice {inv_no} is for order {doc["order_number"]} on the IRN\'d '
                             f'copy, but order {po["original_order_id"]} in the app.')
+    if po['status'] in ('Dispatch Ready', 'Completed') and mysql_manager.execute_query(
+            "SELECT 1 FROM invoice WHERE potential_order_id = %s AND invoice_number = %s LIMIT 1",
+            (po['potential_order_id'], inv_no)):
+        return {'status': 'already', 'invoice': _invoice_out(inv_no, po)}
     if po['status'] == 'Open':
         raise IrnCloseError(f'Invoice {inv_no} (order {po["original_order_id"]}): its picklist '
                             f'has not been downloaded yet — download it and pick the order first.')
@@ -152,7 +153,6 @@ def close_with_irn(data, filename, company_ids, user_id, parse=None, expected_in
 
     totals = doc.get('totals') or {}
     value = totals.get('grand_total')
-    cases = _cases(po['potential_order_id'])
     party = doc.get('party') or {}
     now = datetime.utcnow()
     pid = po['potential_order_id']
@@ -216,28 +216,15 @@ def close_with_irn(data, filename, company_ids, user_id, parse=None, expected_in
         c.execute("""UPDATE picklist_issue SET status = %s
                       WHERE potential_order_id = %s AND status = 'issued'""", (STATUS_CLOSED, pid))
 
-        # The sheet's number, from the same per-warehouse counter as the Supply Sheet page.
-        c.execute("""INSERT INTO supply_sheet_counter (warehouse_id, counter) VALUES (%s, 1)
-                     ON DUPLICATE KEY UPDATE counter = counter + 1""", (po['warehouse_id'],))
-        c.execute("SELECT counter FROM supply_sheet_counter WHERE warehouse_id = %s", (po['warehouse_id'],))
-        number = f"SS-{(c.fetchone() or {}).get('counter', 1):03d}"
-
-        c.execute("""INSERT INTO supply_sheet_issue
-                         (sheet_number, potential_order_id, invoice_number, original_order_id,
-                          company_id, warehouse_id, invoice_value, invoice_date, irn, ack_number,
-                          ack_date, cases, created_by, created_at)
-                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-                  (number, pid, inv_no, po['original_order_id'], po['company_id'],
-                   po['warehouse_id'], value, doc.get('invoice_date'), doc['irn'],
-                   doc.get('ack_number') or '', doc.get('ack_date'), cases, user_id, now))
-        sheet_id = c.lastrowid
-
     logger.info('Picking closed by IRN upload', extra={
         'invoice_number': inv_no, 'order_number': po['original_order_id'],
-        'potential_order_id': pid, 'supply_sheet': number, 'user_id': user_id})
-    sheet = mysql_manager.execute_query(
-        "SELECT * FROM supply_sheet_issue WHERE supply_sheet_id = %s", (sheet_id,))[0]
-    return {'status': 'closed', 'sheet': sheet_out(sheet)}
+        'potential_order_id': pid, 'user_id': user_id})
+    return {'status': 'closed', 'invoice': _invoice_out(inv_no, po)}
+
+
+def _invoice_out(invoice_number, po):
+    return {'invoice_number': invoice_number, 'order_number': po['original_order_id'],
+            'dealer_name': po.get('dealer_name') or po.get('purchaser_name') or ''}
 
 
 def _dealer(row):
