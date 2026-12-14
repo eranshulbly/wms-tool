@@ -169,7 +169,7 @@ def _challan_to_rows(path, filename=None):
     return rows
 
 
-def _tax_invoice_to_rows(path, filename=None):
+def _tax_invoice_to_rows(path, filename=None, refuse_irn=False):
     """A Tax Invoice as upload rows — one per line item.
 
     The invoice RECORD is header-level (one row is one invoice), but the line items have
@@ -183,6 +183,13 @@ def _tax_invoice_to_rows(path, filename=None):
     from api.modules.fulfillment.invoice import tax_invoice_parser
 
     doc = tax_invoice_parser.parse_tax_invoice(path, filename)
+    # Upload Orders takes the invoice BEFORE it is IRN'd: its picklist is printed from it,
+    # and the IRN'd copy is uploaded later (Upload IRN Invoices) to close that picking.
+    if refuse_irn and doc.get('irn'):
+        raise parser.ParseError(
+            f'invoice {doc["invoice_number"]} is already IRN\'d (it has an IRN). Upload Orders '
+            f'takes the invoice before it is IRN\'d; upload the IRN\'d copy under Upload IRN '
+            f'Invoices once its picklist is printed — nothing was uploaded.')
     party = doc.get('party') or {}
     totals = doc.get('totals') or {}
     rows = []
@@ -262,7 +269,8 @@ def pdf_to_dataframe(path, company_id=None, upload_type=None):
 
     from api.modules.fulfillment.invoice import tax_invoice_parser
     if tax_invoice_parser.looks_like_tax_invoice(path):
-        rows = _tax_invoice_to_rows(path, os.path.basename(path))
+        rows = _tax_invoice_to_rows(path, os.path.basename(path),
+                                    refuse_irn=(upload_type == 'orders'))
         logger.info("Tax Invoice rendered to upload rows",
                     extra={'upload_type': upload_type, 'lines': len(rows),
                            'invoice_number': rows[0]['Invoice #'] if rows else None,
@@ -270,6 +278,16 @@ def pdf_to_dataframe(path, company_id=None, upload_type=None):
         return pd.DataFrame(rows)
 
     from api.modules.fulfillment.order import challan_parser
+    # Upload Orders takes the Tax Invoice only: one picklist per invoice, closed later by
+    # that invoice's IRN'd copy. An Order Challan (or any other PDF) would make an order
+    # with no invoice — the whole order rather than what was billed — so it is refused.
+    if upload_type == 'orders':
+        kind = ('an Order Challan' if challan_parser.looks_like_challan(path)
+                else 'not a Tax Invoice')
+        raise parser.ParseError(
+            f'this PDF is {kind}. Upload Orders takes only the Tax Invoice from the DMS '
+            f'(the document headed "Tax Invoice", with an Invoice No.) — nothing was uploaded.')
+
     if challan_parser.looks_like_challan(path):
         rows = _challan_to_rows(path, os.path.basename(path))
         logger.info("Order Challan rendered to upload rows",
