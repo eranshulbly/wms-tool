@@ -4,14 +4,14 @@
 After an IRN'd invoice is uploaded its order is Dispatch Ready (irn_close.py). On the
 Supply Sheet page the user picks a dealer (only dealers with such invoices not yet on a
 sheet), then which of that dealer's invoices go on the sheet with the cases of each,
-previews it, and downloads it. Downloading numbers the sheet (SS-nnn, the per-warehouse counter), records each
-invoice on it (supply_sheet_issue, one row per invoice sharing the number) and marks
+previews it, and downloads it. Downloading numbers the sheet (SS-nnn, the per-warehouse
+counter), records each invoice on it (supply_sheet_issue, one row per invoice sharing the number) and marks
 those orders dispatched (Completed, with the dispatch date) — all in one transaction.
 A preview changes nothing.
 
-The sheet's fixed header texts are per server (.env), as printed on the warehouse's own
-sheet: SUPPLY_SHEET_PLACE (top left; default the warehouse name), SUPPLY_SHEET_TITLE (top
-right; default the company name) and SUPPLY_SHEET_APPROVER (after "Approved by..").
+Top left of the sheet is the dealer's town (Outlet Master city, as on the picklist); top
+right its title, SUPPLY_SHEET_TITLE in .env (default the company name); "Approved by" is
+the user who makes the sheet.
 """
 
 import os
@@ -146,21 +146,33 @@ def _setting(name, default):
     return v or default
 
 
-def _header(rows):
-    """(place, title, approver) printed at the top of the sheet."""
-    wh = mysql_manager.execute_query("SELECT name FROM warehouse WHERE warehouse_id = %s",
-                                     (rows[0]['warehouse_id'],)) or [{}]
+def _title(rows):
+    """The title printed at the top right of the sheet."""
     co = mysql_manager.execute_query("SELECT name FROM company WHERE company_id = %s",
                                      (rows[0]['company_id'],)) or [{}]
-    return (_setting('SUPPLY_SHEET_PLACE', (wh[0].get('name') or '').upper()),
-            _setting('SUPPLY_SHEET_TITLE', co[0].get('name') or ''),
-            _setting('SUPPLY_SHEET_APPROVER', ''))
+    return _setting('SUPPLY_SHEET_TITLE', co[0].get('name') or '')
 
 
-def _pdf(rows, cases, sheet_id, sheet_date=None, preview=False):
-    """The sheet, laid out as the warehouse's own: A4 portrait, five bordered columns
-    (Invoice No. | Account Name | Town | Invoice Value | Cases), all bold, the date the
-    largest text. Text that does not fit its cell is wrapped, then made smaller.
+def _inr(v):
+    """Whole rupees with Indian digit grouping: 1234567 -> 12,34,567."""
+    n = int(round(float(v or 0)))
+    sign, d = ('-' if n < 0 else ''), str(abs(n))
+    if len(d) > 3:
+        head, tail = d[:-3], d[-3:]
+        groups = []
+        while len(head) > 2:
+            groups.insert(0, head[-2:])
+            head = head[:-2]
+        if head:
+            groups.insert(0, head)
+        d = ','.join(groups + [tail])
+    return sign + d
+
+
+def _pdf(rows, cases, sheet_id, approver='', sheet_date=None, preview=False):
+    """The sheet, laid out as the warehouse's own: A4 portrait, four bordered columns
+    (Invoice No. | Order No. | Invoice Value | Cases) under the party's name, all bold,
+    the date the largest text; the dealer's town at the top left. Text that does not fit its cell is wrapped, then made smaller.
     Above the table at the top right: a QR code of the sheet's unique id (its SS number),
     with the id printed under it."""
     from reportlab.lib.pagesizes import A4
@@ -169,22 +181,20 @@ def _pdf(rows, cases, sheet_id, sheet_date=None, preview=False):
     from reportlab.pdfbase.pdfmetrics import stringWidth
     from reportlab.pdfgen import canvas
 
-    place, title, approver = _header(rows)
+    title = _title(rows)
     towns = _towns(rows)
+    place = ', '.join(dict.fromkeys(t.strip().upper() for t in towns.values() if t and t.strip()))
     when = sheet_date or datetime.utcnow().date()
-    orders = []
-    for r in rows:
-        o = str(r['original_order_id'] or '')
-        if o and o not in orders:
-            orders.append(o)
+    party = ', '.join(dict.fromkeys((r['dealer_name'] or r['purchaser_name'] or '').strip()
+                                    for r in rows if (r['dealer_name'] or r['purchaser_name'])))
 
     FONT = 'Helvetica-Bold'
     BASE, BIG = 15, 24                                    # the template's proportions
     page_w, page_h = A4
     left = 11 * mm
-    # Column widths near the template's (A 350 : B 545 : C 275 : D 137 : E 105), Town a little
-    # narrower so "Invoice Value" and "Cases" keep the full text size.
-    ratio = [350, 545, 235, 155, 127]
+    # Column widths in the template's ratio, its Town column taken out and the room given
+    # to Account Name, Invoice Value and Cases.
+    ratio = [350, 680, 210, 170]
     usable = page_w - 2 * left
     W = [usable * x / sum(ratio) for x in ratio]
     X = [left]
@@ -230,35 +240,34 @@ def _pdf(rows, cases, sheet_id, sheet_date=None, preview=False):
     d = Drawing(q, q, transform=[q / (x1 - x0), 0, 0, q / (y1 - y0), 0, 0])
     d.add(qr)
     top = page_h - 8 * mm
-    renderPDF.draw(d, c, X[5] - q, top - q)
+    renderPDF.draw(d, c, X[4] - q, top - q)
     c.setFont(FONT, 11)
-    c.drawRightString(X[5], top - q - 4 * mm, f'Sheet ID: {sheet_id}')
+    c.drawRightString(X[4], top - q - 4 * mm, f'Sheet ID: {sheet_id}')
 
     c.setLineWidth(0.8)
     y = top - q - 8 * mm
 
-    # Row 1: place | title
+    # Row 1: dealer's town | title
     h = 11 * mm
     box(X[0], X[1], y, h); text(X[0], X[1], y, h, place)
-    box(X[1], X[5], y, h); text(X[1], X[5], y, h, title)
+    box(X[1], X[4], y, h); text(X[1], X[4], y, h, title)
     y -= h
     # Row 2: date | Driver | Approved by
     h = 21 * mm
     box(X[0], X[1], y, h); text(X[0], X[1], y, h, when.strftime('%d.%m.%Y'), BIG)
-    box(X[1], X[3], y, h); text(X[1], X[3], y, h, 'Driver')
-    box(X[3], X[5], y, h); text(X[3], X[5], y, h, 'Approved by..' + (f' {approver}' if approver else ''))
+    box(X[1], X[2], y, h); text(X[1], X[2], y, h, 'Driver')
+    box(X[2], X[4], y, h); text(X[2], X[4], y, h, 'Approved by --' + (f'\n{approver}' if approver else ''))
     y -= h
-    # Rows 3-4: headings; the order number(s) above "Account Name"
+    # Rows 3-4: headings; the party's name above "Order No."
     h3, h4 = 20 * mm, 9 * mm
     box(X[0], X[1], y, h3); text(X[0], X[1], y, h3, 'Invoice No.')
-    box(X[1], X[2], y, h3); text(X[1], X[2], y, h3, 'ORDER NO. ' + ', '.join(orders))
-    box(X[2], X[3], y, h3); text(X[2], X[3], y, h3, 'Town')
-    box(X[3], X[4], y, h3); text(X[3], X[4], y, h3, 'Invoice\nValue')
-    box(X[4], X[5], y, h3); text(X[4], X[5], y, h3, 'Cases')
+    box(X[1], X[2], y, h3); text(X[1], X[2], y, h3, party)
+    box(X[2], X[3], y, h3); text(X[2], X[3], y, h3, 'Invoice\nValue')
+    box(X[3], X[4], y, h3); text(X[3], X[4], y, h3, 'Cases')
     y -= h3
-    for k in range(5):
+    for k in range(4):
         box(X[k], X[k + 1], y, h4)
-    text(X[1], X[2], y, h4, 'Account Name')
+    text(X[1], X[2], y, h4, 'Order No.')
     y -= h4
 
     # Data rows (at least five, as on the printed sheet), then the totals
@@ -270,19 +279,18 @@ def _pdf(rows, cases, sheet_id, sheet_date=None, preview=False):
         n = cases.get(r['potential_order_id'], 0)
         total_value += v
         total_cases += n
-        body.append([r['invoice_number'], r['dealer_name'] or r['purchaser_name'] or '',
-                     towns.get(r['potential_order_id'], '') or '', f'{v:.0f}', str(n)])
-    body += [[''] * 5] * max(0, 5 - len(body))
+        body.append([r['invoice_number'], r['original_order_id'] or '', _inr(v), str(n)])
+    body += [[''] * 4] * max(0, 5 - len(body))
     for cells in body:
         if y - h < 15 * mm:
             c.showPage(); c.setLineWidth(0.8); y = page_h - 12 * mm
         for k, val in enumerate(cells):
             box(X[k], X[k + 1], y, h); text(X[k], X[k + 1], y, h, val)
         y -= h
-    for k in range(5):
+    for k in range(4):
         box(X[k], X[k + 1], y, h)
-    text(X[3], X[4], y, h, f'{total_value:.0f}')
-    text(X[4], X[5], y, h, str(total_cases))
+    text(X[2], X[3], y, h, _inr(total_value))
+    text(X[3], X[4], y, h, str(total_cases))
 
     if preview:
         c.saveState()
@@ -302,7 +310,7 @@ def _filename(number, rows):
     return f"supply_sheet_{number}_{safe}.pdf"
 
 
-def preview(company_ids, potential_order_ids, cases):
+def preview(company_ids, potential_order_ids, cases, user_name=''):
     """(filename, PDF) of the sheet as it would be made, marked PREVIEW. Changes nothing;
     its id is the next SS number, which the download takes unless another sheet is made
     first."""
@@ -311,10 +319,10 @@ def preview(company_ids, potential_order_ids, cases):
         "SELECT counter FROM supply_sheet_counter WHERE warehouse_id = %s",
         (rows[0]['warehouse_id'],)) or []
     number = f"SS-{(got[0]['counter'] if got else 0) + 1:03d}"
-    return _filename('preview', rows), _pdf(rows, _cases_for(rows, cases), number, preview=True)
+    return _filename('preview', rows), _pdf(rows, _cases_for(rows, cases), number, user_name, preview=True)
 
 
-def make(company_ids, potential_order_ids, cases, user_id):
+def make(company_ids, potential_order_ids, cases, user_id, user_name=''):
     """Number the sheet, record its invoices, mark their orders dispatched; return
     (filename, PDF, sheet_number). Nothing changes if any invoice was taken meanwhile."""
     from api.modules.fulfillment.order.models import OrderState
@@ -360,4 +368,4 @@ def make(company_ids, potential_order_ids, cases, user_id):
 
     logger.info('Dealer supply sheet made; orders dispatched', extra={
         'supply_sheet': number, 'potential_order_ids': ids, 'user_id': user_id})
-    return _filename(number, rows), _pdf(rows, cases, number, sheet_date=now.date()), number
+    return _filename(number, rows), _pdf(rows, cases, number, user_name, sheet_date=now.date()), number

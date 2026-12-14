@@ -881,11 +881,12 @@ class SupplySheetDealerSheet(Resource):
         try:
             if data.get('preview'):
                 name, pdf = dealer_sheet.preview(company_ids, data.get('potential_order_ids'),
-                                                 data.get('cases'))
+                                                 data.get('cases'), getattr(current_user, 'name', '') or '')
                 number = None
             else:
                 name, pdf, number = dealer_sheet.make(company_ids, data.get('potential_order_ids'),
-                                                      data.get('cases'), getattr(current_user, 'id', None))
+                                                      data.get('cases'), getattr(current_user, 'id', None),
+                                                      getattr(current_user, 'name', '') or '')
         except dealer_sheet.DealerSheetError as e:
             return {'success': False, 'msg': str(e)}, 409
         except (TypeError, ValueError):
