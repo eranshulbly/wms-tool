@@ -36,3 +36,28 @@ export const generateSupplySheet = (payload) =>
   api
     .post('supply-sheet/generate', payload, { responseType: 'blob' })
     .then((res) => res.data);
+
+/**
+ * Upload IRN'd invoice PDFs. Each one closes its order's picking (the order moves to
+ * Dispatch Ready) and makes that invoice's supply sheet. One result per file:
+ * { file, ok, status: 'closed' | 'already', sheet } or { file, ok: false, msg }.
+ */
+export const uploadIrnInvoices = (files) => {
+  const formData = new FormData();
+  files.forEach((f) => formData.append('files', f));
+  return api
+    .post('supply-sheet/irn-upload', formData, { headers: { 'Content-Type': 'multipart/form-data' } })
+    .then((res) => res.data);
+};
+
+/** Per-invoice supply sheets, newest first; search matches invoice, order or dealer. */
+export const getInvoiceSheets = (search) =>
+  api.get('supply-sheet/invoice-sheets', { params: search ? { search } : {} }).then((res) => res.data);
+
+/** One invoice's supply sheet PDF, with the filename the server gives it. */
+export const downloadInvoiceSheet = (id) =>
+  api.get(`supply-sheet/invoice-sheets/${id}/pdf`, { responseType: 'blob' }).then((res) => {
+    const disposition = res.headers['content-disposition'] || '';
+    const match = /filename[^;=\n]*=(?:"?)([^";\n]*)/.exec(disposition);
+    return { blob: res.data, filename: match ? match[1].trim() : `supply_sheet_${id}.pdf` };
+  });

@@ -122,7 +122,7 @@ const Launcher = () => {
             tint: theme.palette.secondary.light,
             path: '/tat-check',
             // Same access as the backend (sales/tat_check/router.py): any logged-in user can
-            // check; the uploads on the page are admin only.
+            // check; the uploads on the page are admin (and Ebco ops manager) only.
             show: true
         },
         {
@@ -134,13 +134,19 @@ const Launcher = () => {
             tint: theme.palette.success.light,
             // Opens on Outstanding, the first page in the Dealer Payments menu.
             path: '/dealer-payments/outstanding',
-            // Admin only, as the backend (sales/dealer_payments/router.py).
+            // Same access as the backend (sales/dealer_payments/router.py): admin only —
+            // and the Ebco ops manager, whose tiles come from utils/roleScope.js.
             show: isAdmin
         }
     ];
 
-    // A scoped role sees only its own screen; everyone else sees their permitted systems.
-    const tiles = scopedTile ? [scopedTile] : allTiles.filter((t) => t.show);
+    // A scoped role that lists `tiles` sees exactly those, whatever their `show` says (the
+    // server allows that role the same pages: shared/auth.py). Any other scoped role sees
+    // only its own screen; everyone else sees their permitted systems.
+    let tiles;
+    if (scope?.tiles) tiles = allTiles.filter((t) => scope.tiles.includes(t.key));
+    else if (scopedTile) tiles = [scopedTile];
+    else tiles = allTiles.filter((t) => t.show);
 
     return (
         <Box>

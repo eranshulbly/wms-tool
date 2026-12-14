@@ -8,6 +8,7 @@ import MainLayout from './../layout/MainLayout';
 import Loadable from '../ui-component/Loadable';
 import AuthGuard from './../utils/route-guard/AuthGuard';
 import AdminGuard from './../utils/route-guard/AdminGuard';
+import { EXTRA_ROLES_FOR_PATH } from './../utils/roleScope';
 import EwayFillingGuard from './../utils/route-guard/EwayFillingGuard';
 import UploadPermissionGuard from './../utils/route-guard/UploadPermissionGuard';
 import SupplySheetGuard from './../utils/route-guard/SupplySheetGuard';
@@ -23,6 +24,7 @@ const SubmittedOrders = Loadable(lazy(() => import('../views/warehouse/Submitted
 const OrderFulfilment = Loadable(lazy(() => import('../views/warehouse/OrderFulfilment')));
 const DownloadDmsInput = Loadable(lazy(() => import('../views/warehouse/DownloadDmsInput')));
 const DownloadPicklist = Loadable(lazy(() => import('../views/warehouse/DownloadPicklist')));
+const UploadIrnInvoices = Loadable(lazy(() => import('../views/warehouse/UploadIrnInvoices')));
 const SupplySheetDownload = Loadable(lazy(() => import('../views/warehouse/SupplySheetDownload')));
 const InvoiceUpload = Loadable(lazy(() => import('../views/warehouse/InvoiceUpload')));
 const ProductUpload = Loadable(lazy(() => import('../views/warehouse/ProductUpload')));
@@ -65,6 +67,7 @@ const MainRoutes = () => {
                 '/warehouse/order-fulfilment',
                 '/warehouse/download-dms',
                 '/warehouse/download-picklist',
+                '/warehouse/upload-irn-invoices',
                 '/warehouse/upload-orders',
                 '/warehouse/manage-orders',
                 '/warehouse/upload-invoices',
@@ -102,7 +105,7 @@ const MainRoutes = () => {
                         path="/warehouse/order-fulfilment"
                         render={() => (
                             <AuthGuard>
-                                <AdminGuard>
+                                <AdminGuard alsoRoles={EXTRA_ROLES_FOR_PATH['/warehouse/order-fulfilment']}>
                                     <OrderFulfilment />
                                 </AdminGuard>
                             </AuthGuard>
@@ -110,6 +113,7 @@ const MainRoutes = () => {
                     />
                     <Route path="/warehouse/download-dms" render={() => <AuthGuard><DownloadDmsInput /></AuthGuard>} />
                     <Route path="/warehouse/download-picklist" render={() => <AuthGuard><DownloadPicklist /></AuthGuard>} />
+                    <Route path="/warehouse/upload-irn-invoices" render={() => <AuthGuard><UploadIrnInvoices /></AuthGuard>} />
                     <Route path="/warehouse/upload-orders" render={() => <AuthGuard><OrderUpload /></AuthGuard>} />
                     <Route path="/warehouse/manage-orders" render={() => <AuthGuard><OrderManagement /></AuthGuard>} />
                     <Route
@@ -181,12 +185,12 @@ const MainRoutes = () => {
                         )}
                     />
 
-                    {/* Dealer Payment Tracker — admin only on Ebco (sales/dealer_payments/router.py). */}
+                    {/* Dealer Payment Tracker — admin and the Ebco ops manager (sales/dealer_payments/router.py). */}
                     <Route
                         path="/dealer-payments/log"
                         render={() => (
                             <AuthGuard>
-                                <AdminGuard>
+                                <AdminGuard alsoRoles={EXTRA_ROLES_FOR_PATH['/dealer-payments']}>
                                     <LogPaymentPage />
                                 </AdminGuard>
                             </AuthGuard>
@@ -196,7 +200,7 @@ const MainRoutes = () => {
                         path="/dealer-payments/outstanding"
                         render={() => (
                             <AuthGuard>
-                                <AdminGuard>
+                                <AdminGuard alsoRoles={EXTRA_ROLES_FOR_PATH['/dealer-payments']}>
                                     <DptOutstanding />
                                 </AdminGuard>
                             </AuthGuard>
@@ -206,7 +210,7 @@ const MainRoutes = () => {
                         path="/dealer-payments/warning-dealers"
                         render={() => (
                             <AuthGuard>
-                                <AdminGuard>
+                                <AdminGuard alsoRoles={EXTRA_ROLES_FOR_PATH['/dealer-payments']}>
                                     <DptWarningDealers />
                                 </AdminGuard>
                             </AuthGuard>
@@ -216,7 +220,7 @@ const MainRoutes = () => {
                         path="/dealer-payments/executive-beats"
                         render={() => (
                             <AuthGuard>
-                                <AdminGuard>
+                                <AdminGuard alsoRoles={EXTRA_ROLES_FOR_PATH['/dealer-payments']}>
                                     <DptExecutiveBeats />
                                 </AdminGuard>
                             </AuthGuard>
@@ -226,7 +230,7 @@ const MainRoutes = () => {
                         path="/dealer-payments/payments"
                         render={() => (
                             <AuthGuard>
-                                <AdminGuard>
+                                <AdminGuard alsoRoles={EXTRA_ROLES_FOR_PATH['/dealer-payments']}>
                                     <PaymentLog />
                                 </AdminGuard>
                             </AuthGuard>
@@ -236,7 +240,7 @@ const MainRoutes = () => {
                         path="/dealer-payments"
                         render={() => (
                             <AuthGuard>
-                                <AdminGuard>
+                                <AdminGuard alsoRoles={EXTRA_ROLES_FOR_PATH['/dealer-payments']}>
                                     <DealerPayments />
                                 </AdminGuard>
                             </AuthGuard>

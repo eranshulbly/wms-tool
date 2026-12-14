@@ -4,11 +4,13 @@
 The page sends the rows it is showing — already filtered and sorted — so the file is
 exactly the view on screen. Nothing is read from or written to the database here.
 
-  One sheet, "In-stock SKUs": Category | SKU Code | SKU Description | Qty, Excel filters
-  on every column, header frozen, total at the foot.
+  One sheet per category, in the order the categories come in the rows sent (the page
+  sends them biggest category first): SKU Code | SKU Description | Qty, the category as
+  the sheet's title, Excel filters on every column, header frozen, total at the foot.
 """
 
 import io
+import re
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
@@ -74,34 +76,63 @@ def _header(ws, row, labels):
     ws.row_dimensions[row].height = 20
 
 
-def build_workbook(rows):
-    """The .xlsx bytes for `rows` (clean_rows output)."""
-    wb = Workbook()
+# Excel sheet names: at most 31 characters, none of []:*?/\, unique without case.
+SHEET_NAME_MAX = 31
+_BAD_SHEET_CHARS = re.compile(r'[\[\]:*?/\\]')
 
-    ws = wb.active
-    ws.title = 'In-stock SKUs'
-    labels = ['Category', 'SKU Code', 'SKU Description', 'Qty']
-    head = _title(ws, 'In-stock SKUs by Category', len(labels))
+
+def sheet_name(category, taken):
+    """A valid sheet name for `category`, not already in `taken` (lower-cased names);
+    adds it to `taken`."""
+    base = _BAD_SHEET_CHARS.sub('-', category).strip().strip("'") or 'Uncategorised'
+    base = base[:SHEET_NAME_MAX]
+    name, n = base, 2
+    while name.lower() in taken:
+        suffix = f' ({n})'
+        name = base[:SHEET_NAME_MAX - len(suffix)] + suffix
+        n += 1
+    taken.add(name.lower())
+    return name
+
+
+def _category_sheet(ws, category, rows):
+    labels = ['SKU Code', 'SKU Description', 'Qty']
+    head = _title(ws, category, len(labels))
     _header(ws, head, labels)
     for i, r in enumerate(rows, start=1):
         n = head + i
-        for col, key in enumerate(('category', 'sku_code', 'description'), start=1):
-            _text(ws.cell(row=n, column=col), r[key])
-        ws.cell(row=n, column=4, value=r['qty']).number_format = QTY_FORMAT
+        _text(ws.cell(row=n, column=1), r['sku_code'])
+        _text(ws.cell(row=n, column=2), r['description'])
+        ws.cell(row=n, column=3, value=r['qty']).number_format = QTY_FORMAT
         if i % 2 == 0:
-            for col in range(1, 5):
+            for col in range(1, 4):
                 ws.cell(row=n, column=col).fill = STRIPE_FILL
     last = head + len(rows)
     total = last + 1
     ws.cell(row=total, column=1, value=f'Total · {len(rows):,} SKUs')
-    ws.cell(row=total, column=4, value=f'=SUBTOTAL(9,D{head + 1}:D{last})').number_format = QTY_FORMAT
-    for col in range(1, 5):
+    ws.cell(row=total, column=3, value=f'=SUBTOTAL(9,C{head + 1}:C{last})').number_format = QTY_FORMAT
+    for col in range(1, 4):
         c = ws.cell(row=total, column=col)
         c.font, c.fill, c.border = Font(bold=True), TOTAL_FILL, Border(top=THIN)
-    ws.auto_filter.ref = f'A{head}:D{last}'
+    ws.auto_filter.ref = f'A{head}:C{last}'
     ws.freeze_panes = ws.cell(row=head + 1, column=1)
-    for col, width in zip('ABCD', (26, 24, 60, 12)):
+    for col, width in zip('ABC', (24, 60, 12)):
         ws.column_dimensions[col].width = width
+
+
+def build_workbook(rows):
+    """The .xlsx bytes for `rows` (clean_rows output): one sheet per category, rows kept
+    in the order sent."""
+    groups = {}
+    for r in rows:
+        groups.setdefault(r['category'], []).append(r)
+
+    wb = Workbook()
+    wb.remove(wb.active)
+    taken = set()
+    for category, items in groups.items():
+        ws = wb.create_sheet(sheet_name(category, taken))
+        _category_sheet(ws, category, items)
 
     buf = io.BytesIO()
     wb.save(buf)

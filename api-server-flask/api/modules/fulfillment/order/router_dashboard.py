@@ -1509,7 +1509,7 @@ class PicklistOptions(Resource):
         status_ph = ','.join(['%s'] * len(picklist.PICKABLE_STATUSES))
 
         sql = f"""SELECT po.potential_order_id, po.original_order_id, po.order_date,
-                         po.created_at, po.status,
+                         po.created_at, po.status, po.vin_number,
                          COALESCE(d.name, po.purchaser_name) AS dealer_name,
                          d.town,
                          (SELECT COUNT(*) FROM potential_order_product pop
@@ -1517,7 +1517,8 @@ class PicklistOptions(Resource):
                   FROM potential_order po
                   LEFT JOIN dealer d ON d.dealer_id = po.dealer_id
                   WHERE {pf_sql} AND {cf_sql}
-                    AND po.status IN ({status_ph})"""
+                    AND po.status IN ({status_ph})
+                    AND {picklist.NOT_SUPERSEDED_SQL}"""
         params = pf_params + tuple(cf_params) + picklist.PICKABLE_STATUSES
         if warehouse_id:
             sql += " AND po.warehouse_id = %s"
@@ -1530,6 +1531,7 @@ class PicklistOptions(Resource):
             'orders': [{
                 'potential_order_id': r['potential_order_id'],
                 'order_number': r['original_order_id'],
+                'invoice_number': r['vin_number'] or '',
                 'dealer_name': r['dealer_name'] or '',
                 'town': r['town'] or '',
                 'order_date': (r['order_date'] or r['created_at']).isoformat()
@@ -1580,8 +1582,9 @@ class PicklistDownload(Resource):
         sheets = picklist.build(order_ids, company_ids)
         if not sheets:
             return {'success': False,
-                    'msg': 'none of the selected orders are open for picking — '
-                           'they may already have been picked, or belong to another '
+                    'msg': 'none of the selected picklists can be downloaded — a picklist '
+                           'downloads once (an admin can cancel it under Admin → Cancel '
+                           'Picklist to download it again), or the order belongs to another '
                            'company'}, 409
 
         # Issuing a picklist is a real event, so it is recorded and the order moves on.
@@ -1590,13 +1593,25 @@ class PicklistDownload(Resource):
         # of times, and nothing said what had been sent to the floor. Moving Open -> Picking
         # both takes the order off this screen (which lists Open only) and gives an admin
         # something to cancel when a sheet is printed in error.
+        #
+        # A picklist is issued ONCE. The move to Picking is made only while the order is
+        # still Open, so of two people downloading the same order at the same moment only
+        # one gets its sheet; to print it again an admin cancels it (Admin → Cancel
+        # Picklist), which puts the order back to Open.
         issued_at = datetime.utcnow()
         picking = _ensure_state('Picking', 'Order is being picked from inventory')
-        issued = []
+        issued, taken = [], []
         with mysql_manager.get_cursor() as cursor:
             for sheet in sheets:
                 order = sheet['order']
                 order_id = order['potential_order_id']
+                cursor.execute(
+                    """UPDATE potential_order SET status = 'Picking', updated_at = %s
+                        WHERE potential_order_id = %s AND status = 'Open'""",
+                    (issued_at, order_id))
+                if cursor.rowcount != 1:
+                    continue                      # issued by someone else just now
+                taken.append(sheet)
                 cursor.execute(
                     """INSERT INTO picklist_issue
                            (potential_order_id, original_order_id, company_id,
@@ -1605,18 +1620,22 @@ class PicklistDownload(Resource):
                     (order_id, order.get('original_order_id'), order.get('company_id'),
                      order.get('warehouse_id'), getattr(current_user, 'id', None), issued_at))
                 cursor.execute(
-                    """UPDATE potential_order SET status = 'Picking', updated_at = %s
-                        WHERE potential_order_id = %s""", (issued_at, order_id))
-                cursor.execute(
                     """INSERT INTO order_state_history
                            (potential_order_id, state_id, changed_by, changed_at)
                        VALUES (%s, %s, %s, %s)""",
                     (order_id, picking.state_id, getattr(current_user, 'id', None), issued_at))
                 issued.append(order.get('original_order_id'))
+        sheets = taken
+        if not sheets:
+            return {'success': False,
+                    'msg': 'these picklists were already downloaded — a picklist downloads '
+                           'once; an admin can cancel it to download it again'}, 409
 
         stamp = datetime.utcnow().strftime('%Y%m%d-%H%M')
         if len(sheets) == 1:
-            number = picklist._safe_filename(sheets[0]['order'].get('original_order_id'))
+            o = sheets[0]['order']
+            number = picklist._safe_filename(
+                '_'.join(x for x in (o.get('original_order_id'), o.get('invoice_number')) if x))
             payload, mime, name = (picklist.render_pdf(sheets),
                                    'application/pdf', f'picklist_{number}.pdf')
         else:

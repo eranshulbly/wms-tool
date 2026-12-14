@@ -1554,7 +1554,7 @@ class AdminPicklistList(Resource):
         params = tuple(cf_params)
 
         status = (request.args.get('status') or '').strip().lower()
-        if status in ('issued', 'cancelled'):
+        if status in ('issued', 'cancelled', 'closed'):
             sql += " AND pi.status = %s"
             params = params + (status,)
         search = (request.args.get('search') or '').strip()

@@ -23,6 +23,7 @@ import { IconDownload, IconSearch } from '@tabler/icons';
 import { exportTatSkus, lookupSku, suggestSkus, getFeedStatus } from '../../services/tatCheckService';
 import { FEEDS, UploadRow } from '../dms-uploads/DmsFeedUpload';
 import DmsReportLink, { DMS_REPORTS } from '../../ui-component/DmsReportLink';
+import { roleMay } from '../../utils/roleScope';
 
 // TAT Check — paste a SKU and see how much is in stock, in transit (dispatched by the
 // supplier, GRN not yet approved) and on PO (not yet dispatched), and the TAT that
@@ -286,7 +287,8 @@ const FilesPanel = ({ sources, feeds, onUploaded }) => {
 const TatCheck = () => {
   const classes = useStyles();
   const { user } = useSelector((state) => state.account);
-  const isAdmin = user?.role === 'admin';
+  // Admin, and the Ebco ops manager (utils/roleScope.js), upload the files; others see when they were last updated.
+  const canUpload = roleMay(user?.role, 'tat-check-upload');
 
   const [q, setQ] = useState('');
   const [options, setOptions] = useState([]);
@@ -378,7 +380,7 @@ const TatCheck = () => {
       </Typography>
 
       {sources &&
-        (isAdmin ? (
+        (canUpload ? (
           <FilesPanel
             sources={sources}
             feeds={feeds}

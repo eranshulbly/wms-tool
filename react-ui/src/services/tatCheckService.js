@@ -2,7 +2,7 @@ import api from './api';
 
 // TAT Check API (/api/tat-check/*) — Ebco only: the server always acts on the Ebco
 // company, so no call carries a company. Lookup and status are open to any logged-in
-// user; upload is admin only.
+// user; upload is admin and the Ebco ops manager only.
 
 const data = (p) => p.then((res) => res.data);
 
@@ -19,8 +19,8 @@ export const uploadFeed = (feed, file) => {
   return data(api.post('tat-check/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } }));
 };
 
-// Analytics → Inventory Report → By Category as .xlsx: the rows on screen (filtered and
-// sorted) are posted, so the file is the view. The server names the file for the
+// Analytics → Inventory Report → By Category as .xlsx, one sheet per category: the rows on
+// screen (filtered and sorted) are posted, so the file is the view. The server names the file for the
 // inventory upload's date; `fallbackName` is used when the browser cannot read that name
 // (a cross-origin API, as in local development).
 export const exportInventoryByCategory = (rows, fallbackName) =>

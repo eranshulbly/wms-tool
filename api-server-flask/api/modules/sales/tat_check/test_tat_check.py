@@ -170,17 +170,42 @@ def test_inventory_export_is_the_rows_sent_with_text_kept_as_text():
     rows = X.clean_rows([{'category': 'FG-Hinges', 'sku_code': 'H1', 'description': '=HYPERLINK("x")', 'qty': 10},
                          {'category': 'FG-Hinges', 'sku_code': 'H2', 'description': 'Hinge', 'qty': '2.5'}])
     wb = load_workbook(_io.BytesIO(X.build_workbook(rows)))
-    ws = wb['In-stock SKUs']
-    data = [r for r in ws.iter_rows(values_only=True) if r[1] in ('H1', 'H2')]
-    assert data == [('FG-Hinges', 'H1', '=HYPERLINK("x")', 10), ('FG-Hinges', 'H2', 'Hinge', 2.5)]
-    assert ws['C4'].data_type == 's'   # a description is never a formula
-    assert ws.auto_filter.ref == 'A3:D5'
-    assert [ws['A1'].value, ws['A2'].value] == ['In-stock SKUs by Category', None]  # title only
-    assert wb.sheetnames == ['In-stock SKUs']
-    assert {ws.cell(row=r, column=4).number_format for r in (4, 5, 6)} == {X.QTY_FORMAT}
+    ws = wb['FG-Hinges']
+    data = [r for r in ws.iter_rows(values_only=True) if r[0] in ('H1', 'H2')]
+    assert data == [('H1', '=HYPERLINK("x")', 10), ('H2', 'Hinge', 2.5)]
+    assert ws['B4'].data_type == 's'   # a description is never a formula
+    assert ws.auto_filter.ref == 'A3:C5'
+    assert [ws['A1'].value, ws['A2'].value] == ['FG-Hinges', None]  # title only
+    assert {ws.cell(row=r, column=3).number_format for r in (4, 5, 6)} == {X.QTY_FORMAT}
     assert '.' not in X.QTY_FORMAT  # whole numbers show as 420, not '420.'
     with pytest.raises(X.ExportError):
         X.clean_rows([])
+
+
+def test_inventory_export_has_one_sheet_per_category_in_the_order_sent():
+    import io as _io
+    from openpyxl import load_workbook
+    from api.modules.sales.tat_check import exports as X
+    rows = X.clean_rows([{'category': 'FG-Hinges', 'sku_code': 'H1', 'description': 'Hinge', 'qty': 10},
+                         {'category': 'FG-Window, D&G Hard', 'sku_code': 'D1', 'description': 'Door', 'qty': 3},
+                         {'category': 'FG-Hinges', 'sku_code': 'H2', 'description': 'Hinge 2', 'qty': 1},
+                         {'category': T.NOT_IN_MASTER, 'sku_code': 'X', 'description': 'Ghost', 'qty': 2}])
+    wb = load_workbook(_io.BytesIO(X.build_workbook(rows)))
+    assert wb.sheetnames == ['FG-Hinges', 'FG-Window, D&G Hard', T.NOT_IN_MASTER]
+    hinges = [r[0] for r in wb['FG-Hinges'].iter_rows(min_row=4, values_only=True)]
+    assert hinges == ['H1', 'H2', 'Total · 2 SKUs']
+    assert wb['FG-Hinges']['C6'].value == '=SUBTOTAL(9,C4:C5)'
+
+
+def test_sheet_names_are_valid_and_unique():
+    from api.modules.sales.tat_check import exports as X
+    taken = set()
+    long = 'FG-A very long category name over thirty-one characters'
+    a, b = X.sheet_name(long, taken), X.sheet_name(long, taken)
+    assert len(a) == 31 and len(b) <= 31 and a != b
+    assert X.sheet_name('Locks/Handles [old]?', taken) == 'Locks-Handles -old--'
+    assert X.sheet_name('fg-hinges', taken) == 'fg-hinges'
+    assert X.sheet_name('FG-Hinges', taken) == 'FG-Hinges (2)'
 
 
 def test_pending_sheet_needs_the_sales_document_type():

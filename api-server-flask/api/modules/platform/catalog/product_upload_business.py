@@ -109,7 +109,7 @@ def _resolve_batch_ids(order_products, products_map):
     return {r['batch_hash']: r['id'] for r in (rows or [])}
 
 
-def process_product_upload_dataframe(df, company_id, _user_id, _upload_batch_id=None):
+def process_product_upload_dataframe(df, company_id, _user_id, _upload_batch_id=None, orders_map=None):
     """
     Process a dataframe of product data and link products to orders.
 
@@ -141,7 +141,11 @@ def process_product_upload_dataframe(df, company_id, _user_id, _upload_batch_id=
         if str(row.get('Part #', '') or '').strip()
     })
 
-    orders_map = order_repo.find_bulk_by_original_ids(unique_order_ids)
+    # `orders_map` {order number: order} is given by an upload that has just created the
+    # orders: one order number can now be on several invoices, each its own order, and the
+    # lines belong to the one this upload made — not whichever a lookup by number finds.
+    if orders_map is None:
+        orders_map = order_repo.find_bulk_by_original_ids(unique_order_ids)
     logger.debug("Pre-fetched orders",
                  extra={'fetched': len(orders_map), 'requested': len(unique_order_ids)})
 

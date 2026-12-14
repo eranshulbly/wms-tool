@@ -34,6 +34,11 @@ logger = get_logger(__name__)
 # warehouse to pick something twice.
 PICKABLE_STATUSES = ('Open',)
 
+# Before a second invoice for an order became its own picklist, an order re-uploaded on a
+# new invoice renamed the earlier copy "<number>-old1", "-old2"... Those earlier copies
+# stay hidden: never listed and never printed.
+NOT_SUPERSEDED_SQL = "po.original_order_id NOT REGEXP '-old[0-9]+$'"
+
 # Bins are separated by COMMAS, and by nothing else.
 #
 # A location is one whole code — "A-10-C-01", and equally "A-04 - C-02", which is the same
@@ -92,7 +97,7 @@ def _orders(order_ids, company_ids=None):
     status_ph = ','.join(['%s'] * len(PICKABLE_STATUSES))
     return mysql_manager.execute_query(
         f"""SELECT po.potential_order_id, po.original_order_id, po.order_date,
-                   po.purchaser_name, po.purchaser_sap_code, po.shipping_address,
+                   po.vin_number AS invoice_number, po.purchaser_name, po.purchaser_sap_code, po.shipping_address,
                    po.status, po.warehouse_id, po.company_id, po.created_at,
                    d.name  AS dealer_name, d.dealer_code, d.town, d.gstin AS dealer_gstin,
                    d.address AS dealer_address,
@@ -105,7 +110,8 @@ def _orders(order_ids, company_ids=None):
             LEFT JOIN company   c ON c.company_id   = po.company_id
             WHERE {pf_sql} AND {cf_sql}
               AND po.potential_order_id IN ({placeholders})
-              AND po.status IN ({status_ph})""",
+              AND po.status IN ({status_ph})
+              AND {NOT_SUPERSEDED_SQL}""",
         pf_params + tuple(cf_params) + tuple(order_ids) + PICKABLE_STATUSES) or []
 
 
@@ -338,7 +344,8 @@ def _sheet_flowables(sheet, centre, title, cell, colors, Table, TableStyle,
     meta = [
         ['Code', code, 'Order No', order.get('original_order_id') or '',
          'Order Date', _fmt_date(date)],
-        ['Name', name, 'City', order.get('town') or '', '', ''],
+        ['Name', name, 'City', order.get('town') or '',
+         'Invoice No' if order.get('invoice_number') else '', order.get('invoice_number') or ''],
     ]
     meta_table = Table(meta, colWidths=[18 * mm, 70 * mm, 22 * mm, 70 * mm, 24 * mm, 40 * mm])
     meta_table.setStyle(TableStyle([
@@ -473,7 +480,9 @@ def render_zip(picklists):
     used = {}
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as archive:
         for sheet in picklists:
-            base = _safe_filename(sheet['order'].get('original_order_id'))
+            o = sheet['order']
+            base = _safe_filename('_'.join(
+                x for x in (o.get('original_order_id'), o.get('invoice_number')) if x))
             used[base] = used.get(base, 0) + 1
             suffix = '' if used[base] == 1 else f'_{used[base]}'
             archive.writestr(f'picklist_{base}{suffix}.pdf', render_pdf([sheet]))

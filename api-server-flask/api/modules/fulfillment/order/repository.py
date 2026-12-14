@@ -37,6 +37,24 @@ class OrderRepository(BaseRepository):
             (company_id, *unique))
         return {r['original_order_id'] for r in (rows or [])}
 
+    def invoices_on_file(self, company_id, invoice_numbers: list) -> dict:
+        """{invoice number: order number} for the invoices this company already has an
+        order (picklist) for.
+
+        One order can be billed on several invoices (a part fulfilment), and each invoice
+        is its own picklist: so it is the INVOICE number, not the order number, that makes
+        an upload a repeat. Not partition-filtered, for the same reason as above.
+        """
+        nums = list(dict.fromkeys(str(n).strip() for n in (invoice_numbers or []) if str(n).strip()))
+        if not nums:
+            return {}
+        placeholders = ','.join(['%s'] * len(nums))
+        rows = self._db.execute_query(
+            f"""SELECT vin_number, original_order_id FROM potential_order
+                 WHERE company_id = %s AND vin_number IN ({placeholders})""",
+            (company_id, *nums))
+        return {r['vin_number']: r['original_order_id'] for r in (rows or [])}
+
     def find_bulk_by_original_ids(self, order_ids: list) -> dict:
         """
         Fetch multiple PotentialOrders in one IN query (active partition window).

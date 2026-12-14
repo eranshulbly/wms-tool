@@ -1,6 +1,8 @@
 # -*- encoding: utf-8 -*-
 """Beat Outstanding API. Ebco only: every call acts on the Ebco company, which the server
-works out itself (there is no company parameter). Admin only — it is dealers' dues.
+works out itself (there is no company parameter). Admin only — it is dealers' dues — except
+that the Ebco ops manager may use the Outstanding page (report, downloads, the Outlet Master
+and Beat Plan uploads, today's beats); Executive Beats (exec-beats) stays admin only.
 
   GET  /api/beat-outstanding/status                    when each file was last uploaded
 The Tally outstanding report is never stored: it is sent, as form field `outstanding`,
@@ -39,6 +41,7 @@ from flask_restx import Resource
 from api.extensions import rest_api
 from api.core.auth import token_required, active_required
 from api.core.logging import get_logger
+from api.shared.db_manager import _OPS_MANAGER_ROLE_NAME
 from api.modules.sales.beat_outstanding import service as svc
 from api.modules.sales.beat_outstanding.parser import FEED_BEAT_PLAN, ParseError, PARSERS, parse_exec_beats
 
@@ -49,11 +52,20 @@ BASE = '/api/beat-outstanding'
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
 
-def _guard(f):
-    """Admin only; maps the module's errors to JSON responses."""
+# Roles besides admin allowed on the Outstanding page's calls (_guard). The React route
+# guard lets the same roles in (EXTRA_ROLES_FOR_PATH in react-ui/src/utils/roleScope.js).
+PAGE_ROLES = {'admin', _OPS_MANAGER_ROLE_NAME}
+
+
+def _guard(f=None, *, admin_only=False):
+    """Admin (and PAGE_ROLES unless admin_only); maps the module's errors to JSON responses."""
+    if f is None:
+        return lambda g: _guard(g, admin_only=admin_only)
+    allowed = {'admin'} if admin_only else PAGE_ROLES
+
     @wraps(f)
     def wrapper(self, current_user, *args, **kwargs):
-        if not current_user or current_user.role != 'admin':
+        if not current_user or current_user.role not in allowed:
             return {'success': False, 'msg': 'Admin access required.'}, 403
         try:
             return f(self, current_user, *args, **kwargs)
@@ -150,11 +162,11 @@ class BeatOutstandingUpload(Resource):
 
 @rest_api.route(f'{BASE}/exec-beats')
 class BeatOutstandingExecBeats(Resource):
-    @_guard
+    @_guard(admin_only=True)
     def get(self, current_user):
         return {'success': True, **svc.exec_beats_page(svc.ebco_company_id())}, 200
 
-    @_guard
+    @_guard(admin_only=True)
     def put(self, current_user):
         rows = (request.get_json(silent=True) or {}).get('rows')
         if not isinstance(rows, list):
@@ -165,7 +177,7 @@ class BeatOutstandingExecBeats(Resource):
 
 @rest_api.route(f'{BASE}/exec-beats/parse')
 class BeatOutstandingExecBeatsParse(Resource):
-    @_guard
+    @_guard(admin_only=True)
     def post(self, current_user):
         f = request.files.get('file')
         if not f:

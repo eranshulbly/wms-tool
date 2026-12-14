@@ -46,6 +46,15 @@ const warehouse = {
             breadcrumbs: false
         },
         {
+            // The IRN'd invoice closes picking and makes that invoice's supply sheet.
+            id: 'upload-irn-invoices',
+            title: 'Upload IRN Invoices',
+            type: 'item',
+            url: '/warehouse/upload-irn-invoices',
+            icon: icons.IconFileUpload,
+            breadcrumbs: false
+        },
+        {
             id: 'upload-orders',
             title: 'Upload Orders',
             type: 'item',

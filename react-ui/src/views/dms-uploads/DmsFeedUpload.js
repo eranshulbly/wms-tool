@@ -10,8 +10,8 @@ import DmsReportLink, { DMS_REPORTS } from '../../ui-component/DmsReportLink';
 //   FEEDS       read by TAT Check (views/tat-check/TatCheck.js) — Admin pages, one per file
 //   BEAT_FEEDS  read by Beat Outstanding (views/beat-outstanding/BeatOutstanding.js) — the
 //               Outlet Master, uploaded on the Beat Outstanding page (UploadRow below) by
-//               admins. There is no Beat Plan upload: the day's beats are set on the Beat
-//               Outstanding page. The Tally outstanding
+//               admins and the Ebco ops manager. There is no Beat Plan upload: the day's
+//               beats are set on the Beat Outstanding page. The Tally outstanding
 //               report is not an upload: it is never stored (see BeatOutstanding.js)
 
 const TAT_API = { getStatus: getFeedStatus, upload: uploadFeed, usedBy: 'TAT Check' };

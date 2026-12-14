@@ -130,7 +130,8 @@ const DownloadPicklist = () => {
       <Grid container spacing={2}>
         <Grid item xs={12}>
           <Typography variant="body2" color="textSecondary">
-            Pick lists for orders that are open and ready to pick. Quantities print in the unit the
+            One picklist per uploaded invoice. Each downloads once: it then moves to Picking, and
+            uploading the IRN invoice closes it and makes its supply sheet. Quantities print in the unit the
             order was placed in, with the number of full cases beside them. Select several orders to
             download a zip containing one PDF each.
           </Typography>
@@ -248,6 +249,7 @@ const DownloadPicklist = () => {
                       />
                     </TableCell>
                     <TableCell>Order No</TableCell>
+                    <TableCell>Invoice No</TableCell>
                     <TableCell>Dealer</TableCell>
                     <TableCell>City</TableCell>
                     <TableCell>Order Date</TableCell>
@@ -267,6 +269,7 @@ const DownloadPicklist = () => {
                         <Checkbox checked={selected.includes(o.potential_order_id)} />
                       </TableCell>
                       <TableCell>{o.order_number}</TableCell>
+                      <TableCell>{o.invoice_number || '—'}</TableCell>
                       <TableCell>{o.dealer_name || '—'}</TableCell>
                       <TableCell>{o.town || '—'}</TableCell>
                       <TableCell>{formatDate(o.order_date)}</TableCell>

@@ -102,9 +102,63 @@ _ROLE_SCOPES = {
         # Download Picklist
         ('GET',  r'^/api/orders/picklist/options/?$'),
         ('GET',  r'^/api/orders/picklist/?$'),
+        # Upload IRN'd invoices: closes their picking, one supply sheet each, and those
+        # sheets' list and PDFs. (The dealer-wise Supply Sheet page stays out of reach.)
+        ('POST', r'^/api/supply-sheet/irn-upload/?$'),
+        ('GET',  r'^/api/supply-sheet/invoice-sheets/?$'),
+        ('GET',  r'^/api/supply-sheet/invoice-sheets/\d+/pdf/?$'),
         # The warehouse/company pickers every one of those screens loads
         ('GET',  r'^/api/warehouses/?$'),
         ('GET',  r'^/api/companies/?$'),
+        # TAT Check: look a SKU up, and upload its three files (inventory, dispatch &
+        # pending, GRN). Its By Category report (Analytics) stays out of reach.
+        ('GET',  r'^/api/tat-check/lookup/?$'),
+        ('GET',  r'^/api/tat-check/suggest/?$'),
+        ('GET',  r'^/api/tat-check/status/?$'),
+        ('GET',  r'^/api/tat-check/export/?$'),
+        ('POST', r'^/api/tat-check/upload/?$'),
+        # Beat Outstanding, the Outstanding page in full: the report, its downloads, the
+        # Outlet Master upload, and an executive's beats for today (set by hand: there is no
+        # Beat Plan upload). Executive Beats (exec-beats) stays admin only.
+        ('GET',  r'^/api/beat-outstanding/status/?$'),
+        ('GET',  r'^/api/beat-outstanding/report/?$'),
+        ('POST', r'^/api/beat-outstanding/report/?$'),
+        ('POST', r'^/api/beat-outstanding/export/?$'),
+        ('POST', r'^/api/beat-outstanding/export-all/?$'),
+        ('POST', r'^/api/beat-outstanding/export-unassigned/?$'),
+        ('POST', r'^/api/beat-outstanding/upload/?$'),
+        ('PUT',  r'^/api/beat-outstanding/day-beats/?$'),
+        # Order Fulfilment: the report, and its uploads — the inventory (TAT Check's,
+        # above), the Order vs Fulfilment report and the Secondary Sale Return report
+        # (Dealer Monthly Sales', whose report pages stay admin only).
+        ('GET',  r'^/api/order-fulfilment/report/?$'),
+        ('POST', r'^/api/order-fulfilment/hold/?$'),
+        ('POST', r'^/api/order-fulfilment/mark/?$'),
+        ('GET',  r'^/api/dealer-sales/status/?$'),
+        ('POST', r'^/api/dealer-sales/upload/?$'),
+        ('POST', r'^/api/dealer-sales/returns/upload/?$'),
+        # Dealer Payments, the whole module: the dealer screen and a dealer's detail,
+        # logging and cancelling payments (with proof), manual checks, the Tally uploads,
+        # Outstanding and its downloads, and the module's own Executive Beats.
+        ('GET',  r'^/api/dealer-payments/screen/?$'),
+        ('GET',  r'^/api/dealer-payments/dealers/?$'),
+        ('GET',  r'^/api/dealer-payments/dealers/[^/]+/?$'),
+        ('POST', r'^/api/dealer-payments/upload/?$'),
+        ('GET',  r'^/api/dealer-payments/uploads/?$'),
+        ('GET',  r'^/api/dealer-payments/payments/?$'),
+        ('POST', r'^/api/dealer-payments/payments/?$'),
+        ('POST', r'^/api/dealer-payments/payments/\d+/cancel/?$'),
+        ('GET',  r'^/api/dealer-payments/payments/\d+/proof/?$'),
+        ('PUT',  r'^/api/dealer-payments/manual-checks/\d+/?$'),
+        ('POST', r'^/api/dealer-payments/manual-checks/\d+/assign/?$'),
+        ('POST', r'^/api/dealer-payments/process/?$'),
+        ('GET',  r'^/api/dealer-payments/export/outstanding/?$'),
+        ('GET',  r'^/api/dealer-payments/beats/?$'),
+        ('GET',  r'^/api/dealer-payments/warning-dealers/?$'),
+        ('GET',  r'^/api/dealer-payments/export/beats/?$'),
+        ('GET',  r'^/api/dealer-payments/exec-beats/?$'),
+        ('PUT',  r'^/api/dealer-payments/exec-beats/?$'),
+        ('POST', r'^/api/dealer-payments/exec-beats/parse/?$'),
     )),
 }
 

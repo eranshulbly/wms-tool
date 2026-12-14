@@ -9,7 +9,8 @@ works out itself (there is no company parameter).
                                     in PO, as .xlsx
   GET  /api/tat-check/status        any logged-in user — when each feed (and the SKU master)
                                     was last uploaded
-  POST /api/tat-check/upload        admin only — form fields feed, file; replaces that feed
+  POST /api/tat-check/upload        admin and the Ebco ops manager — form fields feed, file;
+                                    replaces that feed
   GET  /api/tat-check/inventory-by-category
                                     any logged-in user — stock per SKU-master category
   POST /api/tat-check/inventory-by-category/export
@@ -28,6 +29,7 @@ from flask_restx import Resource
 from api.extensions import rest_api
 from api.core.auth import token_required, active_required
 from api.core.logging import get_logger
+from api.shared.db_manager import _OPS_MANAGER_ROLE_NAME
 from api.modules.sales.tat_check import service as svc
 from api.modules.sales.tat_check.parser import ParseError, PARSERS
 from api.modules.sales.tat_check import exports as X
@@ -37,12 +39,17 @@ logger = get_logger(__name__)
 BASE = '/api/tat-check'
 
 
-def _guard(admin=False):
-    """Maps the module's errors to JSON responses; `admin` restricts to the admin role."""
+# Who may upload the TAT files. The React page shows the upload panel to the same roles
+# (roleMay(role, 'tat-check-upload') in react-ui/src/utils/roleScope.js).
+UPLOAD_ROLES = {'admin', _OPS_MANAGER_ROLE_NAME}
+
+
+def _guard(roles=None):
+    """Maps the module's errors to JSON responses; `roles` restricts to those roles."""
     def deco(f):
         @wraps(f)
         def wrapper(self, current_user, *args, **kwargs):
-            if admin and (not current_user or current_user.role != 'admin'):
+            if roles and (not current_user or current_user.role not in roles):
                 return {'success': False, 'msg': 'Admin access required.'}, 403
             try:
                 return f(self, current_user, *args, **kwargs)
@@ -100,7 +107,7 @@ class TatStatus(Resource):
 
 @rest_api.route(f'{BASE}/upload')
 class TatUpload(Resource):
-    @_guard(admin=True)
+    @_guard(roles=UPLOAD_ROLES)
     def post(self, current_user):
         feed = request.form.get('feed')
         if feed not in PARSERS:
@@ -125,8 +132,8 @@ class TatInventoryByCategory(Resource):
 
 @rest_api.route(f'{BASE}/inventory-by-category/export')
 class TatInventoryByCategoryExport(Resource):
-    """The By Category view as Excel. The page posts the rows it shows (filtered and
-    sorted), so the file is the view on screen."""
+    """The By Category view as Excel, one sheet per category. The page posts the rows it
+    shows (filtered and sorted), so the file is the view on screen."""
 
     @_guard()
     def post(self, current_user):

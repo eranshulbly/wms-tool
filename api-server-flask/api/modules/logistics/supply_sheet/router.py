@@ -5,6 +5,9 @@ Supply Sheet routes:
   GET  /api/supply-sheet/routes                — all transport routes
   GET  /api/supply-sheet/routes/<id>/dealers   — dealers for a route
   POST /api/supply-sheet/generate              — generate PDF supply sheet
+  POST /api/supply-sheet/irn-upload            — IRN'd invoice(s): close picking, one sheet each
+  GET  /api/supply-sheet/invoice-sheets        — the per-invoice supply sheets
+  GET  /api/supply-sheet/invoice-sheets/<id>/pdf
 """
 
 from datetime import date, datetime
@@ -460,7 +463,7 @@ def _fetch_supply_sheet_data(warehouse_id: int, company_id: int, dealer_ids: lis
 # PDF builder
 # ---------------------------------------------------------------------------
 
-def _build_pdf(sheet_number: str, rows: list) -> bytes:
+def _build_pdf(sheet_number: str, rows: list, sheet_date=None, order_type=True) -> bytes:
     """
     Build the supply sheet PDF using ReportLab.
 
@@ -472,6 +475,7 @@ def _build_pdf(sheet_number: str, rows: list) -> bytes:
       - TOTAL row at the bottom
 
     Rows are pre-sorted: dealer name → order type → invoice date.
+    order_type=False leaves the Order Type column out (the per-invoice IRN sheet).
     """
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4, landscape
@@ -493,6 +497,8 @@ def _build_pdf(sheet_number: str, rows: list) -> bytes:
 
     FIXED_COLS  = ['Invoice No.', 'Order No.', 'Order Type', 'Account Name', 'Town',
                    'Invoice Value', 'Cases']
+    if not order_type:
+        FIXED_COLS.remove('Order Type')
     TRAIL_COLS  = ['Invoice Date']
     all_columns = FIXED_COLS + oil_labels + TRAIL_COLS
     n_cols      = len(all_columns)
@@ -512,7 +518,7 @@ def _build_pdf(sheet_number: str, rows: list) -> bytes:
         bottomMargin=10 * mm,
     )
 
-    today_str = date.today().strftime('%d-%m-%y')
+    today_str = (sheet_date or date.today()).strftime('%d-%m-%y')
 
     # ── Colour palette ────────────────────────────────────────────────────
     HEADER_BG   = colors.HexColor('#4472C4')
@@ -587,6 +593,12 @@ def _build_pdf(sheet_number: str, rows: list) -> bytes:
             P(r['original_order_id'], **norm_center),
             P(r['order_type'],        **norm_center),
             P(r['dealer_name'],       **norm_left),
+        ] if order_type else [
+            P(r['invoice_number'],    **norm_center),
+            P(r['original_order_id'], **norm_center),
+            P(r['dealer_name'],       **norm_left),
+        ]
+        data_row += [
             P(r['town'],              **norm_center),
             P(f"{inv_val:,.0f}",      **norm_center),
             P(str(box_cnt) if box_cnt else '-', **norm_center),
@@ -601,12 +613,13 @@ def _build_pdf(sheet_number: str, rows: list) -> bytes:
 
     # Total row
     total_row = [P('', **bold_center)] * n_cols
-    total_row[4] = P('TOTAL', **bold_center)
-    total_row[5] = P(f"{total_value:,.0f}", **bold_center)
-    total_row[6] = P(str(total_cases), **bold_center)
+    town_i = FIXED_COLS.index('Town')
+    total_row[town_i]     = P('TOTAL', **bold_center)
+    total_row[town_i + 1] = P(f"{total_value:,.0f}", **bold_center)
+    total_row[town_i + 2] = P(str(total_cases), **bold_center)
     for j, lbl in enumerate(oil_labels):
         t = oil_totals[lbl]
-        total_row[7 + j] = P(str(t) if t else '0', **bold_center)
+        total_row[len(FIXED_COLS) + j] = P(str(t) if t else '0', **bold_center)
     table_data.append(total_row)
 
     # ── Column widths ─────────────────────────────────────────────────────
@@ -619,6 +632,8 @@ def _build_pdf(sheet_number: str, rows: list) -> bytes:
 
     # Preferred widths (mm) — used when there is enough room
     pref_fixed = [28, 42, 20, 38, 22, 22, 14]    # Invoice No … Cases
+    if not order_type:
+        del pref_fixed[2]
     pref_trail = [20]                              # Invoice Date
     pref_oil   = 20                                # per oil product column
 
@@ -696,3 +711,86 @@ def _build_pdf(sheet_number: str, rows: list) -> bytes:
     doc.build(elements)
 
     return buf.getvalue()
+
+
+# ---------------------------------------------------------------------------
+# IRN'd invoices: close picking, one supply sheet per invoice (irn_close.py)
+# ---------------------------------------------------------------------------
+
+def _irn_scope(current_user):
+    return resolve_company_scope(current_user, request.args.get('company_id', type=int))
+
+
+@rest_api.route('/api/supply-sheet/irn-upload')
+class SupplySheetIrnUpload(Resource):
+    """One or more IRN'd invoice PDFs (form field `files`). Each one closes the picking
+    of its invoice and makes that invoice's supply sheet; each is reported on its own, and
+    one that cannot close changes nothing."""
+
+    @token_required
+    @active_required
+    def post(self, current_user):
+        from api.modules.logistics.supply_sheet import irn_close
+        try:
+            company_ids = _irn_scope(current_user)
+        except CompanyAccessDenied as e:
+            return {'success': False, 'msg': str(e)}, 403
+        files = request.files.getlist('files') or request.files.getlist('file')
+        if not files:
+            return {'success': False, 'msg': 'choose the IRN\'d invoice PDF(s) to upload'}, 422
+        results = []
+        for f in files[:50]:
+            name = f.filename or 'invoice.pdf'
+            if not name.lower().endswith('.pdf'):
+                results.append({'file': name, 'ok': False,
+                                'msg': f'{name} is not a PDF — nothing was uploaded.'})
+                continue
+            try:
+                res = irn_close.close_with_irn(f.read(), name, company_ids,
+                                               getattr(current_user, 'id', None))
+                results.append({'file': name, 'ok': True, **res})
+            except irn_close.IrnCloseError as e:
+                results.append({'file': name, 'ok': False, 'msg': str(e)})
+            except Exception as e:
+                logger.exception("IRN upload failed", extra={'source_file': name})
+                results.append({'file': name, 'ok': False,
+                                'msg': f'{name}: could not be processed ({e}) — nothing was changed.'})
+        return {'success': True, 'results': results}, 200
+
+
+@rest_api.route('/api/supply-sheet/invoice-sheets')
+class SupplySheetInvoiceSheets(Resource):
+    """The supply sheets made by IRN uploads, newest first (?search= invoice / order / SS no.)."""
+
+    @token_required
+    @active_required
+    def get(self, current_user):
+        from api.modules.logistics.supply_sheet import irn_close
+        try:
+            company_ids = _irn_scope(current_user)
+        except CompanyAccessDenied as e:
+            return {'success': False, 'msg': str(e)}, 403
+        return {'success': True,
+                'sheets': irn_close.list_sheets(company_ids, (request.args.get('search') or '').strip())}, 200
+
+
+@rest_api.route('/api/supply-sheet/invoice-sheets/<int:sheet_id>/pdf')
+class SupplySheetInvoiceSheetPdf(Resource):
+    """One invoice's supply sheet as a PDF. Downloadable any number of times."""
+
+    @token_required
+    @active_required
+    def get(self, current_user, sheet_id):
+        from api.modules.logistics.supply_sheet import irn_close
+        try:
+            company_ids = _irn_scope(current_user)
+        except CompanyAccessDenied as e:
+            return {'success': False, 'msg': str(e)}, 403
+        out = irn_close.sheet_pdf(sheet_id, company_ids)
+        if not out:
+            return {'success': False, 'msg': 'supply sheet not found'}, 404
+        name, pdf = out
+        resp = send_file(BytesIO(pdf), mimetype='application/pdf', as_attachment=True,
+                         download_name=name)
+        resp.headers['Access-Control-Expose-Headers'] = 'Content-Disposition'
+        return resp

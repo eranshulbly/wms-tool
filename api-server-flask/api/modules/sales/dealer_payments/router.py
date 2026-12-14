@@ -1,7 +1,7 @@
 # -*- encoding: utf-8 -*-
 """Dealer Payment Tracker API (Cadila/dealer_payment_tracker_spec.md, on the cadila_changes
 branch). Every call acts on the tracker's company (service.COMPANY), which the server works
-out itself. Admin only on Ebco.
+out itself. Admin and the Ebco ops manager on Ebco.
 
   GET  /api/dealer-payments/screen              the daily dealer screen (4); ?reviewed=1 also
                                                 lists reviewed manual-check items; ?cheques=1
@@ -47,12 +47,16 @@ from api.core.logging import get_logger
 from api.modules.sales.dealer_payments import service as svc
 from api.modules.sales.dealer_payments.cheques import ChequeAdapterError
 from api.modules.sales.dealer_payments.parser import ParseError
+from api.shared.db_manager import _OPS_MANAGER_ROLE_NAME
 
 logger = get_logger(__name__)
 
 BASE = '/api/dealer-payments'
 
-ALLOWED_ROLES = ('admin',)
+# Admin and the Ebco ops manager, the whole module. The React route guard lets the same
+# roles in (EXTRA_ROLES_FOR_PATH in react-ui/src/utils/roleScope.js), and the ops
+# manager's allowlist in shared/auth.py lists every call below.
+ALLOWED_ROLES = ('admin', _OPS_MANAGER_ROLE_NAME)
 
 
 def _jsonable(v):

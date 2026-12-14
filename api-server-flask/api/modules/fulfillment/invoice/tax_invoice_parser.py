@@ -186,6 +186,45 @@ def _party(tables):
     return {}
 
 
+def _irn(tables):
+    """{irn, ack_number, ack_date} printed at the top of an IRN'd invoice; '' / None when
+    the invoice has not been through e-invoicing yet.
+
+    Read from inside the cell that carries 'IRN:', not by the caption scan: the IRN is 64
+    hex characters and the template wraps it onto a second line with no caption, so the
+    scan would keep only the first half.
+    """
+    out = {'irn': '', 'ack_number': '', 'ack_date': None}
+    for table in tables:
+        for row in table:
+            for cell in row:
+                text = str(cell or '')
+                if 'irn' not in text.lower() or ':' not in text:
+                    continue
+                collecting = False
+                for line in text.split('\n'):
+                    line = line.strip()
+                    caption, sep, value = line.partition(':')
+                    key = _norm(caption)
+                    if sep and key == 'irn':
+                        out['irn'] = re.sub(r'\s', '', value)
+                        collecting = True
+                    elif sep and key in ('ack. no', 'ack no', 'ack. no.', 'ack no.'):
+                        out['ack_number'] = value.strip()
+                        collecting = False
+                    elif sep and key in ('ack. date', 'ack date'):
+                        out['ack_date'] = _date(value)
+                        collecting = False
+                    elif collecting and not sep and re.fullmatch(r'[0-9a-fA-F]+', line):
+                        out['irn'] += line        # the IRN's wrapped second line
+                    else:
+                        collecting = False
+                if out['irn']:
+                    out['irn'] = out['irn'].lower()
+                    return out
+    return out
+
+
 def _pick(header, aliases):
     for alias in aliases:
         if alias in header and header[alias]:
@@ -297,52 +336,74 @@ def parse_tax_invoice(path, filename=None):
             "Buyers Order No. is missing - there is nothing to match this invoice to an "
             "order with")
 
-    # The line table is found by its HEADER, not by being the biggest. The HSN summary on
-    # page 2 has more rows than the line table on page 1, so picking the longest table
+    # The line tables are found by their HEADER, not by being the biggest. The HSN summary
+    # on page 2 has more rows than the line table on page 1, so picking the longest table
     # selected the summary and then failed looking for "Item Code." in it.
-    line_table = cols = hdr_i = None
+    #
+    # An invoice longer than one page prints 20 lines per page, each page its own table
+    # with the header repeated. Every such table is read, in page order, until the totals
+    # block: stopping at the first one turned a 100-line invoice into a 20-line order.
+    line_tables = []
     for table in tables:
         try:
             hdr_i, cols = _line_header(table)
-            line_table = table
-            break
         except TaxInvoiceParseError:
             continue
-    if line_table is None:
+        line_tables.append((table, hdr_i, cols))
+    if not line_tables:
         raise TaxInvoiceParseError(
             'no Tax Invoice line table found (expected headers "Item Code." and "Quantity")')
 
-    def cell(row, field):
-        ci = cols.get(field)
-        return row[ci] if ci is not None and ci < len(row) else None
-
     lines = []
-    for row in line_table[hdr_i + 1:]:
-        code = str(cell(row, 'item_code') or '').strip()
-        qty = _num(cell(row, 'quantity'))
-        # The totals block sits in the same column as the item codes, and its first row
-        # ("Total") carries a quantity and an amount too — so it reads as a line item for
-        # a part called "Total" unless it is recognised. It also marks the end of the
-        # goods, so nothing below it can be a line either.
-        if _norm(code) in _END_OF_LINES:
+    printed_total_qty = None
+    ended = False
+    for line_table, hdr_i, cols in line_tables:
+        def cell(row, field, cols=cols):
+            ci = cols.get(field)
+            return row[ci] if ci is not None and ci < len(row) else None
+
+        for row in line_table[hdr_i + 1:]:
+            code = str(cell(row, 'item_code') or '').strip()
+            qty = _num(cell(row, 'quantity'))
+            # The totals block sits in the same column as the item codes, and its first
+            # row ("Total") carries a quantity and an amount too — so it reads as a line
+            # item for a part called "Total" unless it is recognised. It also marks the
+            # end of the goods, so nothing below it can be a line either.
+            if _norm(code) in _END_OF_LINES:
+                if _norm(code) == 'total':
+                    printed_total_qty = qty
+                ended = True
+                break
+            if not code or qty is None:
+                continue
+            lines.append({
+                'item_code': code,
+                'item_name': str(cell(row, 'item_name') or '').strip(),
+                'hsn': str(cell(row, 'hsn') or '').strip() or None,
+                'gst_rate': _num(cell(row, 'gst_rate')),
+                'quantity': qty,
+                'uom': str(cell(row, 'uom') or '').strip() or None,
+                'rate': _num(cell(row, 'rate')),
+                'discount_pct': _num(cell(row, 'discount'), 0),
+                'sd_pct': _num(cell(row, 'sd'), 0),
+                'amount': _num(cell(row, 'amount')),
+            })
+        if ended:
             break
-        if not code or qty is None:
-            continue
-        lines.append({
-            'item_code': code,
-            'item_name': str(cell(row, 'item_name') or '').strip(),
-            'hsn': str(cell(row, 'hsn') or '').strip() or None,
-            'gst_rate': _num(cell(row, 'gst_rate')),
-            'quantity': qty,
-            'uom': str(cell(row, 'uom') or '').strip() or None,
-            'rate': _num(cell(row, 'rate')),
-            'discount_pct': _num(cell(row, 'discount'), 0),
-            'sd_pct': _num(cell(row, 'sd'), 0),
-            'amount': _num(cell(row, 'amount')),
-        })
 
     if not lines:
         raise TaxInvoiceParseError('the invoice has no readable line items')
+
+    # The invoice prints its total quantity on the "Total" row. If the lines read do not
+    # add up to it, some were missed (a page not read, a row split across a page break),
+    # and a short order is worse than a refused upload: it is picked, packed and shipped
+    # short without anyone noticing.
+    read_qty = sum(line['quantity'] for line in lines)
+    if printed_total_qty is not None and abs(read_qty - printed_total_qty) > 1e-6:
+        raise TaxInvoiceParseError(
+            f'read {len(lines)} line items totalling {read_qty} units, but the invoice\'s '
+            f'Total row says {printed_total_qty} - some lines could not be read, so the '
+            f'invoice was not uploaded')
 
     doc = {
         'doc_type': 'tax_invoice',
@@ -359,6 +420,9 @@ def parse_tax_invoice(path, filename=None):
         'seller_gstin': (header.get('gstin/uin') or '').strip(),
         'totals': _totals(tables),
         'lines': lines,
+        # e-invoicing: IRN, Ack No. and Ack Date, printed once the invoice has been IRN'd
+        # ('' / None before). The IRN upload closes picking only on an invoice with an IRN.
+        **_irn(tables),
     }
     logger.info('Tax Invoice parsed', extra={
         'invoice_number': doc['invoice_number'], 'order_number': doc['order_number'],

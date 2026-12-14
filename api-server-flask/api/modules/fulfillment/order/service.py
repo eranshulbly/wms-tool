@@ -60,10 +60,16 @@ class OrderUploadService(BaseUploadService):
             # quantity_packed reset to 0. Letting a refused order through would mean
             # re-uploading a challan silently rewrote a live order's lines and discarded
             # whatever the warehouse had already packed against them.
+            #
+            # Attached by the id of the order this upload made, not looked up by order
+            # number: the same order number can be on an earlier invoice too (a part
+            # fulfilment), and that order's lines must not be touched.
+            from api.models import PotentialOrder
+            created = result.get('created') or {}
             refused = {str(r.get('order_id') or '').strip()
                        for r in result['error_rows'] if str(r.get('order_id') or '').strip()}
-            attachable = df[~df['Sales Order #'].astype(str).str.strip().isin(refused)] \
-                if refused else df
+            attachable = df[df['Sales Order #'].astype(str).str.strip().isin(set(created))]
+            made_here = {no: PotentialOrder(potential_order_id=pid) for no, pid in created.items()}
 
             if attachable.empty:
                 logger.info("No line items attached — every order in the file was refused",
@@ -71,7 +77,8 @@ class OrderUploadService(BaseUploadService):
             else:
                 products = product_sync.sync_products(attachable, company_id)
                 lines = process_product_upload_dataframe(
-                    attachable, company_id, context['user_id'], context['upload_batch_id'])
+                    attachable, company_id, context['user_id'], context['upload_batch_id'],
+                    orders_map=made_here)
                 error_rows.extend(lines.get('error_rows') or [])
                 logger.info("Order upload also attached line items", extra={
                     'products_created': products['created'],

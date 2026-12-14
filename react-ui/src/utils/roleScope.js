@@ -30,26 +30,54 @@ export const SCOPED_ROLES = {
         description: 'Upload inventory, then generate and download DMS input files.'
     },
     ebco_opsmanager: {
-        // The order desk end to end: orders in, through their states, picked, billed.
-        // Lands on the dashboard because that is the screen that says what needs doing.
-        home: '/dashboard/default',
+        // Three systems: the order desk end to end (orders in, through their states,
+        // picked, billed), TAT Check, and Dealer Payments in full. Lands on the
+        // launcher, which shows exactly the tiles in `tiles`, and keeps the sidebar's Home
+        // link to move between them.
+        home: '/home',
+        tiles: ['orders', 'tat-check', 'dealer-payments'],
         menuIds: [
+            'launcher',             // Home
             'default',              // Dashboard
+            'order-fulfilment',
             'upload-orders',
             'upload-invoices',
             'manage-orders',
-            'download-picklist'
+            'download-picklist',
+            'upload-irn-invoices',
+            'dealer-payments-outstanding',
+            'dealer-payments-screen',
+            'dealer-payments-warning',
+            'dealer-payments-log',
+            'dealer-payments-history',
+            'dealer-payments-executive-beats'
         ],
         paths: [
+            '/home',
             '/dashboard/default',
+            '/warehouse/order-fulfilment',
             '/warehouse/upload-orders',
             '/warehouse/upload-invoices',
             '/warehouse/manage-orders',
-            '/warehouse/download-picklist'
+            '/warehouse/download-picklist',
+            '/warehouse/upload-irn-invoices',
+            '/tat-check',
+            // Every Dealer Payments page (the server allows the same: shared/auth.py).
+            '/dealer-payments'
         ],
+        // Admin-only actions this role may also take. The server allows the same:
+        // UPLOAD_ROLES in sales/tat_check/router.py and this role's list in shared/auth.py.
+        actions: ['tat-check-upload'],
         title: 'Order Tracking',
         description: 'Upload orders and invoices, manage orders, and download picklists.'
     }
+};
+
+// Roles other than admin that may open an admin-guarded page, per path. The server
+// checks the same in the page's own router (e.g. sales/dealer_payments/router.py).
+export const EXTRA_ROLES_FOR_PATH = {
+    '/warehouse/order-fulfilment': ['ebco_opsmanager'],
+    '/dealer-payments': ['ebco_opsmanager']
 };
 
 // Kept under its old name so nothing that imported it breaks. The two original entries
@@ -59,9 +87,16 @@ export const SINGLE_SCREEN_ROLES = SCOPED_ROLES;
 // The scope this role is confined to, or null when the role is unrestricted.
 export const scopeForRole = (role) => SCOPED_ROLES[role] || null;
 
+// Whether this role may take an admin-only action (admin always may).
+export const roleMay = (role, action) => role === 'admin' || !!scopeForRole(role)?.actions?.includes(action);
+
 // Whether a scoped role may open this path. Matched by prefix against each allowed path,
 // so '/warehouse/manage-orders/42' is inside '/warehouse/manage-orders' — but
 // '/warehouse/upload-products' is NOT inside '/warehouse/upload-orders', because the
-// comparison is per entry rather than against a shared stem.
+// comparison is per entry rather than against a shared stem. An entry written
+// { path, exact: true } matches that path only (a trailing '/' allowed).
 export const scopeAllowsPath = (scope, pathname) =>
-    !!scope && (scope.paths || []).some((p) => pathname.startsWith(p));
+    !!scope &&
+    (scope.paths || []).some((p) =>
+        typeof p === 'string' ? pathname.startsWith(p) : pathname.replace(/\/+$/, '') === p.path
+    );

@@ -218,8 +218,12 @@ const CategoryStock = () => {
     setExporting(true);
     setExportError('');
     try {
+      // One sheet per category in the file: rows go grouped by category, biggest first
+      // (the server's order), each category's rows in the order shown. sort() is stable.
       await exportInventoryByCategory(
-        visible.map(({ category, sku_code, description, qty }) => ({ category, sku_code, description, qty })),
+        [...visible]
+          .sort((a, b) => a.rank - b.rank)
+          .map(({ category, sku_code, description, qty }) => ({ category, sku_code, description, qty })),
         excelName(inventorySource?.last_upload?.uploaded_on)
       );
     } catch (e) {

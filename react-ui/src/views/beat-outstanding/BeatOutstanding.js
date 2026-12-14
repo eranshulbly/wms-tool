@@ -26,6 +26,7 @@ import { IconChevronDown, IconChevronRight, IconDownload, IconFileZip, IconUploa
 import { downloadAll, downloadExecutive, downloadUnassigned, getBeatReport, setDayBeats } from '../../services/beatOutstandingService';
 import { readBlobError } from '../../services/orderService';
 import { BEAT_FEEDS, UploadRow } from '../dms-uploads/DmsFeedUpload';
+import { EXTRA_ROLES_FOR_PATH } from '../../utils/roleScope';
 
 // Beat Outstanding — a distributor's Tally outstanding split by the beats each sales
 // executive covers on a day, to hand to them as an Excel file. Built from the Outlet Master
@@ -76,7 +77,7 @@ const Days = ({ days }) => {
 };
 
 // The feeds uploaded on this page. The Outlet Master replaces the last one and is uploaded
-// by admins only; others see when.
+// by admins and the roles let into this page (the Ebco ops manager); others see when.
 const OUTLETS_FEED = BEAT_FEEDS.find((f) => f.feed === 'outlets');
 
 // The Tally outstanding report is never stored: the file picked here stays in this browser
@@ -136,7 +137,7 @@ const FilesPanel = ({ feeds, onUploaded, outstandingFile, outstanding, onPickOut
   return (
     <Paper variant="outlined" className={classes.section} style={{ padding: 16 }}>
       <Typography variant="subtitle2">Files</Typography>
-      {user?.role === 'admin' ? (
+      {user?.role === 'admin' || (EXTRA_ROLES_FOR_PATH['/beat-outstanding'] || []).includes(user?.role) ? (
         <UploadRow
           def={OUTLETS_FEED}
           statuses={feeds.filter((f) => f.feed === 'outlets')}

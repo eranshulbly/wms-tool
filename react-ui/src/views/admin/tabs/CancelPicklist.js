@@ -112,6 +112,7 @@ const CancelPicklist = () => {
     // Why a row cannot be cancelled, so the disabled button explains itself.
     const blockedReason = (row) => {
         if (row.status === 'cancelled') return 'Already cancelled';
+        if (row.status === 'closed') return 'Closed by IRN invoice upload';
         if (!row.order_status) return 'The order no longer exists';
         if (row.order_status !== 'Picking') return `Order is already ${row.order_status}`;
         return '';
@@ -130,6 +131,7 @@ const CancelPicklist = () => {
                         <InputLabel>Status</InputLabel>
                         <Select value={status} label="Status" onChange={(e) => setStatus(e.target.value)}>
                             <MenuItem value="issued">Issued</MenuItem>
+                            <MenuItem value="closed">Closed (IRN uploaded)</MenuItem>
                             <MenuItem value="cancelled">Cancelled</MenuItem>
                             <MenuItem value="all">All</MenuItem>
                         </Select>
@@ -204,6 +206,8 @@ const CancelPicklist = () => {
                                                 >
                                                     <Chip size="small" label="Cancelled" />
                                                 </Tooltip>
+                                            ) : r.status === 'closed' ? (
+                                                <Chip size="small" color="success" label="Closed" />
                                             ) : (
                                                 <Chip size="small" color="primary" label="Issued" />
                                             )}

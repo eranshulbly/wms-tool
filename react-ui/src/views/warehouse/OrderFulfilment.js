@@ -82,8 +82,11 @@ const COLUMNS = [
 ];
 
 // An order's lines: what it needs, what the stock gives it, what is short.
-// `showStock`: the whole stock of each SKU in place of what this order gets of it. Short is
-// still what this order cannot get: older and marked orders take their stock first.
+// `showStock`: the whole stock of each SKU in place of what this order gets of it, and
+// Short is then simply Qty less that stock (never below 0) — not what is left for this
+// order once older and marked orders take theirs.
+const shortOf = (l, showStock) => (showStock ? Math.max(0, l.need - (l.in_stock ?? l.fill)) : l.short);
+
 const LinesTable = ({ lines, fillLabel, showStock }) => (
   <Table size="small">
     <TableHead>
@@ -96,25 +99,20 @@ const LinesTable = ({ lines, fillLabel, showStock }) => (
       </TableRow>
     </TableHead>
     <TableBody>
-      {lines.map((l) => (
-        <TableRow key={l.sku_code}>
-          <TableCell sx={{ fontFamily: 'monospace' }}>{l.sku_code}</TableCell>
-          <TableCell sx={{ color: 'text.secondary' }}>{l.sku_name}</TableCell>
-          <TableCell align="right">{qf.format(l.need)}</TableCell>
-          <TableCell align="right">{qf.format(showStock ? l.in_stock ?? l.fill : l.fill)}</TableCell>
-          <TableCell
-            align="right"
-            title={
-              showStock && l.short && (l.in_stock ?? l.fill) > l.fill
-                ? `${qf.format(l.in_stock - l.fill)} of the ${qf.format(l.in_stock)} goes to older or marked orders first`
-                : undefined
-            }
-            sx={{ color: l.short ? 'error.main' : undefined, fontWeight: l.short ? 600 : 400 }}
-          >
-            {l.short ? qf.format(l.short) : '—'}
-          </TableCell>
-        </TableRow>
-      ))}
+      {lines.map((l) => {
+        const short = shortOf(l, showStock);
+        return (
+          <TableRow key={l.sku_code}>
+            <TableCell sx={{ fontFamily: 'monospace' }}>{l.sku_code}</TableCell>
+            <TableCell sx={{ color: 'text.secondary' }}>{l.sku_name}</TableCell>
+            <TableCell align="right">{qf.format(l.need)}</TableCell>
+            <TableCell align="right">{qf.format(showStock ? l.in_stock ?? l.fill : l.fill)}</TableCell>
+            <TableCell align="right" sx={{ color: short ? 'error.main' : undefined, fontWeight: short ? 600 : 400 }}>
+              {short ? qf.format(short) : '—'}
+            </TableCell>
+          </TableRow>
+        );
+      })}
     </TableBody>
   </Table>
 );

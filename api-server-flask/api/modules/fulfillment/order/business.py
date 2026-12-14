@@ -31,6 +31,7 @@ def process_order_dataframe(df, warehouse_id, company_id, user_id, upload_batch_
     """
     orders_processed = 0
     error_rows = []
+    created = {}          # order number -> potential_order_id, for the orders made here
 
     logger.debug("Processing DataFrame", extra={'row_count': len(df), 'columns': df.columns.tolist()})
 
@@ -43,11 +44,21 @@ def process_order_dataframe(df, warehouse_id, company_id, user_id, upload_batch_
     #
     # `seen` additionally catches a number repeated WITHIN one file, which the database
     # could not catch either.
+    #
+    # A TAX INVOICE is keyed by its invoice number, not its order number: an order part
+    # fulfilled is billed on two invoices, and each invoice is its own picklist. So the
+    # same order number on a NEW invoice makes a second order (picklist) beside the
+    # first; the same invoice again is the repeat that is refused. A row with no invoice
+    # number (an order challan, an order spreadsheet) is still keyed by its order number.
     existing_orders = order_repo.existing_original_order_ids(
         company_id,
         [str(r.get('Sales Order #', '') or '').strip()
          for _, r in df.iterrows()
          if str(r.get('Sales Order #', '') or '').strip()],
+    )
+    existing_invoices = order_repo.invoices_on_file(
+        company_id,
+        [str(r.get('Invoice # / VIN #', '') or '').strip() for _, r in df.iterrows()],
     )
     seen = set()
 
@@ -62,11 +73,23 @@ def process_order_dataframe(df, warehouse_id, company_id, user_id, upload_batch_
                 error_rows.append(_make_error_row('', purchaser_name, f"Row {index}: Missing Sales Order #"))
                 continue
 
-            if sales_order_id in existing_orders:
-                error_rows.append(_make_error_row(
-                    sales_order_id, purchaser_name,
-                    f"Order {sales_order_id} already exists — skipped, nothing changed"))
-                continue
+            # A document lists one order over many rows (one per line), so a refusal is
+            # reported once, on its first row; `seen` passes the rest over silently.
+            invoice_no = str(row.get('Invoice # / VIN #', '') or '').strip()
+            if sales_order_id not in seen:
+                if invoice_no and invoice_no in existing_invoices:
+                    seen.add(sales_order_id)
+                    error_rows.append(_make_error_row(
+                        sales_order_id, purchaser_name,
+                        f"Invoice {invoice_no} (order {existing_invoices[invoice_no]}) was "
+                        f"already uploaded — skipped, nothing changed"))
+                    continue
+                if not invoice_no and sales_order_id in existing_orders:
+                    seen.add(sales_order_id)
+                    error_rows.append(_make_error_row(
+                        sales_order_id, purchaser_name,
+                        f"Order {sales_order_id} already exists — skipped, nothing changed"))
+                    continue
             if sales_order_id in seen:
                 # Another LINE of an order this file already created — normal for a
                 # document with one row per item (an Order Challan), so it is skipped
@@ -117,6 +140,7 @@ def process_order_dataframe(df, warehouse_id, company_id, user_id, upload_batch_
                     upload_batch_id=upload_batch_id
                 )
                 orders_processed += 1
+                created[sales_order_id] = potential_order_id
                 logger.debug("Order created", extra={'row': index, 'order_id': potential_order_id, 'sales_order': sales_order_id})
             except Exception as e:
                 if '1062' in str(e) or 'Duplicate entry' in str(e):
@@ -138,6 +162,7 @@ def process_order_dataframe(df, warehouse_id, company_id, user_id, upload_batch_
     return {
         'orders_processed': orders_processed,
         'error_rows': error_rows,
+        'created': created,
     }
 
 

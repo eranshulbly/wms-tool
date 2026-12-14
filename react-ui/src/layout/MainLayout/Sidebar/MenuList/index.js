@@ -43,23 +43,25 @@ const MenuList = () => {
     const homeGroup = menuItem.items.find((g) => g.id === 'home');
     let sectionGroup = menuItem.items.find((g) => g.id === section);
 
-    // A single-screen role sees only its own item, and no Home link — the launcher is
-    // one of the places it is not allowed to go, so offering the link would just bounce.
+    // A scoped role sees only the items its scope lists (utils/roleScope.js).
     const scope = scopeForRole(user?.role);
 
     if (sectionGroup && sectionGroup.id === 'order-tracking') {
         sectionGroup = filterOrderTracking(sectionGroup, allowedUploads);
-        if (scope) {
-            // The scope is the last word: a role sees exactly the items it lists, whatever
-            // the upload filter above left standing.
-            sectionGroup = {
-                ...sectionGroup,
-                children: sectionGroup.children.filter((c) => scope.menuIds.includes(c.id))
-            };
-        }
+    }
+    if (sectionGroup && scope) {
+        // The scope is the last word: a role sees exactly the items it lists, in every
+        // section, whatever the upload filter above left standing.
+        sectionGroup = {
+            ...sectionGroup,
+            children: sectionGroup.children.filter((c) => scope.menuIds.includes(c.id))
+        };
     }
 
-    const groups = [scope ? null : homeGroup, sectionGroup].filter(Boolean);
+    // A scoped role gets the Home link only if its scope lists it (one that reaches the
+    // launcher); for the others the launcher would just bounce them back.
+    const showHome = !scope || scope.menuIds.includes('launcher');
+    const groups = [showHome ? homeGroup : null, sectionGroup].filter(Boolean);
 
     return groups.map((group) => {
         if (group.type === 'group') {
