@@ -141,7 +141,7 @@ def close_with_irn(data, filename, company_ids, user_id, parse=None, expected_in
         return {'status': 'already', 'invoice': _invoice_out(inv_no, po)}
     if po['status'] == 'Open':
         raise IrnCloseError(f'Invoice {inv_no} (order {po["original_order_id"]}): its picklist '
-                            f'has not been downloaded yet — download it and pick the order first.')
+                            f'has not been printed yet — print it (Picklist Print) and pick the order first.')
     if po['status'] != 'Picking':
         raise IrnCloseError(f'Invoice {inv_no} (order {po["original_order_id"]}) is '
                             f'{po["status"]}, not Picking — it cannot be closed again.')

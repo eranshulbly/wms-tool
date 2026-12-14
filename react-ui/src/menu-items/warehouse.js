@@ -39,7 +39,7 @@ const warehouse = {
         },
         {
             id: 'download-picklist',
-            title: 'Download Picklist',
+            title: 'Picklist Print',
             type: 'item',
             url: '/warehouse/download-picklist',
             icon: icons.IconClipboardList,

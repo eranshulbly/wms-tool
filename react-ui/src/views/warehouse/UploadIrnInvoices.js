@@ -106,7 +106,7 @@ const UploadIrnInvoices = () => {
           <Typography variant="body2" color="textSecondary">
             Upload the invoice PDF after it has been IRN&apos;d. Its picklist is closed and the order moves
             to Dispatch Ready, ready for its supply sheet in the Supply Sheet tile. The invoice must match an
-            order whose picklist has been downloaded, line for line.
+            order whose picklist has been printed, line for line.
           </Typography>
         </Grid>
 
@@ -175,7 +175,7 @@ const UploadIrnInvoices = () => {
             <Alert severity="info">
               {waitSearch.trim()
                 ? 'No waiting invoice matches that search.'
-                : 'No picklist is waiting for its IRN invoice. An invoice appears here once its picklist is downloaded.'}
+                : 'No picklist is waiting for its IRN invoice. An invoice appears here once its picklist is printed.'}
             </Alert>
           ) : (
             <TableContainer>
@@ -186,7 +186,7 @@ const UploadIrnInvoices = () => {
                     <TableCell>Order No</TableCell>
                     <TableCell>Dealer</TableCell>
                     <TableCell align="right">Lines</TableCell>
-                    <TableCell>Picklist downloaded</TableCell>
+                    <TableCell>Picklist printed</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>

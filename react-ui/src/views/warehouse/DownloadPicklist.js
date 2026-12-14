@@ -1,9 +1,9 @@
-// Download Picklist — pick lists for orders that are open and ready to be picked.
+// Picklist Print — pick lists for orders that are open and ready to be picked.
 //
 // The list shows only Open orders, because that is the only status a picklist means
 // anything in: an order before it has not been accepted, and one after it has already
-// been picked. Selecting several downloads a zip of one PDF per order, so a sheet can be
-// handed to a picker or filed on its own.
+// been picked. Print sends the chosen picklists, a page each, straight to the browser's
+// print dialog; each prints once (the order moves to Picking).
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -28,11 +28,37 @@ import {
   TableRow,
   Typography
 } from '@material-ui/core';
-import { IconFileDownload, IconRefresh } from '@tabler/icons';
+import { IconPrinter, IconRefresh } from '@tabler/icons';
 
 import MainCard from '../../ui-component/cards/MainCard';
 import { useWarehouse } from '../../context/WarehouseContext';
-import { getPicklistOptions, downloadPicklists, readBlobError } from '../../services/orderService';
+import { getPicklistOptions, printPicklists, readBlobError } from '../../services/orderService';
+
+// Opens the browser's print dialog for a PDF without leaving the page: the PDF is loaded
+// into a hidden frame and printed from there. Where a browser will not print a PDF from a
+// frame, the PDF opens in a new tab to print from instead.
+const printPdf = (blob) => {
+  const url = window.URL.createObjectURL(blob);
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+  frame.src = url;
+  frame.onload = () => {
+    setTimeout(() => {
+      try {
+        frame.contentWindow.focus();
+        frame.contentWindow.print();
+      } catch (e) {
+        window.open(url, '_blank');
+      }
+    }, 300);
+  };
+  document.body.appendChild(frame);
+  // Kept long enough for the print dialog to have read it.
+  setTimeout(() => {
+    frame.remove();
+    window.URL.revokeObjectURL(url);
+  }, 120000);
+};
 
 const formatDate = (iso) => {
   if (!iso) return '—';
@@ -47,7 +73,7 @@ const DownloadPicklist = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [selected, setSelected] = useState([]);
-  const [downloading, setDownloading] = useState(false);
+  const [printing, setPrinting] = useState(false);
   const [warehouseFilter, setWarehouseFilter] = useState('all');
   const [companyFilter, setCompanyFilter] = useState('all');
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
@@ -61,7 +87,7 @@ const DownloadPicklist = () => {
       const data = await getPicklistOptions(warehouseFilter, companyFilter);
       if (data.success) {
         setOrders(data.orders || []);
-        // Anything no longer open must drop out of the selection, or the download would
+        // Anything no longer open must drop out of the selection, or the print would
         // ask for orders the server will refuse and the count shown would be a lie.
         const live = new Set((data.orders || []).map((o) => o.potential_order_id));
         setSelected((prev) => prev.filter((id) => live.has(id)));
@@ -95,25 +121,15 @@ const DownloadPicklist = () => {
     [orders, selected]
   );
 
-  const download = async () => {
+  const print = async () => {
     if (!selected.length) return;
-    setDownloading(true);
+    setPrinting(true);
     try {
-      const { blob, filename } = await downloadPicklists(selected, companyFilter);
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.URL.revokeObjectURL(url);
-      notify(
-        `Issued ${selected.length} picklist${selected.length === 1 ? '' : 's'} (${filename}) — ` +
-          'those orders are now in Picking'
-      );
+      const blob = await printPicklists(selected, companyFilter);
+      printPdf(blob);
+      notify(`Printing ${selected.length} picklist${selected.length === 1 ? '' : 's'} — those orders are now in Picking`);
       // Issuing moves the orders to Picking, so they leave this list. Reloaded rather than
-      // left showing orders that would now be refused if downloaded again.
+      // left showing orders that would now be refused if printed again.
       setSelected([]);
       load();
     } catch (e) {
@@ -121,19 +137,18 @@ const DownloadPicklist = () => {
       const msg = await readBlobError(e);
       notify(msg || 'Could not generate the picklist.', 'error');
     } finally {
-      setDownloading(false);
+      setPrinting(false);
     }
   };
 
   return (
-    <MainCard title="Download Picklist">
+    <MainCard title="Picklist Print">
       <Grid container spacing={2}>
         <Grid item xs={12}>
           <Typography variant="body2" color="textSecondary">
-            One picklist per uploaded invoice. Each downloads once: it then moves to Picking, and
-            uploading the IRN invoice closes it and makes its supply sheet. Quantities print in the unit the
-            order was placed in, with the number of full cases beside them. Select several orders to
-            download a zip containing one PDF each.
+            One picklist per uploaded invoice. Each prints once: it then moves to Picking, and uploading
+            its IRN invoice closes it. Quantities print in the unit the order was placed in, with the
+            number of full cases beside them. Select several orders to print them together, a page each.
           </Typography>
         </Grid>
 
@@ -193,16 +208,16 @@ const DownloadPicklist = () => {
                       variant="contained"
                       color="primary"
                       startIcon={
-                        downloading ? <CircularProgress size={16} color="inherit" /> : <IconFileDownload size={18} />
+                        printing ? <CircularProgress size={16} color="inherit" /> : <IconPrinter size={18} />
                       }
-                      onClick={download}
-                      disabled={!selected.length || downloading}
+                      onClick={print}
+                      disabled={!selected.length || printing}
                     >
-                      {downloading
+                      {printing
                         ? 'Preparing…'
                         : selected.length
-                        ? `Download ${selected.length} picklist${selected.length === 1 ? '' : 's'}`
-                        : 'Download picklist'}
+                        ? `Print ${selected.length} picklist${selected.length === 1 ? '' : 's'}`
+                        : 'Print picklist'}
                     </Button>
                   </Box>
                 </Grid>

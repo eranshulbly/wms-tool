@@ -1548,7 +1548,8 @@ class PicklistDownload(Resource):
 
     One order downloads as a PDF; several download as a zip of one PDF each, so a picklist
     can be handed to a picker, filed or emailed on its own rather than extracted from a
-    combined document.
+    combined document. With print=1 (the Picklist Print page) they come as ONE PDF, a page
+    per picklist, sent to be shown rather than saved, so the browser can print them at once.
 
     Orders are re-checked here rather than trusted from the request: the screen lists only
     pickable orders, but a list can be minutes old, and an order that has since moved on
@@ -1582,9 +1583,9 @@ class PicklistDownload(Resource):
         sheets = picklist.build(order_ids, company_ids)
         if not sheets:
             return {'success': False,
-                    'msg': 'none of the selected picklists can be downloaded — a picklist '
-                           'downloads once (an admin can cancel it under Admin → Cancel '
-                           'Picklist to download it again), or the order belongs to another '
+                    'msg': 'none of the selected picklists can be printed — a picklist '
+                           'prints once (an admin can cancel it under Admin → Cancel '
+                           'Picklist to print it again), or the order belongs to another '
                            'company'}, 409
 
         # Issuing a picklist is a real event, so it is recorded and the order moves on.
@@ -1628,11 +1629,15 @@ class PicklistDownload(Resource):
         sheets = taken
         if not sheets:
             return {'success': False,
-                    'msg': 'these picklists were already downloaded — a picklist downloads '
-                           'once; an admin can cancel it to download it again'}, 409
+                    'msg': 'these picklists were already printed — a picklist prints '
+                           'once; an admin can cancel it to print it again'}, 409
 
         stamp = datetime.utcnow().strftime('%Y%m%d-%H%M')
-        if len(sheets) == 1:
+        to_print = request.args.get('print') in ('1', 'true')
+        if to_print:
+            payload, mime, name = (picklist.render_pdf(sheets), 'application/pdf',
+                                   f'picklists_{stamp}.pdf')
+        elif len(sheets) == 1:
             o = sheets[0]['order']
             number = picklist._safe_filename(
                 '_'.join(x for x in (o.get('original_order_id'), o.get('invoice_number')) if x))
@@ -1645,10 +1650,10 @@ class PicklistDownload(Resource):
         logger.info("picklist downloaded", extra={
             'user_id': getattr(current_user, 'id', None),
             'orders_requested': len(order_ids), 'orders_returned': len(sheets),
-            'format': 'pdf' if len(sheets) == 1 else 'zip'})
+            'format': 'print' if to_print else 'pdf' if len(sheets) == 1 else 'zip'})
 
         resp = send_file(io.BytesIO(payload), mimetype=mime,
-                         as_attachment=True, download_name=name)
+                         as_attachment=not to_print, download_name=name)
         # The browser cannot read the filename off a cross-origin download without this.
         resp.headers['Access-Control-Expose-Headers'] = 'Content-Disposition'
         return resp

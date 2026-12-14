@@ -142,6 +142,14 @@ export const getPicklistOptions = (warehouseId, companyId) => {
 // Pick lists for the selected orders. One order comes back as a PDF, several as a zip of
 // one PDF each — the server decides, so the filename it sends is authoritative rather
 // than something the caller guesses from the count.
+// Picklist Print: the chosen picklists as ONE PDF (a page each), for the browser to print.
+// Issues them exactly as a download does — the orders move to Picking.
+export const printPicklists = (orderIds, companyId) => {
+  const params = { order_ids: orderIds.join(','), print: 1 };
+  if (companyId && companyId !== 'all') params.company_id = companyId;
+  return api.get('orders/picklist', { params, responseType: 'blob' }).then((res) => res.data);
+};
+
 export const downloadPicklists = (orderIds, companyId) => {
   const params = { order_ids: orderIds.join(',') };
   if (companyId && companyId !== 'all') params.company_id = companyId;
