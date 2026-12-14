@@ -81,11 +81,11 @@ _ROLE_SCOPES = {
         ('GET',  r'^/api/warehouses/?$'),
         ('GET',  r'^/api/companies/?$'),
     )),
-    # The order desk: orders in, through their states, picked, and billed. Five screens
-    # rather than one — dashboard, upload orders, upload invoice, manage orders, download
-    # picklist — so this list is longer than the two above, but it is still an allowlist:
-    # analytics, admin, inventory, e-way bill and supply sheet are all absent, and so is
-    # the product master.
+    # The order desk: orders in, through their states, picked, billed, and dispatched on a
+    # supply sheet — dashboard, upload orders, picklist print, upload IRN invoices, manage
+    # orders, supply sheet — so this list is longer than the two above, but it is still an
+    # allowlist: analytics, admin, inventory and e-way bill are all absent, and so is the
+    # product master.
     _OPS_MANAGER_ROLE_NAME: ('Order Tracking', (
         # Dashboard
         ('GET',  r'^/api/orders/status/?$'),
@@ -102,12 +102,16 @@ _ROLE_SCOPES = {
         # Download Picklist
         ('GET',  r'^/api/orders/picklist/options/?$'),
         ('GET',  r'^/api/orders/picklist/?$'),
-        # Upload IRN'd invoices: closes their picking, one supply sheet each, and those
-        # sheets' list and PDFs. (The dealer-wise Supply Sheet page stays out of reach.)
+        # Upload IRN'd invoices: closes their picking (the order goes Dispatch Ready).
         ('POST', r'^/api/supply-sheet/irn-upload/?$'),
         ('GET',  r'^/api/supply-sheet/invoice-sheets/?$'),
         ('GET',  r'^/api/supply-sheet/awaiting-irn/?$'),
         ('GET',  r'^/api/supply-sheet/invoice-sheets/\d+/pdf/?$'),
+        # Supply Sheet: a dealer's Dispatch Ready invoices onto a sheet — preview and
+        # print, which dispatches them. (The older route-wise generator stays admin only.)
+        ('GET',  r'^/api/supply-sheet/pending-dealers/?$'),
+        ('GET',  r'^/api/supply-sheet/pending-invoices/?$'),
+        ('POST', r'^/api/supply-sheet/dealer-sheet/?$'),
         # The warehouse/company pickers every one of those screens loads
         ('GET',  r'^/api/warehouses/?$'),
         ('GET',  r'^/api/companies/?$'),

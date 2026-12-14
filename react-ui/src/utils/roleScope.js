@@ -30,12 +30,12 @@ export const SCOPED_ROLES = {
         description: 'Upload inventory, then generate and download DMS input files.'
     },
     ebco_opsmanager: {
-        // Three systems: the order desk end to end (orders in, through their states,
-        // picked, billed), TAT Check, and Dealer Payments in full. Lands on the
-        // launcher, which shows exactly the tiles in `tiles`, and keeps the sidebar's Home
-        // link to move between them.
+        // Four systems: the order desk end to end (orders in, through their states,
+        // picked, billed), the Supply Sheet that dispatches them, TAT Check, and Dealer
+        // Payments in full. Lands on the launcher, which shows exactly the tiles in
+        // `tiles`, and keeps the sidebar's Home link to move between them.
         home: '/home',
-        tiles: ['orders', 'tat-check', 'dealer-payments'],
+        tiles: ['orders', 'supply', 'tat-check', 'dealer-payments'],
         menuIds: [
             'launcher',             // Home
             'default',              // Dashboard
@@ -45,6 +45,7 @@ export const SCOPED_ROLES = {
             'manage-orders',
             'download-picklist',
             'upload-irn-invoices',
+            'supply-sheet',
             'dealer-payments-outstanding',
             'dealer-payments-screen',
             'dealer-payments-warning',
@@ -61,6 +62,7 @@ export const SCOPED_ROLES = {
             '/warehouse/manage-orders',
             '/warehouse/download-picklist',
             '/warehouse/upload-irn-invoices',
+            '/warehouse/supply-sheet',
             '/tat-check',
             // Every Dealer Payments page (the server allows the same: shared/auth.py).
             '/dealer-payments'
@@ -69,7 +71,7 @@ export const SCOPED_ROLES = {
         // UPLOAD_ROLES in sales/tat_check/router.py and this role's list in shared/auth.py.
         actions: ['tat-check-upload'],
         title: 'Order Tracking',
-        description: 'Upload orders and invoices, manage orders, and download picklists.'
+        description: 'Upload orders, print picklists, upload IRN invoices and print supply sheets.'
     }
 };
 

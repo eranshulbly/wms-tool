@@ -2440,10 +2440,11 @@ def seed_default_roles():
         # absent: editing the catalogue is not part of running the order desk.
         {
             'name': _OPS_MANAGER_ROLE_NAME,
-            'description': 'Order Tracking only — dashboard, upload orders, upload '
-                           'invoice, manage orders and download picklist. No other '
-                           'sections.',
+            'description': 'Order Tracking and Supply Sheet — dashboard, upload orders, '
+                           'picklist print, upload IRN invoices, manage orders and supply '
+                           'sheet. No other sections.',
             'all_warehouses': True,
+            'supply_sheet': True,
             'order_states': ['Open', 'Picking', 'Packed', 'Invoiced',
                              'Dispatch Ready', 'Completed', 'Partially Completed'],
             'uploads': ['orders', 'invoices'],
