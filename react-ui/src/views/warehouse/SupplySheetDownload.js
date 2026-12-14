@@ -17,10 +17,6 @@ import {
   CardContent,
   Checkbox,
   CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   Grid,
   Snackbar,
   Table,
@@ -57,7 +53,6 @@ const SupplySheetDownload = () => {
   const [cases, setCases] = useState({}); // potential_order_id -> typed cases
   const [previewUrl, setPreviewUrl] = useState(null);
   const [previewing, setPreviewing] = useState(false);
-  const [confirmOpen, setConfirmOpen] = useState(false);
   const [making, setMaking] = useState(false);
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
 
@@ -148,7 +143,6 @@ const SupplySheetDownload = () => {
   };
 
   const print = async () => {
-    setConfirmOpen(false);
     setMaking(true);
     try {
       const out = await makeDealerSheet(selected, cases, false);
@@ -315,7 +309,7 @@ const SupplySheetDownload = () => {
                       variant="contained"
                       startIcon={making ? <CircularProgress size={16} color="inherit" /> : <IconPrinter size={18} />}
                       disabled={!previewUrl || making}
-                      onClick={() => setConfirmOpen(true)}
+                      onClick={print}
                     >
                       Print supply sheet
                     </Button>
@@ -347,23 +341,6 @@ const SupplySheetDownload = () => {
           </Grid>
         )}
       </Grid>
-
-      <Dialog open={confirmOpen} onClose={() => setConfirmOpen(false)}>
-        <DialogTitle>Print and mark dispatched?</DialogTitle>
-        <DialogContent>
-          <Typography variant="body2">
-            The supply sheet for <strong>{dealer?.name}</strong> gets its number, and these {chosen.length} invoice
-            {chosen.length === 1 ? '' : 's'} are marked dispatched: {chosen.map((i) => i.invoice_number).join(', ')}. This
-            cannot be undone from this page.
-          </Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setConfirmOpen(false)}>Cancel</Button>
-          <Button variant="contained" onClick={print}>
-            Print
-          </Button>
-        </DialogActions>
-      </Dialog>
 
       <Snackbar
         open={snackbar.open}
