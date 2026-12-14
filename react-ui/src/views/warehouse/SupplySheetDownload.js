@@ -4,7 +4,8 @@
 // 2. Invoices: that dealer's such invoices; tick the ones going on this sheet and type
 //    the cases of each.
 // 3. Preview (once every chosen invoice has its cases): the sheet as it will be; nothing changes.
-// 4. Download: the sheet gets its number, and its invoices are marked dispatched (Completed).
+// 4. Print: the sheet gets its number, its invoices are marked dispatched (Completed), and it
+//    opens in the browser's print dialog.
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -31,11 +32,12 @@ import {
   TextField,
   Typography
 } from '@material-ui/core';
-import { IconDownload, IconEye, IconRefresh } from '@tabler/icons';
+import { IconEye, IconPrinter, IconRefresh } from '@tabler/icons';
 
 import MainCard from '../../ui-component/cards/MainCard';
 import { getPendingSheetDealers, getPendingSheetInvoices, makeDealerSheet } from '../../services/supplySheetService';
 import { readBlobError } from '../../services/orderService';
+import printPdf from '../../utils/printPdf';
 
 const fmtMoney = (v) => (v == null ? '—' : `₹${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`);
 
@@ -43,17 +45,6 @@ const fmtDate = (iso) => {
   if (!iso) return '—';
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-};
-
-const saveBlob = ({ blob, filename }) => {
-  const url = window.URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.URL.revokeObjectURL(url);
 };
 
 const SupplySheetDownload = () => {
@@ -156,13 +147,13 @@ const SupplySheetDownload = () => {
     }
   };
 
-  const download = async () => {
+  const print = async () => {
     setConfirmOpen(false);
     setMaking(true);
     try {
       const out = await makeDealerSheet(selected, cases, false);
-      saveBlob(out);
-      notify(`Supply sheet ${out.sheetNumber || ''} downloaded — ${selected.length} invoice(s) marked dispatched.`);
+      printPdf(out.blob);
+      notify(`Printing supply sheet ${out.sheetNumber || ''} — ${selected.length} invoice(s) marked dispatched.`);
       clearPreview();
       setDealer(null);
       setInvoices([]);
@@ -186,7 +177,7 @@ const SupplySheetDownload = () => {
       <Grid container spacing={2}>
         <Grid item xs={12}>
           <Typography variant="body2" color="textSecondary">
-            Choose a dealer, then the invoices for this sheet. Preview it, then download: the sheet gets its number and
+            Choose a dealer, then the invoices for this sheet. Preview it, then print: the sheet gets its number and
             those invoices are marked dispatched. Only IRN&apos;d invoices not yet on a supply sheet are listed.
           </Typography>
         </Grid>
@@ -322,11 +313,11 @@ const SupplySheetDownload = () => {
                     </Button>
                     <Button
                       variant="contained"
-                      startIcon={making ? <CircularProgress size={16} color="inherit" /> : <IconDownload size={18} />}
+                      startIcon={making ? <CircularProgress size={16} color="inherit" /> : <IconPrinter size={18} />}
                       disabled={!previewUrl || making}
                       onClick={() => setConfirmOpen(true)}
                     >
-                      Download supply sheet
+                      Print supply sheet
                     </Button>
                   </Box>
                 )}
@@ -334,7 +325,7 @@ const SupplySheetDownload = () => {
                   <Typography variant="caption" color="textSecondary" component="div" textAlign="right" mt={0.5}>
                     {casesMissing.length
                       ? `Enter the cases for ${casesMissing.map((i) => i.invoice_number).join(', ')} to preview.`
-                      : 'Preview the sheet first — download opens after the preview.'}
+                      : 'Preview the sheet first — print opens after the preview.'}
                   </Typography>
                 )}
               </CardContent>
@@ -358,7 +349,7 @@ const SupplySheetDownload = () => {
       </Grid>
 
       <Dialog open={confirmOpen} onClose={() => setConfirmOpen(false)}>
-        <DialogTitle>Download and mark dispatched?</DialogTitle>
+        <DialogTitle>Print and mark dispatched?</DialogTitle>
         <DialogContent>
           <Typography variant="body2">
             The supply sheet for <strong>{dealer?.name}</strong> gets its number, and these {chosen.length} invoice
@@ -368,8 +359,8 @@ const SupplySheetDownload = () => {
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setConfirmOpen(false)}>Cancel</Button>
-          <Button variant="contained" onClick={download}>
-            Download
+          <Button variant="contained" onClick={print}>
+            Print
           </Button>
         </DialogActions>
       </Dialog>

@@ -19,6 +19,7 @@ from datetime import datetime
 from io import BytesIO
 
 from api.db_manager import mysql_manager
+from api.shared.timeutil import now_local
 from api.core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -184,7 +185,7 @@ def _pdf(rows, cases, sheet_id, approver='', sheet_date=None, preview=False):
     title = _title(rows)
     towns = _towns(rows)
     place = ', '.join(dict.fromkeys(t.strip().upper() for t in towns.values() if t and t.strip()))
-    when = sheet_date or datetime.utcnow().date()
+    when = sheet_date or now_local().date()        # the day it is made, in India
     party = ', '.join(dict.fromkeys((r['dealer_name'] or r['purchaser_name'] or '').strip()
                                     for r in rows if (r['dealer_name'] or r['purchaser_name'])))
 
@@ -368,4 +369,4 @@ def make(company_ids, potential_order_ids, cases, user_id, user_name=''):
 
     logger.info('Dealer supply sheet made; orders dispatched', extra={
         'supply_sheet': number, 'potential_order_ids': ids, 'user_id': user_id})
-    return _filename(number, rows), _pdf(rows, cases, number, user_name, sheet_date=now.date()), number
+    return _filename(number, rows), _pdf(rows, cases, number, user_name, sheet_date=now_local().date()), number
