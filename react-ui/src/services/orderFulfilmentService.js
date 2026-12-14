@@ -13,3 +13,12 @@ export const setOrderHold = (orderId, hold) =>
 // order, until DMS shows it billed) or unmark it.
 export const setOrderMark = (orderId, mark) =>
   api.post('order-fulfilment/mark', { order_id: orderId, mark }).then((res) => res.data);
+
+// One dealer's fulfillable lines as a PDF (the DMS Order Challan's item table), with the
+// filename the server gives it.
+export const downloadChallan = (outletId) =>
+  api.get('order-fulfilment/challan', { params: { outlet_id: outletId }, responseType: 'blob' }).then((res) => {
+    const disposition = res.headers['content-disposition'] || '';
+    const match = /filename[^;=\n]*=(?:"?)([^";\n]*)/.exec(disposition);
+    return { blob: res.data, filename: match ? match[1].trim() : 'challan.pdf' };
+  });

@@ -134,6 +134,7 @@ _ROLE_SCOPES = {
         ('GET',  r'^/api/order-fulfilment/report/?$'),
         ('POST', r'^/api/order-fulfilment/hold/?$'),
         ('POST', r'^/api/order-fulfilment/mark/?$'),
+        ('GET',  r'^/api/order-fulfilment/challan/?$'),
         ('GET',  r'^/api/dealer-sales/status/?$'),
         ('POST', r'^/api/dealer-sales/upload/?$'),
         ('POST', r'^/api/dealer-sales/returns/upload/?$'),

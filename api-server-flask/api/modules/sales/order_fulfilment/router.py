@@ -8,11 +8,13 @@ Admin and the Ebco ops manager.
   POST /api/order-fulfilment/mark     {order_id, mark: true|false} — mark an order to fulfil
                                       (it takes its stock first, until DMS shows it billed)
                                       or unmark it
+  GET  /api/order-fulfilment/challan?outlet_id=   one dealer's fulfillable lines as a PDF: the
+                                      DMS Order Challan's item table (challan.py)
 """
 
 from functools import wraps
 
-from flask import request
+from flask import request, make_response
 from flask_restx import Resource
 
 from api.extensions import rest_api
@@ -20,6 +22,7 @@ from api.core.auth import token_required, active_required
 from api.core.logging import get_logger
 from api.shared.db_manager import _OPS_MANAGER_ROLE_NAME
 from api.modules.sales.order_fulfilment import service as svc
+from api.modules.sales.order_fulfilment import challan
 
 logger = get_logger(__name__)
 
@@ -68,3 +71,18 @@ class OrderFulfilmentMark(Resource):
         user = getattr(current_user, 'username', None) or getattr(current_user, 'email', '') or ''
         return {'success': True, **svc.set_mark(svc.ebco_company_id(), body.get('order_id'),
                                                 bool(body.get('mark')), user)}, 200
+
+
+@rest_api.route(f'{BASE}/challan')
+class OrderFulfilmentChallan(Resource):
+    @_guard
+    def get(self, current_user):
+        outlet_id = (request.args.get('outlet_id') or '').strip()
+        if not outlet_id:
+            return {'success': False, 'msg': 'Choose the dealer.'}, 400
+        name, rows = challan.build(svc.ebco_company_id(), outlet_id)
+        resp = make_response(challan.render_pdf(rows))
+        resp.headers['Content-Type'] = 'application/pdf'
+        resp.headers['Content-Disposition'] = f'attachment; filename={challan.filename(name)}'
+        resp.headers['Access-Control-Expose-Headers'] = 'Content-Disposition'
+        return resp

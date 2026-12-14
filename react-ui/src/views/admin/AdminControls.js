@@ -8,13 +8,12 @@ import {
     Paper,
 } from '@material-ui/core';
 import { makeStyles } from '@material-ui/styles';
-import { IconTrash, IconMapPin, IconPackage, IconCurrentLocation, IconUsers, IconX } from '@tabler/icons';
+import { IconTrash, IconMapPin, IconCurrentLocation, IconUsers, IconX } from '@tabler/icons';
 
 import DeleteUploads from './tabs/DeleteUploads';
 import DeleteOrders from './tabs/DeleteOrders';
 import CancelPicklist from './tabs/CancelPicklist';
 import DealerTownUpload from './tabs/DealerTownUpload';
-import ProductMasterUpload from './tabs/ProductMasterUpload';
 import DealerAdmin from './tabs/DealerAdmin';
 import UserManagement from './tabs/UserManagement';
 
@@ -55,12 +54,6 @@ const TABS = [
         label:     'Dealer Town Master',
         icon:      <IconMapPin size={16} />,
         component: DealerTownUpload,
-    },
-    {
-        id:        'product-master',
-        label:     'Product Master',
-        icon:      <IconPackage size={16} />,
-        component: ProductMasterUpload,
     },
     {
         id:        'dealers',

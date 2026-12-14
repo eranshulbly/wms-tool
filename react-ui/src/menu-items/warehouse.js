@@ -1,8 +1,8 @@
 // Order Tracking menu group — order upload, invoicing, and the manage/track table.
 
-import { IconFileUpload, IconTable, IconDashboard, IconClipboardList, IconFileDownload, IconChecklist } from '@tabler/icons';
+import { IconFileUpload, IconTable, IconDashboard, IconClipboardList, IconChecklist } from '@tabler/icons';
 
-const icons = { IconFileUpload, IconTable, IconDashboard, IconClipboardList, IconFileDownload, IconChecklist };
+const icons = { IconFileUpload, IconTable, IconDashboard, IconClipboardList, IconChecklist };
 
 // ==============================|| ORDER TRACKING MENU ITEMS ||============================== //
 
@@ -30,11 +30,11 @@ const warehouse = {
             breadcrumbs: false
         },
         {
-            id: 'download-dms',
-            title: 'Download DMS Input',
+            id: 'upload-orders',
+            title: 'Upload Orders',
             type: 'item',
-            url: '/warehouse/download-dms',
-            icon: icons.IconFileDownload,
+            url: '/warehouse/upload-orders',
+            icon: icons.IconFileUpload,
             breadcrumbs: false
         },
         {
@@ -51,14 +51,6 @@ const warehouse = {
             title: 'Upload IRN Invoices',
             type: 'item',
             url: '/warehouse/upload-irn-invoices',
-            icon: icons.IconFileUpload,
-            breadcrumbs: false
-        },
-        {
-            id: 'upload-orders',
-            title: 'Upload Orders',
-            type: 'item',
-            url: '/warehouse/upload-orders',
             icon: icons.IconFileUpload,
             breadcrumbs: false
         },

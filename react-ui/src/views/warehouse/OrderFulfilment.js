@@ -16,8 +16,9 @@ import {
   TextField,
   Typography,
 } from '@material-ui/core';
-import { IconChevronDown, IconChevronRight } from '@tabler/icons';
-import { getOrderFulfilment, setOrderHold, setOrderMark } from '../../services/orderFulfilmentService';
+import { IconChevronDown, IconChevronRight, IconFileDownload } from '@tabler/icons';
+import { downloadChallan, getOrderFulfilment, setOrderHold, setOrderMark } from '../../services/orderFulfilmentService';
+import { readBlobError } from '../../services/orderService';
 import { getDealerSalesStatus } from '../../services/dealerSalesService';
 import { getFeedStatus } from '../../services/tatCheckService';
 import { FEEDS, UploadRow } from '../dms-uploads/DmsFeedUpload';
@@ -211,6 +212,27 @@ const OrderFulfilment = () => {
   const mark = (o, on) => act(o, () => setOrderMark(o.order_id, on), on ? 'Could not mark the order.' : 'Could not unmark the order.');
   const toggleOpen = (id) => setOpen((x) => ({ ...x, [id]: !x[id] }));
 
+  // One dealer's fulfillable lines (all its orders) as the DMS challan's item table.
+  const challan = (d) => {
+    setBusy(`challan-${d.outlet_id}`);
+    setError('');
+    downloadChallan(d.outlet_id)
+      .then(({ blob, filename }) => {
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+      })
+      .catch(async (e) => setError((await readBlobError(e)) || 'Could not make the challan.'))
+      .finally(() => setBusy(''));
+  };
+  // A dealer has something to send when an order of it is full, partly fillable or marked.
+  const canSend = (d) => d.full > 0 || d.partial > 0 || marked.some((m) => m.dealer.outlet_id === d.outlet_id);
+
   const toggle = (k) => setShow((s) => (s.includes(k) ? s.filter((x) => x !== k) : [...s, k]));
   const counts = report?.counts || {};
   const COLS = 8;
@@ -387,6 +409,20 @@ const OrderFulfilment = () => {
                           <Typography variant="body2" color="textSecondary">
                             {d.district}
                           </Typography>
+                          {canSend(d) && (
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              sx={{ ml: 'auto' }}
+                              disabled={busy === `challan-${d.outlet_id}`}
+                              startIcon={
+                                busy === `challan-${d.outlet_id}` ? <CircularProgress size={14} /> : <IconFileDownload size={16} />
+                              }
+                              onClick={() => challan(d)}
+                            >
+                              Challan PDF
+                            </Button>
+                          )}
                         </Box>
                         <WarningLine w={d.warning} />
                       </TableCell>
