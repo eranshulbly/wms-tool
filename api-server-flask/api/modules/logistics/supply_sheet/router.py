@@ -7,7 +7,7 @@ Supply Sheet routes:
   POST /api/supply-sheet/generate              — generate PDF supply sheet
   GET  /api/supply-sheet/pending-dealers       — dealers with Dispatch Ready invoices on no sheet
   GET  /api/supply-sheet/pending-invoices      — ?dealer_key= that dealer's such invoices
-  POST /api/supply-sheet/dealer-sheet          — {potential_order_ids, preview}: the dealer's
+  POST /api/supply-sheet/dealer-sheet          — {potential_order_ids, cases, preview}: the dealer's
                                                  sheet; not a preview → numbered, dispatched
   POST /api/supply-sheet/irn-upload            — IRN'd invoice(s): close picking → Dispatch Ready
                                                  (form field expected_invoice: only that invoice)
@@ -865,7 +865,7 @@ class SupplySheetPendingInvoices(Resource):
 
 @rest_api.route('/api/supply-sheet/dealer-sheet')
 class SupplySheetDealerSheet(Resource):
-    """JSON {potential_order_ids: [...], preview: bool}. Preview: the PDF, nothing changes.
+    """JSON {potential_order_ids: [...], cases: {potential_order_id: n}, preview: bool}. Preview: the PDF, nothing changes.
     Otherwise the sheet is numbered, its invoices recorded and their orders dispatched."""
 
     @token_required
@@ -880,11 +880,12 @@ class SupplySheetDealerSheet(Resource):
         data = request.get_json(silent=True) or {}
         try:
             if data.get('preview'):
-                name, pdf = dealer_sheet.preview(company_ids, data.get('potential_order_ids'))
+                name, pdf = dealer_sheet.preview(company_ids, data.get('potential_order_ids'),
+                                                 data.get('cases'))
                 number = None
             else:
                 name, pdf, number = dealer_sheet.make(company_ids, data.get('potential_order_ids'),
-                                                      getattr(current_user, 'id', None))
+                                                      data.get('cases'), getattr(current_user, 'id', None))
         except dealer_sheet.DealerSheetError as e:
             return {'success': False, 'msg': str(e)}, 409
         except (TypeError, ValueError):

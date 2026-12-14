@@ -77,12 +77,17 @@ export const getPendingSheetInvoices = (dealerKey) =>
   api.get('supply-sheet/pending-invoices', { params: { dealer_key: dealerKey } }).then((res) => res.data);
 
 /**
- * The dealer's supply sheet for the chosen invoices, as { blob, filename, sheetNumber }.
+ * The dealer's supply sheet for the chosen invoices, as { blob, filename, sheetNumber };
+ * cases: { potential_order_id: cases typed for that invoice }.
  * preview=true changes nothing; otherwise the sheet is numbered and the orders dispatched.
  */
-export const makeDealerSheet = (potentialOrderIds, preview) =>
+export const makeDealerSheet = (potentialOrderIds, cases, preview) =>
   api
-    .post('supply-sheet/dealer-sheet', { potential_order_ids: potentialOrderIds, preview: !!preview }, { responseType: 'blob' })
+    .post(
+      'supply-sheet/dealer-sheet',
+      { potential_order_ids: potentialOrderIds, cases, preview: !!preview },
+      { responseType: 'blob' }
+    )
     .then((res) => {
       const disposition = res.headers['content-disposition'] || '';
       const match = /filename[^;=\n]*=(?:"?)([^";\n]*)/.exec(disposition);

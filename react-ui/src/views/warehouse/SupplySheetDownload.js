@@ -1,8 +1,9 @@
 // Supply Sheet — one sheet for the chosen invoices of one dealer.
 //
 // 1. Dealer: only dealers with IRN'd (Dispatch Ready) invoices that are on no supply sheet yet.
-// 2. Invoices: that dealer's such invoices; tick the ones going on this sheet.
-// 3. Preview: the sheet as it will be (nothing changes).
+// 2. Invoices: that dealer's such invoices; tick the ones going on this sheet and type
+//    the cases of each.
+// 3. Preview (once every chosen invoice has its cases): the sheet as it will be; nothing changes.
 // 4. Download: the sheet gets its number, and its invoices are marked dispatched (Completed).
 
 import React, { useCallback, useEffect, useState } from 'react';
@@ -62,6 +63,7 @@ const SupplySheetDownload = () => {
   const [invoices, setInvoices] = useState([]);
   const [invoicesLoading, setInvoicesLoading] = useState(false);
   const [selected, setSelected] = useState([]); // potential_order_id[]
+  const [cases, setCases] = useState({}); // potential_order_id -> typed cases
   const [previewUrl, setPreviewUrl] = useState(null);
   const [previewing, setPreviewing] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -103,6 +105,7 @@ const SupplySheetDownload = () => {
       clearPreview();
       setInvoices([]);
       setSelected([]);
+      setCases({});
       if (!d) return;
       setInvoicesLoading(true);
       try {
@@ -130,6 +133,11 @@ const SupplySheetDownload = () => {
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   };
 
+  const setCase = (id, value) => {
+    clearPreview();
+    setCases((c) => ({ ...c, [id]: value.replace(/[^0-9]/g, '').slice(0, 4) }));
+  };
+
   const toggleAll = () => {
     clearPreview();
     setSelected((s) => (s.length === invoices.length ? [] : invoices.map((i) => i.potential_order_id)));
@@ -138,7 +146,7 @@ const SupplySheetDownload = () => {
   const preview = async () => {
     setPreviewing(true);
     try {
-      const { blob } = await makeDealerSheet(selected, true);
+      const { blob } = await makeDealerSheet(selected, cases, true);
       clearPreview();
       setPreviewUrl(window.URL.createObjectURL(blob));
     } catch (e) {
@@ -152,13 +160,14 @@ const SupplySheetDownload = () => {
     setConfirmOpen(false);
     setMaking(true);
     try {
-      const out = await makeDealerSheet(selected, false);
+      const out = await makeDealerSheet(selected, cases, false);
       saveBlob(out);
       notify(`Supply sheet ${out.sheetNumber || ''} downloaded — ${selected.length} invoice(s) marked dispatched.`);
       clearPreview();
       setDealer(null);
       setInvoices([]);
       setSelected([]);
+      setCases({});
       loadDealers();
     } catch (e) {
       notify((await readBlobError(e)) || 'Could not make the supply sheet.', 'error');
@@ -169,6 +178,8 @@ const SupplySheetDownload = () => {
 
   const chosen = invoices.filter((i) => selected.includes(i.potential_order_id));
   const chosenValue = chosen.reduce((t, i) => t + (i.invoice_value || 0), 0);
+  const casesMissing = chosen.filter((i) => !/^\d+$/.test(cases[i.potential_order_id] || ''));
+  const chosenCases = chosen.reduce((t, i) => t + (Number(cases[i.potential_order_id]) || 0), 0);
 
   return (
     <MainCard title="Supply Sheet">
@@ -257,7 +268,9 @@ const SupplySheetDownload = () => {
                           <TableCell>Order No</TableCell>
                           <TableCell>Invoice Date</TableCell>
                           <TableCell align="right">Invoice Value</TableCell>
-                          <TableCell align="right">Cases</TableCell>
+                          <TableCell align="right" sx={{ width: 120 }}>
+                            Cases
+                          </TableCell>
                         </TableRow>
                       </TableHead>
                       <TableBody>
@@ -275,7 +288,17 @@ const SupplySheetDownload = () => {
                             <TableCell>{i.order_number}</TableCell>
                             <TableCell>{fmtDate(i.invoice_date)}</TableCell>
                             <TableCell align="right">{fmtMoney(i.invoice_value)}</TableCell>
-                            <TableCell align="right">{i.cases || '-'}</TableCell>
+                            <TableCell align="right" onClick={(e) => e.stopPropagation()}>
+                              <TextField
+                                size="small"
+                                value={cases[i.potential_order_id] || ''}
+                                onChange={(e) => setCase(i.potential_order_id, e.target.value)}
+                                disabled={!selected.includes(i.potential_order_id)}
+                                error={selected.includes(i.potential_order_id) && !cases[i.potential_order_id]}
+                                placeholder="Cases"
+                                inputProps={{ inputMode: 'numeric', style: { textAlign: 'right', width: 60 } }}
+                              />
+                            </TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
@@ -287,12 +310,12 @@ const SupplySheetDownload = () => {
                   <Box display="flex" gap={1} alignItems="center" mt={2} flexWrap="wrap">
                     <Typography variant="body2" sx={{ flexGrow: 1 }}>
                       {chosen.length} of {invoices.length} invoice{invoices.length === 1 ? '' : 's'} chosen ·{' '}
-                      {fmtMoney(chosenValue)}
+                      {fmtMoney(chosenValue)} · {chosenCases} case{chosenCases === 1 ? '' : 's'}
                     </Typography>
                     <Button
                       variant="outlined"
                       startIcon={previewing ? <CircularProgress size={16} /> : <IconEye size={18} />}
-                      disabled={!chosen.length || previewing || making}
+                      disabled={!chosen.length || casesMissing.length > 0 || previewing || making}
                       onClick={preview}
                     >
                       Preview
@@ -309,7 +332,9 @@ const SupplySheetDownload = () => {
                 )}
                 {invoices.length > 0 && chosen.length > 0 && !previewUrl && (
                   <Typography variant="caption" color="textSecondary" component="div" textAlign="right" mt={0.5}>
-                    Preview the sheet first — download opens after the preview.
+                    {casesMissing.length
+                      ? `Enter the cases for ${casesMissing.map((i) => i.invoice_number).join(', ')} to preview.`
+                      : 'Preview the sheet first — download opens after the preview.'}
                   </Typography>
                 )}
               </CardContent>
