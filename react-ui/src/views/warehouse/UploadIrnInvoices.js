@@ -59,11 +59,9 @@ const fmtWhen = (iso) => {
 
 const UploadIrnInvoices = () => {
   const inputRef = useRef(null);
-  const rowInputRef = useRef(null);
   const [waiting, setWaiting] = useState([]);
   const [waitingLoading, setWaitingLoading] = useState(true);
   const [waitSearch, setWaitSearch] = useState('');
-  const [rowFor, setRowFor] = useState(null); // the waiting invoice a row upload is for
   const [uploading, setUploading] = useState(false);
   const [results, setResults] = useState([]);
   const [sheets, setSheets] = useState([]);
@@ -123,17 +121,16 @@ const UploadIrnInvoices = () => {
     return () => clearTimeout(t);
   }, [search]);
 
-  // `expected`: the invoice a row's upload is for — the server refuses any other invoice.
-  const upload = async (picked, expected) => {
+  const upload = async (picked) => {
     if (!picked.length) return;
     const notPdf = picked.filter((f) => !/\.pdf$/i.test(f.name));
     if (notPdf.length) {
       notify(`Only PDF invoices can be uploaded — ${notPdf.map((f) => f.name).join(', ')} is not a PDF.`, 'error');
       return;
     }
-    setUploading(expected || true);
+    setUploading(true);
     try {
-      const data = await uploadIrnInvoices(picked, expected);
+      const data = await uploadIrnInvoices(picked);
       if (!data.success) {
         notify(data.msg || 'Upload failed.', 'error');
         return;
@@ -152,19 +149,6 @@ const UploadIrnInvoices = () => {
     const picked = Array.from(e.target.files || []);
     e.target.value = ''; // so picking the same file again still fires
     upload(picked);
-  };
-
-  const onPickRow = (e) => {
-    const picked = Array.from(e.target.files || []).slice(0, 1);
-    e.target.value = '';
-    const expected = rowFor;
-    setRowFor(null);
-    if (expected) upload(picked, expected);
-  };
-
-  const pickFor = (invoiceNumber) => {
-    setRowFor(invoiceNumber);
-    if (rowInputRef.current) rowInputRef.current.click();
   };
 
   const download = async (id) => {
@@ -207,7 +191,7 @@ const UploadIrnInvoices = () => {
                 startIcon={uploading === true ? <CircularProgress size={16} color="inherit" /> : <IconFileUpload size={18} />}
                 onClick={() => inputRef.current && inputRef.current.click()}
               >
-                {uploading === true ? 'Uploading…' : 'Upload several IRN invoice PDFs'}
+                {uploading === true ? 'Uploading…' : 'Upload IRN Invoice'}
               </Button>
 
               {results.length > 0 && (
@@ -244,7 +228,6 @@ const UploadIrnInvoices = () => {
         </Grid>
 
         <Grid item xs={12}>
-          <input ref={rowInputRef} type="file" accept="application/pdf,.pdf" hidden onChange={onPickRow} />
           <Box display="flex" gap={1} alignItems="center" mb={1}>
             <Typography variant="h4" style={{ flexGrow: 1 }}>
               Waiting for the IRN invoice{waiting.length ? ` (${waiting.length})` : ''}
@@ -279,7 +262,6 @@ const UploadIrnInvoices = () => {
                     <TableCell>Dealer</TableCell>
                     <TableCell align="right">Lines</TableCell>
                     <TableCell>Picklist downloaded</TableCell>
-                    <TableCell align="right" />
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -292,24 +274,6 @@ const UploadIrnInvoices = () => {
                       <TableCell>
                         {fmtWhen(w.issued_at)}
                         {w.issued_by ? ` · ${w.issued_by}` : ''}
-                      </TableCell>
-                      <TableCell align="right">
-                        <Button
-                          size="small"
-                          variant="contained"
-                          disableElevation
-                          disabled={!!uploading || !w.invoice_number}
-                          startIcon={
-                            uploading === w.invoice_number ? (
-                              <CircularProgress size={14} color="inherit" />
-                            ) : (
-                              <IconFileUpload size={16} />
-                            )
-                          }
-                          onClick={() => pickFor(w.invoice_number)}
-                        >
-                          Upload IRN invoice
-                        </Button>
                       </TableCell>
                     </TableRow>
                   ))}
