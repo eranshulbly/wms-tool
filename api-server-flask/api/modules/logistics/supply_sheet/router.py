@@ -6,6 +6,8 @@ Supply Sheet routes:
   GET  /api/supply-sheet/routes/<id>/dealers   — dealers for a route
   POST /api/supply-sheet/generate              — generate PDF supply sheet
   POST /api/supply-sheet/irn-upload            — IRN'd invoice(s): close picking, one sheet each
+                                                 (form field expected_invoice: only that invoice)
+  GET  /api/supply-sheet/awaiting-irn          — invoices whose picklist is out, waiting for the IRN
   GET  /api/supply-sheet/invoice-sheets        — the per-invoice supply sheets
   GET  /api/supply-sheet/invoice-sheets/<id>/pdf
 """
@@ -738,6 +740,10 @@ class SupplySheetIrnUpload(Resource):
         files = request.files.getlist('files') or request.files.getlist('file')
         if not files:
             return {'success': False, 'msg': 'choose the IRN\'d invoice PDF(s) to upload'}, 422
+        # Uploaded against one row of the waiting list: only that invoice may close.
+        expected = (request.form.get('expected_invoice') or '').strip() or None
+        if expected and len(files) != 1:
+            return {'success': False, 'msg': 'upload one PDF for this invoice'}, 422
         results = []
         for f in files[:50]:
             name = f.filename or 'invoice.pdf'
@@ -747,7 +753,8 @@ class SupplySheetIrnUpload(Resource):
                 continue
             try:
                 res = irn_close.close_with_irn(f.read(), name, company_ids,
-                                               getattr(current_user, 'id', None))
+                                               getattr(current_user, 'id', None),
+                                               expected_invoice=expected)
                 results.append({'file': name, 'ok': True, **res})
             except irn_close.IrnCloseError as e:
                 results.append({'file': name, 'ok': False, 'msg': str(e)})
@@ -756,6 +763,23 @@ class SupplySheetIrnUpload(Resource):
                 results.append({'file': name, 'ok': False,
                                 'msg': f'{name}: could not be processed ({e}) — nothing was changed.'})
         return {'success': True, 'results': results}, 200
+
+
+@rest_api.route('/api/supply-sheet/awaiting-irn')
+class SupplySheetAwaitingIrn(Resource):
+    """Invoices whose picklist has been downloaded and that wait for their IRN'd copy
+    (?search= invoice / order / dealer)."""
+
+    @token_required
+    @active_required
+    def get(self, current_user):
+        from api.modules.logistics.supply_sheet import irn_close
+        try:
+            company_ids = _irn_scope(current_user)
+        except CompanyAccessDenied as e:
+            return {'success': False, 'msg': str(e)}, 403
+        return {'success': True,
+                'invoices': irn_close.awaiting(company_ids, (request.args.get('search') or '').strip())}, 200
 
 
 @rest_api.route('/api/supply-sheet/invoice-sheets')

@@ -106,6 +106,7 @@ _ROLE_SCOPES = {
         # sheets' list and PDFs. (The dealer-wise Supply Sheet page stays out of reach.)
         ('POST', r'^/api/supply-sheet/irn-upload/?$'),
         ('GET',  r'^/api/supply-sheet/invoice-sheets/?$'),
+        ('GET',  r'^/api/supply-sheet/awaiting-irn/?$'),
         ('GET',  r'^/api/supply-sheet/invoice-sheets/\d+/pdf/?$'),
         # The warehouse/company pickers every one of those screens loads
         ('GET',  r'^/api/warehouses/?$'),

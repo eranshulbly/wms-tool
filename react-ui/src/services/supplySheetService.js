@@ -42,9 +42,11 @@ export const generateSupplySheet = (payload) =>
  * Dispatch Ready) and makes that invoice's supply sheet. One result per file:
  * { file, ok, status: 'closed' | 'already', sheet } or { file, ok: false, msg }.
  */
-export const uploadIrnInvoices = (files) => {
+export const uploadIrnInvoices = (files, expectedInvoice) => {
   const formData = new FormData();
   files.forEach((f) => formData.append('files', f));
+  // Uploaded against one waiting invoice: the server refuses a PDF of any other invoice.
+  if (expectedInvoice) formData.append('expected_invoice', expectedInvoice);
   return api
     .post('supply-sheet/irn-upload', formData, { headers: { 'Content-Type': 'multipart/form-data' } })
     .then((res) => res.data);
@@ -61,3 +63,7 @@ export const downloadInvoiceSheet = (id) =>
     const match = /filename[^;=\n]*=(?:"?)([^";\n]*)/.exec(disposition);
     return { blob: res.data, filename: match ? match[1].trim() : `supply_sheet_${id}.pdf` };
   });
+
+/** Invoices whose picklist has been downloaded, waiting for their IRN'd copy. */
+export const getAwaitingIrn = (search) =>
+  api.get('supply-sheet/awaiting-irn', { params: search ? { search } : {} }).then((res) => res.data);

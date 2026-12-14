@@ -98,12 +98,14 @@ def _cases(potential_order_id):
     return sum(l['cases'] or 0 for l in lines)
 
 
-def close_with_irn(data, filename, company_ids, user_id, parse=None):
+def close_with_irn(data, filename, company_ids, user_id, parse=None, expected_invoice=None):
     """Close the picking of the invoice in this IRN'd PDF and make its supply sheet.
 
     `data` the PDF's bytes. Returns {status: 'closed' | 'already', sheet: {...}}:
     'already' when this invoice's picking was closed before (its sheet is returned, nothing
     changes). Raises IrnCloseError, with nothing changed, when it cannot close.
+    `expected_invoice`: the invoice the user uploaded this against (a row of the waiting
+    list); a PDF of any other invoice is refused rather than closing the wrong one.
     """
     from api.modules.fulfillment.invoice import tax_invoice_parser as T
     from api.modules.fulfillment.order.models import OrderState
@@ -118,6 +120,9 @@ def close_with_irn(data, filename, company_ids, user_id, parse=None):
         raise IrnCloseError(f'{filename}: could not read this PDF ({e})')
 
     inv_no = doc['invoice_number']
+    if expected_invoice and str(expected_invoice).strip().upper() != str(inv_no or '').strip().upper():
+        raise IrnCloseError(f'{filename} is invoice {inv_no}, not {expected_invoice} — choose the '
+                            f'IRN\'d copy of {expected_invoice}. Nothing was changed.')
     if not doc.get('irn'):
         raise IrnCloseError(f'Invoice {inv_no} has no IRN on it — upload the invoice after it '
                             f'is IRN\'d.')
@@ -308,3 +313,43 @@ def sheet_pdf(supply_sheet_id, company_ids):
     }], sheet_date=r['created_at'].date() if r['created_at'] else None, order_type=False)
     safe = ''.join(ch if ch.isalnum() or ch in '-_.' else '_' for ch in r['invoice_number'])
     return f"supply_sheet_{r['sheet_number']}_{safe}.pdf", pdf
+
+
+def awaiting(company_ids, search=''):
+    """The invoices waiting for their IRN'd copy: picklist downloaded (order in Picking, its
+    picklist issued and not cancelled), oldest download first. One row per invoice."""
+    sql = """SELECT po.potential_order_id, po.vin_number, po.original_order_id, po.company_id,
+                    COALESCE(d.name, po.purchaser_name) AS dealer_name,
+                    (SELECT COUNT(*) FROM potential_order_product p
+                      WHERE p.potential_order_id = po.potential_order_id) AS n_lines,
+                    pi.issued_at, u.name AS issued_by
+               FROM potential_order po
+               JOIN picklist_issue pi ON pi.potential_order_id = po.potential_order_id
+                                     AND pi.status = 'issued'
+               LEFT JOIN dealer d ON d.dealer_id = po.dealer_id
+               LEFT JOIN users  u ON u.id = pi.issued_by
+              WHERE po.status = 'Picking'"""
+    params = []
+    if company_ids is not None:
+        if not company_ids:
+            return []
+        sql += f" AND po.company_id IN ({','.join(['%s'] * len(company_ids))})"
+        params += list(company_ids)
+    if search:
+        sql += " AND (po.vin_number LIKE %s OR po.original_order_id LIKE %s OR d.name LIKE %s OR po.purchaser_name LIKE %s)"
+        params += [f'%{search}%'] * 4
+    sql += " ORDER BY pi.issued_at ASC LIMIT 500"
+    rows = mysql_manager.execute_query(sql, tuple(params)) or []
+    seen, out = set(), []
+    for r in rows:
+        if r['potential_order_id'] in seen:
+            continue
+        seen.add(r['potential_order_id'])
+        out.append({'potential_order_id': r['potential_order_id'],
+                    'invoice_number': r['vin_number'] or '',
+                    'order_number': r['original_order_id'],
+                    'dealer_name': r['dealer_name'] or '',
+                    'line_count': r['n_lines'],
+                    'issued_at': r['issued_at'].isoformat() + 'Z' if r['issued_at'] else None,
+                    'issued_by': r['issued_by'] or ''})
+    return out
