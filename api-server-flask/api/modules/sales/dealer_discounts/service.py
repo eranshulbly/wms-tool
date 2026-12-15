@@ -89,7 +89,26 @@ def _settings(cid):
     return {r['outlet_id']: r for r in rows}
 
 
-def _dealer_out(o, s):
+def _executives(cid):
+    """Beat → its sales executives, from the executive beats kept on the Outstanding page
+    (bo_exec_beat), matched on beat name the way that page matches them."""
+    from api.modules.sales.beat_outstanding import rules as R
+    out = {}
+    for r in mysql_manager.execute_query(
+            'SELECT se_name, beat_name FROM bo_exec_beat WHERE company_id = %s ORDER BY se_name, id',
+            (cid,)) or []:
+        names = out.setdefault(R.name_match(r['beat_name']), [])
+        if r['se_name'] and r['se_name'] not in names:
+            names.append(r['se_name'])
+    return out
+
+
+def _executive_for(o, execs):
+    from api.modules.sales.beat_outstanding import rules as R
+    return ', '.join(execs.get(R.name_match(o['beat_name'] or ''), []))
+
+
+def _dealer_out(o, s, execs):
     cat = category_pct(o['outlet_category'])
     override = s.get('discount_pct') if s else None
     return {
@@ -97,6 +116,7 @@ def _dealer_out(o, s):
         'name': o['outlet_name'],
         'city': o['city'] or '',
         'beat_name': o['beat_name'] or '',
+        'sales_executive': _executive_for(o, execs),
         'category': o['outlet_category'] or '',
         'category_pct': _num(cat),
         'discount_override': override is not None,
@@ -110,12 +130,13 @@ def _dealer_out(o, s):
 def list_dealers(search=''):
     cid = company_id()
     settings = _settings(cid)
+    execs = _executives(cid)
     t = (search or '').strip().lower()
     out = []
     for o in _outlets(cid):
         if t and t not in f"{o['outlet_name']} {o['city']} {o['beat_name']} {o['outlet_category']}".lower():
             continue
-        out.append(_dealer_out(o, settings.get(o['outlet_id'])))
+        out.append(_dealer_out(o, settings.get(o['outlet_id']), execs))
     return out
 
 
@@ -143,7 +164,7 @@ def set_dealer(outlet_id, payload, user):
                                    updated_at = VALUES(updated_at)""",
         (cid, outlet['outlet_id'], outlet['outlet_name'][:255], disc, cash,
          (user or '')[:100], datetime.utcnow()), fetch=False)
-    return _dealer_out(outlet, _settings(cid).get(outlet['outlet_id']))
+    return _dealer_out(outlet, _settings(cid).get(outlet['outlet_id']), _executives(cid))
 
 
 # ── scheme discounts (SD % per product) ──────────────────────────────────────

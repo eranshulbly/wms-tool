@@ -97,6 +97,20 @@ const PctCell = ({ value, placeholder, onSave, disabled }) => {
   );
 };
 
+// Dealers table columns: what each column's filter box matches against.
+const DEALER_COLS = [
+  { key: 'name', label: 'Dealer', text: (x) => x.name },
+  { key: 'city', label: 'City', text: (x) => x.city },
+  { key: 'sales_executive', label: 'Sales Executive', text: (x) => x.sales_executive },
+  { key: 'discount_pct', label: 'Discount %', align: 'right', text: (x) => fmtPct(x.discount_pct) },
+  { key: 'cash_discount_pct', label: 'Cash Discount %', align: 'right', text: (x) => fmtPct(x.cash_discount_pct) },
+  {
+    key: 'updated',
+    label: 'Last changed',
+    text: (x) => (x.updated_at ? `${fmtWhen(x.updated_at)} ${x.updated_by || ''}` : '')
+  }
+];
+
 const UploadCard = ({ title, help, last, accept, busy, onFile }) => {
   const ref = useRef(null);
   return (
@@ -105,9 +119,11 @@ const UploadCard = ({ title, help, last, accept, busy, onFile }) => {
         <Typography variant="h5" gutterBottom>
           {title}
         </Typography>
-        <Typography variant="body2" color="textSecondary" sx={{ mb: 1.5 }}>
-          {help}
-        </Typography>
+        {help && (
+          <Typography variant="body2" color="textSecondary" sx={{ mb: 1.5 }}>
+            {help}
+          </Typography>
+        )}
         <Typography variant="body2" sx={{ mb: 1.5 }}>
           {last}
         </Typography>
@@ -139,7 +155,7 @@ const DealerDiscounts = () => {
   const [view, setView] = useState('dealers');
   const [dealers, setDealers] = useState([]);
   const [dealersLoading, setDealersLoading] = useState(true);
-  const [dealerSearch, setDealerSearch] = useState('');
+  const [dealerFilters, setDealerFilters] = useState({});
   const [products, setProducts] = useState([]);
   const [schemeLast, setSchemeLast] = useState(null);
   const [productsLoading, setProductsLoading] = useState(true);
@@ -249,9 +265,11 @@ const DealerDiscounts = () => {
     }
   };
 
-  const dq = dealerSearch.trim().toLowerCase();
-  const shownDealers = dq
-    ? dealers.filter((x) => `${x.name} ${x.city} ${x.beat_name} ${x.category}`.toLowerCase().includes(dq))
+  const activeFilters = DEALER_COLS.map((c) => [c, (dealerFilters[c.key] || '').trim().toLowerCase()]).filter(
+    ([, q]) => q
+  );
+  const shownDealers = activeFilters.length
+    ? dealers.filter((x) => activeFilters.every(([c, q]) => String(c.text(x) || '').toLowerCase().includes(q)))
     : dealers;
   const pq = productSearch.trim().toLowerCase();
   const shownProducts = pq
@@ -260,20 +278,13 @@ const DealerDiscounts = () => {
 
   return (
     <Box>
-      <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-        Discount % comes from each dealer&apos;s Outlet Category (Special Discount 44%, General Discount 42%; other
-        categories none) and can be set by hand for a dealer. Cash Discount % is set by hand. SD % is per product,
-        from the scheme file. Order uploads are not checked against these yet.
-      </Typography>
-
       <Grid container spacing={2} sx={{ mb: 2 }}>
         <Grid item xs={12} md={6}>
           <UploadCard
             title="Outlet Master"
-            help="The DMS Outlet Master export (.csv / .xlsx). The same upload as on the Outstanding page — one copy, shared. It replaces the dealer list."
             last={
               outletLast
-                ? `Last uploaded ${fmtWhen(outletLast.uploaded_on)} — ${outletLast.row_count} outlets (${outletLast.filename})`
+                ? `Last uploaded ${fmtWhen(outletLast.uploaded_on)} — ${outletLast.row_count} outlets`
                 : 'Not uploaded yet.'
             }
             accept=".csv,.xlsx,.xls"
@@ -284,10 +295,9 @@ const DealerDiscounts = () => {
         <Grid item xs={12} md={6}>
           <UploadCard
             title="Scheme Discount (SD %) by product"
-            help='A file with "Product Code" and the scheme discount column (e.g. "Schem Discount"; 0.07 or 7 both mean 7%). It replaces the list.'
             last={
               schemeLast
-                ? `Last uploaded ${fmtWhen(schemeLast.uploaded_on)} — ${schemeLast.products} products (${schemeLast.filename})`
+                ? `Last uploaded ${fmtWhen(schemeLast.uploaded_on)} — ${schemeLast.products} products`
                 : 'Not uploaded yet.'
             }
             accept=".xlsx,.xls,.csv"
@@ -321,13 +331,17 @@ const DealerDiscounts = () => {
       {view === 'dealers' && (
         <>
           <Box display="flex" gap={1} alignItems="center" mb={1}>
-            <TextField
-              size="small"
-              placeholder="Search dealer, city, beat or category"
-              value={dealerSearch}
-              onChange={(e) => setDealerSearch(e.target.value)}
-              sx={{ minWidth: 320 }}
-            />
+            {activeFilters.length > 0 && (
+              <>
+                <Typography variant="body2" color="textSecondary">
+                  {shownDealers.length} of {dealers.length} dealers
+                </Typography>
+                <Button size="small" onClick={() => setDealerFilters({})}>
+                  Clear filters
+                </Button>
+              </>
+            )}
+            <Box flexGrow={1} />
             <Button variant="outlined" startIcon={<IconRefresh size={18} />} onClick={loadDealers} disabled={dealersLoading}>
               Refresh
             </Button>
@@ -343,13 +357,21 @@ const DealerDiscounts = () => {
               <Table size="small" stickyHeader>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Dealer</TableCell>
-                    <TableCell>City</TableCell>
-                    <TableCell>Beat</TableCell>
-                    <TableCell>Outlet Category</TableCell>
-                    <TableCell align="right">Discount %</TableCell>
-                    <TableCell align="right">Cash Discount %</TableCell>
-                    <TableCell>Last changed</TableCell>
+                    {DEALER_COLS.map((c) => (
+                      <TableCell key={c.key} align={c.align || 'left'} sx={{ verticalAlign: 'top' }}>
+                        <Box sx={{ fontWeight: 600, mb: 0.5 }}>{c.label}</Box>
+                        <TextField
+                          size="small"
+                          variant="standard"
+                          placeholder="Search"
+                          value={dealerFilters[c.key] || ''}
+                          onChange={(e) => setDealerFilters((f) => ({ ...f, [c.key]: e.target.value }))}
+                          inputProps={{ style: { textAlign: c.align || 'left' } }}
+                          sx={{ minWidth: 80 }}
+                          fullWidth
+                        />
+                      </TableCell>
+                    ))}
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -357,8 +379,7 @@ const DealerDiscounts = () => {
                     <TableRow key={x.outlet_id} hover>
                       <TableCell sx={{ fontWeight: 600 }}>{x.name}</TableCell>
                       <TableCell>{x.city || '—'}</TableCell>
-                      <TableCell>{x.beat_name || '—'}</TableCell>
-                      <TableCell>{x.category || '—'}</TableCell>
+                      <TableCell>{x.sales_executive || '—'}</TableCell>
                       <TableCell align="right">
                         <Box display="flex" alignItems="center" justifyContent="flex-end" gap={0.5}>
                           {x.discount_override && (
