@@ -81,7 +81,7 @@ class OrderFulfilmentChallan(Resource):
         if not outlet_id:
             return {'success': False, 'msg': 'Choose the dealer.'}, 400
         name, rows = challan.build(svc.ebco_company_id(), outlet_id)
-        resp = make_response(challan.render_pdf(rows))
+        resp = make_response(challan.render_pdf(rows, name))
         resp.headers['Content-Type'] = 'application/pdf'
         resp.headers['Content-Disposition'] = f'attachment; filename={challan.filename(name)}'
         resp.headers['Access-Control-Expose-Headers'] = 'Content-Disposition'

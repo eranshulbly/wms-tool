@@ -77,7 +77,10 @@ def build(company_id, outlet_id):
         if r is None:
             r = rows[key] = {'sku_code': l['sku_code'], 'sku_name': l['sku_name'], 'gst_pct': gst,
                              'stock': total_stock.get(code, 0.0), 'qty': 0.0, 'uom': m.get('uom') or '',
-                             'rate': rate, 'discount': disc, 'amount': 0.0, 'gst_amount': 0.0}
+                             'rate': rate, 'discount': disc, 'amount': 0.0, 'gst_amount': 0.0,
+                             'order_ids': []}
+        if o['order_id'] not in r['order_ids']:
+            r['order_ids'].append(o['order_id'])
         r['qty'] += l['fill']
         amount = l['fill'] * rate * (1 - disc / 100.0)
         r['amount'] += amount
@@ -93,14 +96,15 @@ def _q(v):
     return f'{v:,.0f}' if float(v) == int(v) else f'{v:,.3f}'.rstrip('0').rstrip('.')
 
 
-def render_pdf(rows):
-    """The item table, alone, on A4: Sr. No, Item No., Item Name and Quantity, then the
-    total quantity. A SKU on two rows of `rows` (two discounts) prints once, summed."""
+def render_pdf(rows, dealer=''):
+    """On A4: the dealer's name and the order id(s) on top, then the item table — Sr. No,
+    Item No., Item Name and Quantity — and the total quantity. A SKU on two rows of `rows`
+    (two discounts) prints once, summed."""
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import mm
-    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph
+    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
 
     cell = ParagraphStyle('c', fontName='Helvetica', fontSize=9, leading=11)
     head = ParagraphStyle('h', fontName='Helvetica-Bold', fontSize=9, leading=11, alignment=1)
@@ -113,6 +117,17 @@ def render_pdf(rows):
         if it is None:
             it = items[key] = {'sku_code': r['sku_code'], 'sku_name': r['sku_name'], 'qty': 0.0}
         it['qty'] += r['qty']
+
+    order_ids = []
+    for r in rows:
+        for oid in r.get('order_ids') or []:
+            if oid not in order_ids:
+                order_ids.append(oid)
+    top = ParagraphStyle('t', fontName='Helvetica', fontSize=11, leading=15)
+    heading = [Paragraph(f'<b>Dealer:</b> {esc(dealer)}', top),
+               Paragraph(f'<b>Order ID{"s" if len(order_ids) > 1 else ""}:</b> '
+                         + esc(', '.join(str(o) for o in order_ids)), top),
+               Spacer(1, 4 * mm)]
 
     data = [[Paragraph(c, head) for c in ('Sr. No', 'Item No.', 'Item Name', 'Quantity')]]
     for i, r in enumerate(items.values(), 1):
@@ -138,7 +153,7 @@ def render_pdf(rows):
     ]))
     buf = io.BytesIO()
     SimpleDocTemplate(buf, pagesize=A4, leftMargin=10 * mm, rightMargin=10 * mm,
-                      topMargin=10 * mm, bottomMargin=10 * mm, title='Order Challan').build([table])
+                      topMargin=10 * mm, bottomMargin=10 * mm, title='Order Challan').build(heading + [table])
     return buf.getvalue()
 
 
