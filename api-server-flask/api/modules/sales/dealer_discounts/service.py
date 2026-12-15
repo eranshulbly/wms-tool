@@ -12,7 +12,11 @@ one copy shared by every page that reads it). Its discounts:
   SD %             per product: the most Scheme Discount allowed on that product (the
                    scheme file, product_scheme_discount) — unless an SD % has been set
                    by hand for that dealer and product (dealer_product_sd), which is
-                   used instead, higher or lower, on that dealer's invoices only.
+                   used instead, higher or lower, on that dealer's invoices only. A row
+                   for product ALL_PRODUCTS ('*') is the dealer's SD % on every product
+                   it has no row of its own for, products added later included.
+                   Products can be added a scheme group at a time (PO Builder's
+                   SKU-to-scheme map, SG1, SG2, ...); each becomes a row of its own.
 
 Upload Orders checks every Tax Invoice against these (check.py), hand-set values first.
 """
@@ -31,6 +35,9 @@ CATEGORY_PCT = {
 }
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+
+# dealer_product_sd.product_code of a dealer's SD % on all products.
+ALL_PRODUCTS = '*'
 
 
 class DealerDiscountError(Exception):
@@ -202,6 +209,52 @@ def search_products(q, limit=20):
              'product_sd_pct': _num(r['sd_pct'])} for r in rows]
 
 
+def _scheme_id(cid):
+    """The latest SKU-to-scheme map (PO Builder's upload), or None."""
+    rows = mysql_manager.execute_query(
+        'SELECT MAX(id) AS id FROM dms_scheme WHERE company_id = %s', (cid,)) or []
+    return rows[0]['id'] if rows else None
+
+
+def scheme_groups():
+    """The scheme groups of the latest SKU-to-scheme map: scheme_no (SG1, ...), name,
+    category and how many products it has. In the map's order."""
+    cid = company_id()
+    sid = _scheme_id(cid)
+    if not sid:
+        return []
+    rows = mysql_manager.execute_query(
+        """SELECT g.scheme_no, g.name, g.category, COUNT(s.sku_code) AS n
+             FROM dms_scheme_group g
+             LEFT JOIN dms_scheme_sku s ON s.scheme_group_id = g.id AND s.scheme_id = g.scheme_id
+            WHERE g.scheme_id = %s
+            GROUP BY g.id, g.scheme_no, g.name, g.category
+            ORDER BY g.id""", (sid,)) or []
+    return [{'scheme_no': r['scheme_no'], 'name': ' '.join((r['name'] or '').split()),
+             'category': r['category'] or '', 'products': int(r['n'] or 0)} for r in rows]
+
+
+def scheme_group_products(scheme_no):
+    """The products of one scheme group: code, name and own SD %. Codes order."""
+    cid = company_id()
+    sid = _scheme_id(cid)
+    if not sid:
+        raise DealerDiscountError('No SKU-to-scheme map has been uploaded (PO Builder).')
+    rows = mysql_manager.execute_query(
+        """SELECT s.sku_code, i.description, p.sd_pct
+             FROM dms_scheme_group g
+             JOIN dms_scheme_sku s ON s.scheme_group_id = g.id AND s.scheme_id = g.scheme_id
+             LEFT JOIN dms_sku_master_item i
+                    ON i.master_id = (SELECT MAX(id) FROM dms_sku_master WHERE company_id = %s)
+                   AND i.sku_code = s.sku_code
+             LEFT JOIN product_scheme_discount p
+                    ON p.company_id = %s AND p.product_code = s.sku_code
+            WHERE g.scheme_id = %s AND g.scheme_no = %s
+            ORDER BY s.sku_code""", (cid, cid, sid, (scheme_no or '').strip())) or []
+    return [{'product_code': r['sku_code'], 'description': r['description'] or '',
+             'product_sd_pct': _num(r['sd_pct'])} for r in rows]
+
+
 def all_dealer_sd():
     """Every SD % set by hand, for every dealer: dealer, product, the product's own SD %
     beside it, who set it and when. Ordered by dealer, then product."""
@@ -215,7 +268,7 @@ def all_dealer_sd():
             WHERE d.company_id = %s""", (cid,)) or []
     outlets = {o['outlet_id']: o for o in _outlets(cid)}
     names = {}
-    codes = sorted({r['product_code'] for r in rows})
+    codes = sorted({r['product_code'] for r in rows} - {ALL_PRODUCTS})
     for k in range(0, len(codes), 500):
         chunk = codes[k:k + 500]
         names.update({r['sku_code'].upper(): r['description'] or '' for r in _master_items(
@@ -228,35 +281,56 @@ def all_dealer_sd():
             'dealer': o['outlet_name'] if o else f"Outlet {r['outlet_id']} (not in the Outlet Master)",
             'city': (o or {}).get('city') or '',
             'product_code': r['product_code'],
-            'description': names.get(r['product_code'].upper()) or r['scheme_description'] or '',
+            'all_products': r['product_code'] == ALL_PRODUCTS,
+            'description': ('Every product without an SD % of its own below'
+                            if r['product_code'] == ALL_PRODUCTS
+                            else names.get(r['product_code'].upper()) or r['scheme_description'] or ''),
             'sd_pct': float(r['sd_pct']),
             'product_sd_pct': _num(r['product_sd_pct']),
             'updated_by': r['updated_by'] or '',
             'updated_at': r['updated_at'].isoformat() + 'Z' if r['updated_at'] else None,
         })
-    out.sort(key=lambda x: (x['dealer'].casefold(), x['product_code']))
+    out.sort(key=lambda x: (x['dealer'].casefold(), not x['all_products'], x['product_code']))
     return out
 
 
-def _product_code(cid, code):
-    """The product's code as the SKU master (else the scheme file) writes it."""
-    code = (code or '').strip()
-    if not code:
-        raise DealerDiscountError('Choose a product.')
-    found = _master_items(cid, 'i.sku_code = %s', (code, ''), 1)
-    if found:
-        return found[0]['sku_code']
-    listed = mysql_manager.execute_query(
-        'SELECT product_code FROM product_scheme_discount WHERE company_id = %s AND product_code = %s',
-        (cid, code)) or []
-    if not listed:
-        raise DealerDiscountError(f'{code} is not in the SKU master or the scheme file.')
-    return listed[0]['product_code']
+def _product_codes(cid, wanted):
+    """Each code as the SKU master (else the scheme file) writes it, in the order given,
+    each once. ALL_PRODUCTS passes as it is. Any code in neither: refused, naming it."""
+    keys = []
+    for c in wanted:
+        c = str(c or '').strip()
+        if c and c.upper() not in [k.upper() for k in keys]:
+            keys.append(c)
+    if not keys:
+        raise DealerDiscountError('Choose at least one product.')
+    found = {ALL_PRODUCTS: ALL_PRODUCTS}
+    rest = [k for k in keys if k != ALL_PRODUCTS]
+    for k in range(0, len(rest), 500):
+        chunk = rest[k:k + 500]
+        marks = ','.join(['%s'] * len(chunk))
+        for r in _master_items(cid, f'i.sku_code IN ({marks})', (*chunk, ''), 5000):
+            found.setdefault(r['sku_code'].upper(), r['sku_code'])
+        left = [c for c in chunk if c.upper() not in found]
+        if left:
+            for r in mysql_manager.execute_query(
+                    f"""SELECT product_code FROM product_scheme_discount
+                         WHERE company_id = %s AND product_code IN ({','.join(['%s'] * len(left))})""",
+                    (cid, *left)) or []:
+                found.setdefault(r['product_code'].upper(), r['product_code'])
+    unknown = [k for k in keys if k != ALL_PRODUCTS and k.upper() not in found]
+    if unknown:
+        raise DealerDiscountError(
+            f"{', '.join(unknown[:5])}{' and more' if len(unknown) > 5 else ''} "
+            f"{'is' if len(unknown) == 1 else 'are'} not in the SKU master or the scheme file. "
+            f"Nothing was saved.")
+    return [found[ALL_PRODUCTS] if k == ALL_PRODUCTS else found[k.upper()] for k in keys]
 
 
 def add_dealer_sd(outlet_id, product_codes, sd_pct, user):
     """Set one SD % for a dealer on one or more products (adding them, or changing the %
-    of those already set). All or nothing: one unknown product and nothing is saved."""
+    of those already set). ALL_PRODUCTS among them sets the dealer's SD % on every
+    product. All or nothing: one unknown product and nothing is saved."""
     cid = company_id()
     outlet = _outlet(cid, outlet_id)
     if not isinstance(product_codes, list) or not product_codes:
@@ -264,11 +338,7 @@ def add_dealer_sd(outlet_id, product_codes, sd_pct, user):
     pct = _pct(sd_pct, 'SD %')
     if pct is None:
         raise DealerDiscountError('Enter the SD %.')
-    codes = []
-    for c in product_codes:
-        code = _product_code(cid, c)
-        if code not in codes:
-            codes.append(code)
+    codes = _product_codes(cid, product_codes)
     now, who = datetime.utcnow(), (user or '')[:100]
     with mysql_manager.get_cursor() as cur:
         cur.executemany(

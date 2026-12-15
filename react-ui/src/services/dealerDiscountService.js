@@ -34,3 +34,11 @@ export const setDealerSd = (outletId, productCode, sdPct) =>
   data(api.put('dealer-discounts/dealer-sd', { outlet_id: outletId, product_code: productCode, sd_pct: sdPct }));
 
 export const searchDiscountProducts = (search) => data(api.get('dealer-discounts/products', { params: { search } }));
+
+// Product code meaning "all products" for a dealer's SD %.
+export const ALL_PRODUCTS = '*';
+
+// Scheme groups (SG1, ...) of PO Builder's SKU-to-scheme map, and one group's products.
+export const getSchemeGroups = () => data(api.get('dealer-discounts/scheme-groups'));
+export const getSchemeGroupProducts = (schemeNo) =>
+  data(api.get(`dealer-discounts/scheme-groups/${encodeURIComponent(schemeNo)}/products`));

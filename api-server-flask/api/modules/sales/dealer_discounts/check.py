@@ -76,9 +76,10 @@ def _sd_limits(cid, codes):
 
 
 def _dealer_sd(cid, outlet_id, codes):
-    """{CODE: SD %} set by hand for this dealer — used instead of the product's own."""
-    if not codes:
-        return {}
+    """{CODE: SD %} set by hand for this dealer — used instead of the product's own.
+    Key '*' (ALL_PRODUCTS) is its SD % on every product without a row of its own."""
+    from api.modules.sales.dealer_discounts.service import ALL_PRODUCTS
+    codes = [*codes, ALL_PRODUCTS]
     marks = ', '.join(['%s'] * len(codes))
     rows = mysql_manager.execute_query(
         f"""SELECT product_code, sd_pct FROM dealer_product_sd
@@ -149,6 +150,8 @@ def check_invoice_discounts(df, company_id):
         key = code.upper()
         if key in dealer_sd:
             limit, why = dealer_sd[key], f'at most {_pct_txt(dealer_sd[key])} (set for this dealer)'
+        elif '*' in dealer_sd:
+            limit, why = dealer_sd['*'], f'at most {_pct_txt(dealer_sd["*"])} (set for this dealer, all products)'
         elif key in sd_limits:
             limit, why = sd_limits[key], f'at most {_pct_txt(sd_limits[key])}'
         else:

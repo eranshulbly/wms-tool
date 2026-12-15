@@ -8,11 +8,15 @@
                                                     category's; Cash: none)
   GET  /api/dealer-discounts/dealer-sd              every SD % set by hand, dealer x product
   POST /api/dealer-discounts/dealer-sd              {outlet_id, product_codes[], sd_pct} —
-                                                    one % for a dealer on several products
+                                                    one % for a dealer on several products;
+                                                    product code '*' is all products
   PUT  /api/dealer-discounts/dealer-sd              {outlet_id, product_code, sd_pct} — a %
                                                     or null (removed: the product's SD %)
   GET  /api/dealer-discounts/products               ?search= — SKU master products, with
                                                     their own SD %
+  GET  /api/dealer-discounts/scheme-groups          scheme groups (SG1, ...) of PO Builder's
+                                                    SKU-to-scheme map, with product counts
+  GET  /api/dealer-discounts/scheme-groups/<no>/products  one group's products, own SD %
   GET  /api/dealer-discounts/schemes                ?search= — SD % per product, and the
                                                     last scheme upload
   POST /api/dealer-discounts/schemes/upload         form field file — replaces the SD %
@@ -97,6 +101,20 @@ class DealerDiscountProducts(Resource):
     @_admin
     def get(self, current_user):
         return {'success': True, 'products': svc.search_products(request.args.get('search') or '')}, 200
+
+
+@rest_api.route(f'{BASE}/scheme-groups')
+class DealerDiscountSchemeGroups(Resource):
+    @_admin
+    def get(self, current_user):
+        return {'success': True, 'groups': svc.scheme_groups()}, 200
+
+
+@rest_api.route(f'{BASE}/scheme-groups/<string:scheme_no>/products')
+class DealerDiscountSchemeGroupProducts(Resource):
+    @_admin
+    def get(self, current_user, scheme_no):
+        return {'success': True, 'products': svc.scheme_group_products(scheme_no)}, 200
 
 
 @rest_api.route(f'{BASE}/schemes')
