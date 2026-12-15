@@ -25,6 +25,12 @@ class OrderUploadService(BaseUploadService):
     upload_type = 'orders'
     required_columns = ['Sales Order #']
 
+    def before_processing(self, df, context: dict):
+        # A Tax Invoice billed with discounts other than those set in Dealer Discounts is
+        # refused before anything is written (Ebco only — see dealer_discounts/check.py).
+        from api.modules.sales.dealer_discounts.check import check_invoice_discounts
+        return check_invoice_discounts(df, context.get('company_id'))
+
     def process_dataframe(self, df, context: dict) -> dict:
         clear_dealer_cache()
         company_id = context.get('company_id')

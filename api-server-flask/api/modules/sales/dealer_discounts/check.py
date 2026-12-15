@@ -1,0 +1,159 @@
+"""Upload Orders: is a Tax Invoice billed with the discounts set in Dealer Discounts?
+
+Checked before anything is written (OrderUploadService.before_processing); a wrong
+invoice is refused whole, so the operator fixes it in the DMS and uploads it again before
+its picklist can be printed.
+
+  Discount %       every line must be exactly the dealer's Discount % (set by hand, else
+                   its Outlet Category's). A dealer with none set is refused: the admin
+                   has to set it first.
+  SD %             every line at most its product's SD % (the scheme file); a product not
+                   in that file may have none.
+  Cash Discount %  the invoice's Cash Discount, as a % of its Total, must be the dealer's
+                   Cash Discount % — none set means none may be given.
+
+The dealer is found in the Outlet Master by the buyer's GSTIN, else by name. Ebco only:
+Dealer Discounts is Ebco's, so other companies' uploads pass through unchecked.
+"""
+import logging
+
+from api.shared.db_manager import mysql_manager
+
+logger = logging.getLogger(__name__)
+
+_PCT_TOL = 0.005          # printed % are two decimals at most
+_CD_AMOUNT_TOL = 1.0      # rupees: the Cash Discount amount is rounded on the invoice
+
+
+def _f(v, default=0.0):
+    try:
+        if v is None or v == '':
+            return default
+        x = float(v)
+        return default if x != x else x          # NaN from an empty DataFrame cell
+    except (TypeError, ValueError):
+        return default
+
+
+def _s(v):
+    if v is None:
+        return ''
+    s = str(v).strip()
+    return '' if s.lower() == 'nan' else s
+
+
+def _pct_txt(v):
+    return f'{v:g}%' if v is not None else 'not set'
+
+
+def _find_dealer(cid, gstin, name):
+    from api.modules.sales.beat_outstanding import parser as P
+    rows = mysql_manager.execute_query(
+        """SELECT outlet_id, outlet_name, gstin, outlet_category FROM bo_outlet
+            WHERE company_id = %s AND outlet_id <> ''""", (cid,)) or []
+    g = gstin.upper()
+    by_gstin = [r for r in rows if g and (r['gstin'] or '').strip().upper() == g]
+    key = P.name_key(name)
+    by_name = [r for r in rows if key and P.name_key(r['outlet_name']) == key]
+    if len({r['outlet_id'] for r in by_gstin}) == 1:
+        return by_gstin[0]
+    if by_gstin:                                   # one GSTIN, several outlets: the name decides
+        named = [r for r in by_gstin if r in by_name]
+        return named[0] if named else by_gstin[0]
+    return by_name[0] if by_name else None
+
+
+def _sd_limits(cid, codes):
+    if not codes:
+        return {}
+    marks = ', '.join(['%s'] * len(codes))
+    rows = mysql_manager.execute_query(
+        f"""SELECT product_code, sd_pct FROM product_scheme_discount
+             WHERE company_id = %s AND product_code IN ({marks})""",
+        (cid, *codes)) or []
+    return {r['product_code'].strip().upper(): float(r['sd_pct']) for r in rows}
+
+
+def _refuse(msg, issues=None):
+    return ({'success': False, 'msg': msg, 'discount_issues': issues or [],
+             'processed_count': 0, 'error_count': 0}, 400)
+
+
+def check_invoice_discounts(df, company_id):
+    """None when the file is fine (or not checked); else the refusal response."""
+    if df is None or df.empty or 'Source Doc' not in df.columns:
+        return None
+    from api.modules.sales.dealer_discounts import service as dd
+    try:
+        cid = dd.company_id()
+    except Exception:
+        return None                                # no Ebco company here: nothing to check
+    if company_id is None or int(company_id) != int(cid):
+        return None
+    inv = df[df['Source Doc'] == 'tax_invoice']
+    if inv.empty:
+        return None
+
+    first = inv.iloc[0]
+    invoice_no = _s(first.get('Invoice #'))
+    party = _s(first.get('Account Name'))
+    gstin = _s(first.get('Code'))
+
+    dealer = _find_dealer(cid, gstin, party)
+    if not dealer:
+        return _refuse(
+            f'Invoice {invoice_no}: the dealer {party or "(no name)"}'
+            f'{f" (GSTIN {gstin})" if gstin else ""} is not in the Outlet Master, so its '
+            f'discounts cannot be checked. Upload the latest Outlet Master in Dealer Discounts '
+            f'and try again — nothing was uploaded.')
+
+    setting = dd._settings(cid).get(dealer['outlet_id']) or {}
+    override = setting.get('discount_pct')
+    expected_disc = (float(override) if override is not None
+                     else dd.category_pct(dealer['outlet_category']))
+    if expected_disc is None:
+        return _refuse(
+            f'Invoice {invoice_no}: no Discount % is set for {dealer["outlet_name"]} in Dealer '
+            f'Discounts, so the invoice cannot be checked. Ask the admin to set the correct '
+            f'Discount % for this dealer, then upload again — nothing was uploaded.')
+    expected_disc = float(expected_disc)
+    cd_set = setting.get('cash_discount_pct')
+    expected_cd = float(cd_set) if cd_set is not None else 0.0
+
+    codes = sorted({_s(c).upper() for c in inv['Part #'] if _s(c)})
+    sd_limits = _sd_limits(cid, codes)
+
+    issues = []
+    for _, r in inv.iterrows():
+        code = _s(r.get('Part #'))
+        desc = _s(r.get('Part Description'))
+        disc = _f(r.get('Discount %'))
+        sd = _f(r.get('SD %'))
+        if abs(disc - expected_disc) > _PCT_TOL:
+            issues.append({'item_code': code, 'item_name': desc, 'check': 'Discount %',
+                           'applied': round(disc, 2), 'allowed': f'must be {_pct_txt(expected_disc)}'})
+        limit = sd_limits.get(code.upper(), 0.0)
+        if sd > limit + _PCT_TOL:
+            issues.append({'item_code': code, 'item_name': desc, 'check': 'SD %',
+                           'applied': round(sd, 2),
+                           'allowed': (f'at most {_pct_txt(limit)}' if code.upper() in sd_limits
+                                       else 'none (product not in the SD % list)')})
+
+    total = sum(_f(a) for a in inv['Amount']) if 'Amount' in inv.columns else 0.0
+    cd_amount = abs(_f(first.get('Cash Discount')))
+    expected_cd_amount = total * expected_cd / 100.0
+    if abs(cd_amount - expected_cd_amount) > _CD_AMOUNT_TOL:
+        applied_pct = round(cd_amount / total * 100.0, 2) if total else 0.0
+        issues.append({'item_code': '', 'item_name': 'Whole invoice', 'check': 'Cash Discount %',
+                       'applied': applied_pct,
+                       'allowed': (f'must be {_pct_txt(expected_cd)}' if cd_set is not None
+                                   else 'none (no Cash Discount set for this dealer)')})
+
+    if not issues:
+        return None
+    logger.info('Invoice refused: wrong discounts', extra={
+        'invoice_number': invoice_no, 'outlet_id': dealer['outlet_id'], 'issues': len(issues)})
+    return _refuse(
+        f'Wrong discounts applied on invoice {invoice_no} ({dealer["outlet_name"]}). Fix them '
+        f'in the DMS and upload the invoice again, then print the picklist — nothing was '
+        f'uploaded.', issues)

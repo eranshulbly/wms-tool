@@ -206,6 +206,8 @@ def _tax_invoice_to_rows(path, filename=None, refuse_irn=False):
             'Invoice Amount': totals.get('grand_total'),
             'Round Off Amount': totals.get('round_off'),
             'Invoice Round Off Amount': totals.get('round_off'),
+            # Checked against Dealer Discounts on Upload Orders (dealer_discounts/check.py).
+            'Cash Discount': totals.get('cash_discount'),
 
             # ── the order it settles ──────────────────────────────────────────
             'Order #': doc['order_number'],

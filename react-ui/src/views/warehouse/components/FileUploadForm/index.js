@@ -30,6 +30,7 @@ import ErrorOutlineIcon from '@material-ui/icons/ErrorOutline';
 import { Snackbar, Alert } from '@material-ui/core';
 import AnimateButton from '../../../../ui-component/extended/AnimateButton';
 import UploadResultCard, { downloadErrorExcel } from '../../../../components/UploadResultCard';
+import DiscountIssues from '../../../../components/DiscountIssues';
 import { useWarehouse } from '../../../../context/WarehouseContext';
 import { useSnackbar } from '../../../../hooks/useSnackbar';
 import api from '../../../../services/api';
@@ -442,12 +443,16 @@ const FileUploadForm = ({
                                 <TableRow key={`${r.name}-${i}`}>
                                   <TableCell style={{ maxWidth: 220, wordBreak: 'break-word' }}>{r.name}</TableCell>
                                   <TableCell>
-                                    <Typography
-                                      variant="body2"
-                                      color={d.success ? 'textPrimary' : 'error'}
-                                    >
-                                      {d.success ? (d.error_count ? 'Uploaded, with errors' : 'Uploaded') : d.msg || 'Failed'}
-                                    </Typography>
+                                    {!d.success && d.discount_issues?.length ? (
+                                      <DiscountIssues msg={d.msg} issues={d.discount_issues} />
+                                    ) : (
+                                      <Typography
+                                        variant="body2"
+                                        color={d.success ? 'textPrimary' : 'error'}
+                                      >
+                                        {d.success ? (d.error_count ? 'Uploaded, with errors' : 'Uploaded') : d.msg || 'Failed'}
+                                      </Typography>
+                                    )}
                                   </TableCell>
                                   <TableCell align="right">{d.processed_count ?? '—'}</TableCell>
                                   <TableCell align="right">{d.error_count ?? '—'}</TableCell>

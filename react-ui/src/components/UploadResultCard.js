@@ -5,6 +5,7 @@ import CheckCircleOutlineIcon from '@material-ui/icons/CheckCircleOutline';
 import ErrorOutlineIcon from '@material-ui/icons/ErrorOutline';
 import WarningIcon from '@material-ui/icons/Warning';
 import GetAppIcon from '@material-ui/icons/GetApp';
+import DiscountIssues from './DiscountIssues';
 
 const useStyles = makeStyles((theme) => ({
     icon: { fontSize: '3rem', marginBottom: '8px' },
@@ -62,7 +63,7 @@ const UploadResultCard = ({ result, onReset, successLabel, errorFilename, extraS
     let Icon, iconClass, title;
     if (!success) {
         Icon = ErrorOutlineIcon; iconClass = classes.errorIcon;
-        title = 'Processing Failed';
+        title = result.discount_issues?.length ? 'Wrong discounts applied' : 'Processing Failed';
     } else if (hasErrors) {
         Icon = WarningIcon; iconClass = classes.warningIcon;
         title = 'Completed with Errors';
@@ -78,6 +79,9 @@ const UploadResultCard = ({ result, onReset, successLabel, errorFilename, extraS
                     <Icon className={`${classes.icon} ${iconClass}`} />
                     <Typography variant="h6">{title}</Typography>
                 </div>
+
+                {/* A refused file says why on the card, not only in the snackbar that fades. */}
+                {!success && result.msg && <DiscountIssues msg={result.msg} issues={result.discount_issues} />}
 
                 <div className={classes.row}>
                     <Typography variant="body1"><strong>{successLabel}:</strong></Typography>
