@@ -1,13 +1,12 @@
 # -*- encoding: utf-8 -*-
 """Fulfilment challan: every line of one dealer's open orders, as the item table of the DMS
-Order Challan, printed as Sr. No, Order ID, Item No., Item Name, Order Qty, Fulfillable Qty
-and Remarks only
-(render_pdf). The rates, discounts and amounts below are still worked out by build() but not
+Order Challan, printed as Sr. No, Order ID, Item No., Item Name, Order Qty and Fulfillable
+Qty only (render_pdf). The rates, discounts and amounts below are still worked out by build() but not
 printed.
 
 Fulfillable Qty is what the Order Fulfilment page gives the dealer now: `fill` from the same
 allocation (rules.allocate, with holds and marks). A held order gives nothing. A line given
-less than ordered (0 included) still prints, with "Not fulfillable" in Remarks.
+less than ordered (0 included) still prints, its Fulfillable Qty in red.
 
 Rate is the MRP from the latest SKU master, as on the DMS challan. The discount is worked
 out from the DMS order itself: the line's amount (with GST, from the Order vs Fulfilment
@@ -103,9 +102,9 @@ def _q(v):
 
 def render_pdf(rows, dealer=''):
     """On A4: the dealer's name on top, then the item table — Sr. No, Order ID, Item No.,
-    Item Name, Order Qty, Fulfillable Qty and Remarks, one row per item per order, in
-    order-id order — and the totals. An item on one order at two discounts prints once,
-    summed. Remarks says "Not fulfillable" when less can be given than was ordered."""
+    Item Name, Order Qty and Fulfillable Qty, one row per item per order, in order-id
+    order — and the totals. An item on one order at two discounts prints once, summed.
+    A Fulfillable Qty less than the Order Qty is printed in red."""
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
@@ -134,20 +133,17 @@ def render_pdf(rows, dealer=''):
     top = ParagraphStyle('t', fontName='Helvetica', fontSize=11, leading=15)
     heading = [Paragraph(f'<b>Dealer:</b> {esc(dealer)}', top), Spacer(1, 4 * mm)]
 
-    def _remark(r):
-        return '' if r['qty'] + 1e-9 >= r['ordered'] else 'Not fulfillable'
-
-    data = [[Paragraph(c, head) for c in ('Sr. No', 'Order ID', 'Item No.', 'Item Name', 'Order Qty', 'Fulfillable Qty', 'Remarks')]]
-    red = ParagraphStyle('red', parent=cell, textColor=colors.HexColor('#b00020'))
+    data = [[Paragraph(c, head) for c in ('Sr. No', 'Order ID', 'Item No.', 'Item Name', 'Order Qty', 'Fulfillable Qty')]]
+    short = []                                      # rows whose Fulfillable Qty is less than ordered
     for i, r in enumerate(ordered, 1):
-        rem = _remark(r)
+        if r['qty'] + 1e-9 < r['ordered']:
+            short.append(i)
         data.append([str(i), esc(r['order_id']), Paragraph(esc(r['sku_code']), cell),
-                     Paragraph(esc(r['sku_name']), cell), _q(r['ordered']), _q(r['qty']),
-                     Paragraph(esc(rem), red)])
+                     Paragraph(esc(r['sku_name']), cell), _q(r['ordered']), _q(r['qty'])])
     data.append(['', '', '', Paragraph('<b>Total</b>', ParagraphStyle('r', parent=cell, alignment=2)),
-                 _q(sum(r['ordered'] for r in ordered)), _q(sum(r['qty'] for r in ordered)), ''])
+                 _q(sum(r['ordered'] for r in ordered)), _q(sum(r['qty'] for r in ordered))])
 
-    widths = [12, 18, 36, 58, 18, 22, 26]           # 190 mm: A4 less margins
+    widths = [12, 20, 42, 72, 20, 24]               # 190 mm: A4 less margins
     table = Table(data, colWidths=[w * mm for w in widths], repeatRows=1)
     last = len(data) - 1
     table.setStyle(TableStyle([
@@ -161,7 +157,7 @@ def render_pdf(rows, dealer=''):
         ('FONTNAME', (0, last), (-1, last), 'Helvetica-Bold'),
         ('TOPPADDING', (0, 0), (-1, -1), 3),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
-    ]))
+    ] + [('TEXTCOLOR', (5, i), (5, i), colors.HexColor('#c00000')) for i in short]))
     buf = io.BytesIO()
     SimpleDocTemplate(buf, pagesize=A4, leftMargin=10 * mm, rightMargin=10 * mm,
                       topMargin=10 * mm, bottomMargin=10 * mm, title='Order Challan').build(heading + [table])

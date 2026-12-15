@@ -9,7 +9,7 @@ Admin and the Ebco ops manager.
                                       (it takes its stock first, until DMS shows it billed)
                                       or unmark it
   GET  /api/order-fulfilment/challan?outlet_id=   every line of one dealer's open orders as a
-                                      PDF, the ones not fully given marked "Not fulfillable"
+                                      PDF, a quantity less than ordered in red
                                       (challan.py)
 """
 
