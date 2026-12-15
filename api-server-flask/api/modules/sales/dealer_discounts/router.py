@@ -6,6 +6,12 @@
   PUT  /api/dealer-discounts/dealers/<outlet_id>    {discount_pct?, cash_discount_pct?} —
                                                     a % or null (Discount: back to the
                                                     category's; Cash: none)
+  GET  /api/dealer-discounts/dealers/<outlet_id>/sd the SD % set by hand for this dealer,
+                                                    per product
+  PUT  /api/dealer-discounts/dealers/<outlet_id>/sd {product_code, sd_pct} — a % or null
+                                                    (removed: the product's SD % applies)
+  GET  /api/dealer-discounts/products               ?search= — SKU master products, with
+                                                    their own SD %
   GET  /api/dealer-discounts/schemes                ?search= — SD % per product, and the
                                                     last scheme upload
   POST /api/dealer-discounts/schemes/upload         form field file — replaces the SD %
@@ -62,6 +68,26 @@ class DealerDiscountOne(Resource):
     def put(self, current_user, outlet_id):
         payload = request.get_json(silent=True) or {}
         return {'success': True, 'dealer': svc.set_dealer(outlet_id, payload, _who(current_user))}, 200
+
+
+@rest_api.route(f'{BASE}/dealers/<string:outlet_id>/sd')
+class DealerProductSd(Resource):
+    @_admin
+    def get(self, current_user, outlet_id):
+        return {'success': True, **svc.dealer_sd(outlet_id)}, 200
+
+    @_admin
+    def put(self, current_user, outlet_id):
+        body = request.get_json(silent=True) or {}
+        return {'success': True, **svc.set_dealer_sd(outlet_id, body.get('product_code'),
+                                                     body.get('sd_pct'), _who(current_user))}, 200
+
+
+@rest_api.route(f'{BASE}/products')
+class DealerDiscountProducts(Resource):
+    @_admin
+    def get(self, current_user):
+        return {'success': True, 'products': svc.search_products(request.args.get('search') or '')}, 200
 
 
 @rest_api.route(f'{BASE}/schemes')

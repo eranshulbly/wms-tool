@@ -8,6 +8,10 @@
   product_scheme_discount  per product code: the most Scheme Discount (SD %) allowed.
                            Each upload replaces all rows.
   scheme_discount_upload   who uploaded which scheme file when.
+  dealer_product_sd        per dealer and product: an SD % set by hand for that dealer,
+                           used instead of the product's SD % (product_scheme_discount)
+                           on that dealer's invoices. Keyed by Outlet Id, so it survives
+                           Outlet Master and scheme file uploads.
 """
 
 from api.shared.schema_registry import register_table
@@ -52,3 +56,17 @@ CREATE TABLE IF NOT EXISTS product_scheme_discount (
     UNIQUE KEY uq_psd (company_id, product_code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 """, order=117)
+
+register_table("dealer_product_sd", """
+CREATE TABLE IF NOT EXISTS dealer_product_sd (
+    id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    company_id    INT          NOT NULL,
+    outlet_id     VARCHAR(64)  NOT NULL,
+    product_code  VARCHAR(100) NOT NULL,
+    sd_pct        DECIMAL(5,2) NOT NULL,
+    updated_by    VARCHAR(100) NOT NULL DEFAULT '',
+    updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_dealer_product_sd (company_id, outlet_id, product_code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+""", order=120)

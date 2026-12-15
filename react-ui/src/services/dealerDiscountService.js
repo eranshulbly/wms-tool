@@ -21,3 +21,13 @@ export const uploadSchemeDiscounts = (file) => {
   fd.append('file', file);
   return data(api.post('dealer-discounts/schemes/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } }));
 };
+
+// SD % set by hand for one dealer, per product (used instead of the product's own SD %).
+export const getDealerSd = (outletId) =>
+  data(api.get(`dealer-discounts/dealers/${encodeURIComponent(outletId)}/sd`));
+
+// sdPct: a number, or null to remove it (the product's own SD % applies again)
+export const saveDealerSd = (outletId, productCode, sdPct) =>
+  data(api.put(`dealer-discounts/dealers/${encodeURIComponent(outletId)}/sd`, { product_code: productCode, sd_pct: sdPct }));
+
+export const searchDiscountProducts = (search) => data(api.get('dealer-discounts/products', { params: { search } }));

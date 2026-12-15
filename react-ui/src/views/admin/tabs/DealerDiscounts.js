@@ -4,7 +4,8 @@
 //                    Discount 42, other categories none), refreshed by every Outlet Master
 //                    upload — or typed here for that dealer, which then stays.
 //   Cash Discount %  typed here per dealer.
-//   SD %             per product: the most Scheme Discount allowed (the scheme file).
+//   SD %             per product: the most Scheme Discount allowed (the scheme file) —
+//                    or, for one dealer, an SD % set by hand per product (Product SD %).
 //
 // Dealers are the Active outlets of the Outlet Master. Its upload here is the same one as
 // on the Outstanding page — one copy, shared. Nothing here checks an order yet.
@@ -42,6 +43,7 @@ import {
   getSchemeDiscounts,
   uploadSchemeDiscounts
 } from '../../../services/dealerDiscountService';
+import DealerSdDialog from './DealerSdDialog';
 
 const fmtWhen = (iso) => {
   if (!iso) return '—';
@@ -105,6 +107,11 @@ const DEALER_COLS = [
   { key: 'discount_pct', label: 'Discount %', align: 'right', text: (x) => fmtPct(x.discount_pct) },
   { key: 'cash_discount_pct', label: 'Cash Discount %', align: 'right', text: (x) => fmtPct(x.cash_discount_pct) },
   {
+    key: 'sd_overrides',
+    label: 'Product SD %',
+    text: (x) => (x.sd_overrides ? `${x.sd_overrides} product${x.sd_overrides === 1 ? '' : 's'}` : '')
+  },
+  {
     key: 'updated',
     label: 'Last changed',
     text: (x) => (x.updated_at ? `${fmtWhen(x.updated_at)} ${x.updated_by || ''}` : '')
@@ -163,6 +170,7 @@ const DealerDiscounts = () => {
   const [outletLast, setOutletLast] = useState(null);
   const [uploading, setUploading] = useState(null); // 'outlets' | 'scheme'
   const [savingId, setSavingId] = useState(null);
+  const [sdDealer, setSdDealer] = useState(null); // the dealer whose Product SD % is open
   const [result, setResult] = useState(null); // { severity, text, warnings }
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
 
@@ -415,6 +423,11 @@ const DealerDiscounts = () => {
                         />
                       </TableCell>
                       <TableCell>
+                        <Button size="small" variant={x.sd_overrides ? 'outlined' : 'text'} onClick={() => setSdDealer(x)}>
+                          {x.sd_overrides ? `${x.sd_overrides} product${x.sd_overrides === 1 ? '' : 's'}` : 'Set'}
+                        </Button>
+                      </TableCell>
+                      <TableCell>
                         <Typography variant="caption" color="textSecondary">
                           {x.updated_at ? `${fmtWhen(x.updated_at)}${x.updated_by ? ` · ${x.updated_by}` : ''}` : '—'}
                         </Typography>
@@ -468,6 +481,16 @@ const DealerDiscounts = () => {
             </TableContainer>
           )}
         </>
+      )}
+
+      {sdDealer && (
+        <DealerSdDialog
+          dealer={sdDealer}
+          onClose={() => setSdDealer(null)}
+          onChanged={(n) =>
+            setDealers((list) => list.map((d) => (d.outlet_id === sdDealer.outlet_id ? { ...d, sd_overrides: n } : d)))
+          }
+        />
       )}
 
       <Snackbar

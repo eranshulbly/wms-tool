@@ -7,8 +7,9 @@ its picklist can be printed.
   Discount %       every line must be exactly the dealer's Discount % (set by hand, else
                    its Outlet Category's). A dealer with none set is refused: the admin
                    has to set it first.
-  SD %             every line at most its product's SD % (the scheme file); a product not
-                   in that file may have none.
+  SD %             every line at most the SD % set by hand for this dealer and product,
+                   else the product's SD % (the scheme file); a product in neither may
+                   have none.
   Cash Discount %  the invoice's Cash Discount, as a % of its Total, must be the dealer's
                    Cash Discount % — none set means none may be given.
 
@@ -74,6 +75,18 @@ def _sd_limits(cid, codes):
     return {r['product_code'].strip().upper(): float(r['sd_pct']) for r in rows}
 
 
+def _dealer_sd(cid, outlet_id, codes):
+    """{CODE: SD %} set by hand for this dealer — used instead of the product's own."""
+    if not codes:
+        return {}
+    marks = ', '.join(['%s'] * len(codes))
+    rows = mysql_manager.execute_query(
+        f"""SELECT product_code, sd_pct FROM dealer_product_sd
+             WHERE company_id = %s AND outlet_id = %s AND product_code IN ({marks})""",
+        (cid, outlet_id, *codes)) or []
+    return {r['product_code'].strip().upper(): float(r['sd_pct']) for r in rows}
+
+
 def _refuse(msg, issues=None):
     return ({'success': False, 'msg': msg, 'discount_issues': issues or [],
              'processed_count': 0, 'error_count': 0}, 400)
@@ -122,6 +135,7 @@ def check_invoice_discounts(df, company_id):
 
     codes = sorted({_s(c).upper() for c in inv['Part #'] if _s(c)})
     sd_limits = _sd_limits(cid, codes)
+    dealer_sd = _dealer_sd(cid, dealer['outlet_id'], codes)
 
     issues = []
     for _, r in inv.iterrows():
@@ -132,12 +146,16 @@ def check_invoice_discounts(df, company_id):
         if abs(disc - expected_disc) > _PCT_TOL:
             issues.append({'item_code': code, 'item_name': desc, 'check': 'Discount %',
                            'applied': round(disc, 2), 'allowed': f'must be {_pct_txt(expected_disc)}'})
-        limit = sd_limits.get(code.upper(), 0.0)
+        key = code.upper()
+        if key in dealer_sd:
+            limit, why = dealer_sd[key], f'at most {_pct_txt(dealer_sd[key])} (set for this dealer)'
+        elif key in sd_limits:
+            limit, why = sd_limits[key], f'at most {_pct_txt(sd_limits[key])}'
+        else:
+            limit, why = 0.0, 'none (product not in the SD % list)'
         if sd > limit + _PCT_TOL:
             issues.append({'item_code': code, 'item_name': desc, 'check': 'SD %',
-                           'applied': round(sd, 2),
-                           'allowed': (f'at most {_pct_txt(limit)}' if code.upper() in sd_limits
-                                       else 'none (product not in the SD % list)')})
+                           'applied': round(sd, 2), 'allowed': why})
 
     total = sum(_f(a) for a in inv['Amount']) if 'Amount' in inv.columns else 0.0
     cd_amount = abs(_f(first.get('Cash Discount')))

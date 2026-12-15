@@ -9,10 +9,12 @@ one copy shared by every page that reads it). Its discounts:
                    category, so the % follows it — unless a % has been set by hand for
                    that dealer, which then stays until it is cleared.
   Cash Discount %  set by hand per dealer; none until set.
-  SD %             per product, not per dealer: the most Scheme Discount allowed on that
-                   product (the scheme file, product_scheme_discount).
+  SD %             per product: the most Scheme Discount allowed on that product (the
+                   scheme file, product_scheme_discount) — unless an SD % has been set
+                   by hand for that dealer and product (dealer_product_sd), which is
+                   used instead, higher or lower, on that dealer's invoices only.
 
-Nothing here checks an invoice yet — this is the place the % are kept and shown.
+Upload Orders checks every Tax Invoice against these (check.py), hand-set values first.
 """
 
 import csv
@@ -131,12 +133,16 @@ def list_dealers(search=''):
     cid = company_id()
     settings = _settings(cid)
     execs = _executives(cid)
+    sd_counts = {r['outlet_id']: r['n'] for r in mysql_manager.execute_query(
+        'SELECT outlet_id, COUNT(*) n FROM dealer_product_sd WHERE company_id = %s GROUP BY outlet_id',
+        (cid,)) or []}
     t = (search or '').strip().lower()
     out = []
     for o in _outlets(cid):
         if t and t not in f"{o['outlet_name']} {o['city']} {o['beat_name']} {o['outlet_category']}".lower():
             continue
-        out.append(_dealer_out(o, settings.get(o['outlet_id']), execs))
+        out.append({**_dealer_out(o, settings.get(o['outlet_id']), execs),
+                    'sd_overrides': int(sd_counts.get(o['outlet_id'], 0))})
     return out
 
 
@@ -144,9 +150,7 @@ def set_dealer(outlet_id, payload, user):
     """payload: discount_pct (a %, or null to follow the outlet category) and/or
     cash_discount_pct (a %, or null for none). Only the keys sent are changed."""
     cid = company_id()
-    outlet = next((o for o in _outlets(cid) if o['outlet_id'] == str(outlet_id)), None)
-    if not outlet:
-        raise DealerDiscountError('That dealer is not in the Outlet Master (Active outlets).')
+    outlet = _outlet(cid, outlet_id)
     if not any(k in payload for k in ('discount_pct', 'cash_discount_pct')):
         raise DealerDiscountError('Nothing to change.')
     current = _settings(cid).get(outlet['outlet_id']) or {}
@@ -164,7 +168,110 @@ def set_dealer(outlet_id, payload, user):
                                    updated_at = VALUES(updated_at)""",
         (cid, outlet['outlet_id'], outlet['outlet_name'][:255], disc, cash,
          (user or '')[:100], datetime.utcnow()), fetch=False)
-    return _dealer_out(outlet, _settings(cid).get(outlet['outlet_id']), _executives(cid))
+    return _dealer_out_full(cid, outlet)
+
+
+def _outlet(cid, outlet_id):
+    outlet = next((o for o in _outlets(cid) if o['outlet_id'] == str(outlet_id)), None)
+    if not outlet:
+        raise DealerDiscountError('That dealer is not in the Outlet Master (Active outlets).')
+    return outlet
+
+
+def _dealer_out_full(cid, outlet):
+    n = mysql_manager.execute_query(
+        'SELECT COUNT(*) n FROM dealer_product_sd WHERE company_id = %s AND outlet_id = %s',
+        (cid, outlet['outlet_id']))[0]['n']
+    return {**_dealer_out(outlet, _settings(cid).get(outlet['outlet_id']), _executives(cid)),
+            'sd_overrides': int(n)}
+
+
+# ── SD % set by hand for one dealer and product ──────────────────────────────
+
+def _master_items(cid, where, params, limit):
+    """Rows of the latest SKU master (PO Builder's upload), with each product's SD %."""
+    return mysql_manager.execute_query(
+        f"""SELECT i.sku_code, i.description, p.sd_pct
+              FROM dms_sku_master_item i
+              LEFT JOIN product_scheme_discount p
+                     ON p.company_id = %s AND p.product_code = i.sku_code
+             WHERE i.master_id = (SELECT MAX(id) FROM dms_sku_master WHERE company_id = %s)
+               AND {where}
+             ORDER BY i.sku_code LIKE %s DESC, i.sku_code
+             LIMIT {int(limit)}""", (cid, cid, *params)) or []
+
+
+def search_products(q, limit=20):
+    """SKU master products whose code or name contains `q`, codes starting with it first:
+    code, name and the product's own SD % (None when the scheme file does not list it)."""
+    cid = company_id()
+    t = (q or '').strip()
+    if not t:
+        return []
+    rows = _master_items(cid, '(i.sku_code LIKE %s OR i.description LIKE %s)',
+                         (f'%{t}%', f'%{t}%', f'{t}%'), limit)
+    return [{'product_code': r['sku_code'], 'description': r['description'] or '',
+             'product_sd_pct': _num(r['sd_pct'])} for r in rows]
+
+
+def dealer_sd(outlet_id):
+    """The SD % set by hand for this dealer, each with the product's own SD % beside it."""
+    cid = company_id()
+    outlet = _outlet(cid, outlet_id)
+    rows = mysql_manager.execute_query(
+        """SELECT d.product_code, d.sd_pct, d.updated_by, d.updated_at,
+                  p.sd_pct AS product_sd_pct, p.description AS scheme_description
+             FROM dealer_product_sd d
+             LEFT JOIN product_scheme_discount p
+                    ON p.company_id = d.company_id AND p.product_code = d.product_code
+            WHERE d.company_id = %s AND d.outlet_id = %s
+            ORDER BY d.product_code""", (cid, outlet['outlet_id'])) or []
+    names = {}
+    if rows:
+        marks = ','.join(['%s'] * len(rows))
+        names = {r['sku_code'].upper(): r['description'] or '' for r in _master_items(
+            cid, f'i.sku_code IN ({marks})', (*[r['product_code'] for r in rows], ''), 5000)}
+    return {'outlet_id': outlet['outlet_id'], 'name': outlet['outlet_name'], 'products': [{
+        'product_code': r['product_code'],
+        'description': names.get(r['product_code'].upper()) or r['scheme_description'] or '',
+        'sd_pct': float(r['sd_pct']),
+        'product_sd_pct': _num(r['product_sd_pct']),
+        'updated_by': r['updated_by'] or '',
+        'updated_at': r['updated_at'].isoformat() + 'Z' if r['updated_at'] else None,
+    } for r in rows]}
+
+
+def set_dealer_sd(outlet_id, product_code, sd_pct, user):
+    """Set this dealer's SD % for one product, or remove it (sd_pct None / '') so the
+    product's own SD % applies again."""
+    cid = company_id()
+    outlet = _outlet(cid, outlet_id)
+    code = (product_code or '').strip()
+    if not code:
+        raise DealerDiscountError('Choose a product.')
+    pct = _pct(sd_pct, 'SD %')
+    if pct is None:
+        mysql_manager.execute_query(
+            'DELETE FROM dealer_product_sd WHERE company_id = %s AND outlet_id = %s AND product_code = %s',
+            (cid, outlet['outlet_id'], code), fetch=False)
+        return dealer_sd(outlet_id)
+    found = _master_items(cid, 'i.sku_code = %s', (code, ''), 1)
+    if not found:
+        listed = mysql_manager.execute_query(
+            'SELECT product_code FROM product_scheme_discount WHERE company_id = %s AND product_code = %s',
+            (cid, code)) or []
+        if not listed:
+            raise DealerDiscountError(f'{code} is not in the SKU master or the scheme file.')
+        code = listed[0]['product_code']
+    else:
+        code = found[0]['sku_code']
+    mysql_manager.execute_query(
+        """INSERT INTO dealer_product_sd (company_id, outlet_id, product_code, sd_pct, updated_by, updated_at)
+           VALUES (%s, %s, %s, %s, %s, %s)
+           ON DUPLICATE KEY UPDATE sd_pct = VALUES(sd_pct), updated_by = VALUES(updated_by),
+                                   updated_at = VALUES(updated_at)""",
+        (cid, outlet['outlet_id'], code[:100], pct, (user or '')[:100], datetime.utcnow()), fetch=False)
+    return dealer_sd(outlet_id)
 
 
 # ── scheme discounts (SD % per product) ──────────────────────────────────────
