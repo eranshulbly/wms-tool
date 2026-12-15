@@ -1,0 +1,23 @@
+import api from './api';
+
+// Dealer Discounts (/api/dealer-discounts/*) — Ebco only, admin only. The Outlet Master is
+// uploaded through Beat Outstanding's upload (uploadBeatFeed('outlets', file)), one copy
+// shared with the Outstanding page.
+
+const data = (p) => p.then((res) => res.data);
+
+export const getDealerDiscounts = (search) =>
+  data(api.get('dealer-discounts/dealers', { params: search ? { search } : {} }));
+
+// changes: { discount_pct?: number|null, cash_discount_pct?: number|null }
+export const saveDealerDiscount = (outletId, changes) =>
+  data(api.put(`dealer-discounts/dealers/${encodeURIComponent(outletId)}`, changes));
+
+export const getSchemeDiscounts = (search) =>
+  data(api.get('dealer-discounts/schemes', { params: search ? { search } : {} }));
+
+export const uploadSchemeDiscounts = (file) => {
+  const fd = new FormData();
+  fd.append('file', file);
+  return data(api.post('dealer-discounts/schemes/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } }));
+};

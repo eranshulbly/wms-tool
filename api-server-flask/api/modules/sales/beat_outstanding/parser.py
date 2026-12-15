@@ -163,6 +163,9 @@ def parse_outlets(data, filename):
             'city': _s(r.get('City')),
             'distributor': _s(r.get('Warehouse')),
             'gstin': gstin_key(r.get('GST NO')),
+            # Its discount class (Special / General Discount, …): Admin → Dealer Discounts
+            # reads the dealer's Discount % from it. Absent in older exports: blank.
+            'outlet_category': _s(r.get('Outlet Category'))[:64],
         }
         if _s(r.get('Outlet Status')).lower() == 'inactive':
             inactive.append(row)

@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS bo_outlet (
     city          VARCHAR(128) NOT NULL DEFAULT '',
     distributor   VARCHAR(255) NOT NULL DEFAULT '',
     gstin         VARCHAR(20)  NOT NULL DEFAULT '',
+    outlet_category VARCHAR(64) NOT NULL DEFAULT '',
     PRIMARY KEY (id),
     KEY idx_bo_outlet_name (company_id, name_key),
     KEY idx_bo_outlet_gstin (company_id, gstin),
@@ -115,8 +116,9 @@ _GSTIN_READY = False
 
 
 def ensure_outlet_gstin():
-    """bo_outlet.gstin — the registry only creates tables, so a database that already had
-    bo_outlet gets the column (and its index) here. Once per process; idempotent."""
+    """bo_outlet.gstin and bo_outlet.outlet_category — the registry only creates tables, so
+    a database that already had bo_outlet gets the columns (and the gstin index) here. Once
+    per process; idempotent."""
     global _GSTIN_READY
     if _GSTIN_READY:
         return
@@ -129,4 +131,12 @@ def ensure_outlet_gstin():
         mysql_manager.execute_query(
             "ALTER TABLE bo_outlet ADD COLUMN gstin VARCHAR(20) NOT NULL DEFAULT '' AFTER distributor, "
             "ADD KEY idx_bo_outlet_gstin (company_id, gstin)", fetch=False)
+    has_cat = mysql_manager.execute_query(
+        """SELECT 1 FROM information_schema.COLUMNS
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'bo_outlet'
+             AND COLUMN_NAME = 'outlet_category'""")
+    if not has_cat:
+        mysql_manager.execute_query(
+            "ALTER TABLE bo_outlet ADD COLUMN outlet_category VARCHAR(64) NOT NULL DEFAULT '' "
+            "AFTER gstin", fetch=False)
     _GSTIN_READY = True

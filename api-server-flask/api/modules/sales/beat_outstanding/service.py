@@ -43,7 +43,7 @@ def today_ist():
 # table key (from the parser) -> (table, columns)
 _TABLES = {
     'outlets': ('bo_outlet', ['outlet_id', 'outlet_name', 'name_key', 'beat_id', 'beat_name',
-                              'city', 'distributor', 'gstin']),
+                              'city', 'distributor', 'gstin', 'outlet_category']),
     'beat_plan': ('bo_beat_plan', ['user_id', 'se_name', 'plan_date', 'beat_id', 'beat_name',
                                    'total_outlets']),
 }
