@@ -8,8 +8,9 @@ Admin and the Ebco ops manager.
   POST /api/order-fulfilment/mark     {order_id, mark: true|false} — mark an order to fulfil
                                       (it takes its stock first, until DMS shows it billed)
                                       or unmark it
-  GET  /api/order-fulfilment/challan?outlet_id=   one dealer's fulfillable lines as a PDF: the
-                                      DMS Order Challan's item table (challan.py)
+  GET  /api/order-fulfilment/challan?outlet_id=   every line of one dealer's open orders as a
+                                      PDF, the ones not fully given marked "Not fulfillable"
+                                      (challan.py)
 """
 
 from functools import wraps
