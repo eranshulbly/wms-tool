@@ -1,7 +1,7 @@
 # -*- encoding: utf-8 -*-
 """Fulfilment challan: one dealer's fulfillable lines, as the item table of the DMS Order
-Challan (Sr. No, Item No., Item Name, GST Rate, Available Stock, Quantity, UOM, Rate,
-Discount, SD, Amount) and nothing else.
+Challan, printed as Sr. No, Item No., Item Name and Quantity only (render_pdf). The rates,
+discounts and amounts below are still worked out by build() but not printed.
 
 Quantity is what the Order Fulfilment page gives the dealer now: `fill` from the same
 allocation (rules.allocate, with holds and marks), summed over all of the dealer's open
@@ -94,53 +94,47 @@ def _q(v):
 
 
 def render_pdf(rows):
-    """The item table, alone, on A4: rows, then Amount / GST / Round Off and the total."""
+    """The item table, alone, on A4: Sr. No, Item No., Item Name and Quantity, then the
+    total quantity. A SKU on two rows of `rows` (two discounts) prints once, summed."""
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import mm
     from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph
 
-    cell = ParagraphStyle('c', fontName='Helvetica', fontSize=7.5, leading=9)
-    head = ParagraphStyle('h', fontName='Helvetica-Bold', fontSize=7.5, leading=9, alignment=1)
+    cell = ParagraphStyle('c', fontName='Helvetica', fontSize=9, leading=11)
+    head = ParagraphStyle('h', fontName='Helvetica-Bold', fontSize=9, leading=11, alignment=1)
     esc = lambda s: (str(s or '').replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;'))  # noqa: E731
 
-    cols = ['Sr.\nNo', 'Item No.', 'Item Name', 'GST\nRate', 'Available\nStock', 'Quantity', 'UOM',
-            'Rate', 'Discount\n(%)', 'SD\n(%)', 'Amount']
-    data = [[Paragraph(c.replace('\n', '<br/>'), head) for c in cols]]
-    for i, r in enumerate(rows, 1):
-        data.append([str(i), Paragraph(esc(r['sku_code']), cell), Paragraph(esc(r['sku_name']), cell),
-                     f"{r['gst_pct']:g}%", _q(r['stock']), _q(r['qty']), r['uom'], _n(r['rate']),
-                     f"{r['discount']:g}", '0', _n(r['amount'])])
-    amount = sum(r['amount'] for r in rows)
-    gst = sum(r['gst_amount'] for r in rows)
-    grand = round(amount + gst)
-    round_off = grand - (amount + gst)
-    first_total = len(data)
-    for label, value in (('Amount', _n(amount)), ('GST', _n(gst)), ('Round Off', _n(round_off))):
-        data.append(['', '', Paragraph(f'<b>{label}</b>', ParagraphStyle('r', parent=cell, alignment=2)),
-                     '', '', '', '', '', '', '', value])
-    data.append(['', '', '', '', '', _q(sum(r['qty'] for r in rows)), '', '', '', '',
-                 f'Rs. {grand:,.2f}'])
+    items = OrderedDict()
+    for r in rows:
+        key = R._code(r['sku_code'])
+        it = items.get(key)
+        if it is None:
+            it = items[key] = {'sku_code': r['sku_code'], 'sku_name': r['sku_name'], 'qty': 0.0}
+        it['qty'] += r['qty']
 
-    widths = [8, 28, 38, 10, 17, 16, 11, 16, 16, 10, 20]   # 190 mm: A4 less margins
+    data = [[Paragraph(c, head) for c in ('Sr. No', 'Item No.', 'Item Name', 'Quantity')]]
+    for i, r in enumerate(items.values(), 1):
+        data.append([str(i), Paragraph(esc(r['sku_code']), cell), Paragraph(esc(r['sku_name']), cell),
+                     _q(r['qty'])])
+    data.append(['', '', Paragraph('<b>Total</b>', ParagraphStyle('r', parent=cell, alignment=2)),
+                 _q(sum(r['qty'] for r in items.values()))])
+
+    widths = [14, 50, 98, 28]                       # 190 mm: A4 less margins
     table = Table(data, colWidths=[w * mm for w in widths], repeatRows=1)
     last = len(data) - 1
     table.setStyle(TableStyle([
         ('FONTNAME', (0, 0), (-1, -1), 'Helvetica'),
-        ('FONTSIZE', (0, 0), (-1, -1), 7.5),
-        ('GRID', (0, 0), (-1, first_total - 1), 0.4, colors.black),
+        ('FONTSIZE', (0, 0), (-1, -1), 9),
+        ('GRID', (0, 0), (-1, -1), 0.4, colors.black),
         ('BOX', (0, 0), (-1, -1), 0.6, colors.black),
-        ('LINEBEFORE', (1, first_total), (-1, -1), 0.4, colors.black),
-        ('LINEABOVE', (0, last), (-1, last), 0.6, colors.black),
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
         ('ALIGN', (0, 1), (0, -1), 'CENTER'),
-        ('ALIGN', (3, 1), (9, -1), 'CENTER'),
-        ('ALIGN', (7, 1), (7, -1), 'RIGHT'),
-        ('ALIGN', (10, 1), (10, -1), 'RIGHT'),
-        ('FONTNAME', (0, first_total), (-1, -1), 'Helvetica-Bold'),
-        ('TOPPADDING', (0, 0), (-1, -1), 2),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
+        ('ALIGN', (3, 1), (3, -1), 'CENTER'),
+        ('FONTNAME', (0, last), (-1, last), 'Helvetica-Bold'),
+        ('TOPPADDING', (0, 0), (-1, -1), 3),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
     ]))
     buf = io.BytesIO()
     SimpleDocTemplate(buf, pagesize=A4, leftMargin=10 * mm, rightMargin=10 * mm,
