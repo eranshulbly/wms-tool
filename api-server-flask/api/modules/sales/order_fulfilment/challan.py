@@ -1,6 +1,6 @@
 # -*- encoding: utf-8 -*-
 """Fulfilment challan: one dealer's fulfillable lines, as the item table of the DMS Order
-Challan, printed as Sr. No, Item No., Item Name and Quantity only (render_pdf). The rates,
+Challan, printed as Sr. No, Order ID, Item No., Item Name and Quantity only (render_pdf). The rates,
 discounts and amounts below are still worked out by build() but not printed.
 
 Quantity is what the Order Fulfilment page gives the dealer now: `fill` from the same
@@ -72,15 +72,13 @@ def build(company_id, outlet_id):
             rate = mrp
         else:
             disc, rate = 0.0, (net / l['fill'] if l['fill'] else 0.0)
-        key = (code, disc, rate)
+        key = (o['order_id'], code, disc, rate)
         r = rows.get(key)
         if r is None:
-            r = rows[key] = {'sku_code': l['sku_code'], 'sku_name': l['sku_name'], 'gst_pct': gst,
+            r = rows[key] = {'order_id': o['order_id'], 'sku_code': l['sku_code'],
+                             'sku_name': l['sku_name'], 'gst_pct': gst,
                              'stock': total_stock.get(code, 0.0), 'qty': 0.0, 'uom': m.get('uom') or '',
-                             'rate': rate, 'discount': disc, 'amount': 0.0, 'gst_amount': 0.0,
-                             'order_ids': []}
-        if o['order_id'] not in r['order_ids']:
-            r['order_ids'].append(o['order_id'])
+                             'rate': rate, 'discount': disc, 'amount': 0.0, 'gst_amount': 0.0}
         r['qty'] += l['fill']
         amount = l['fill'] * rate * (1 - disc / 100.0)
         r['amount'] += amount
@@ -97,9 +95,9 @@ def _q(v):
 
 
 def render_pdf(rows, dealer=''):
-    """On A4: the dealer's name and the order id(s) on top, then the item table — Sr. No,
-    Item No., Item Name and Quantity — and the total quantity. A SKU on two rows of `rows`
-    (two discounts) prints once, summed."""
+    """On A4: the dealer's name on top, then the item table — Sr. No, Order ID, Item No.,
+    Item Name and Quantity, one row per item per order, in order-id order — and the total
+    quantity. An item on one order at two discounts prints once, summed."""
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
@@ -112,31 +110,29 @@ def render_pdf(rows, dealer=''):
 
     items = OrderedDict()
     for r in rows:
-        key = R._code(r['sku_code'])
+        key = (str(r.get('order_id') or ''), R._code(r['sku_code']))
         it = items.get(key)
         if it is None:
-            it = items[key] = {'sku_code': r['sku_code'], 'sku_name': r['sku_name'], 'qty': 0.0}
+            it = items[key] = {'order_id': r.get('order_id') or '', 'sku_code': r['sku_code'],
+                               'sku_name': r['sku_name'], 'qty': 0.0}
         it['qty'] += r['qty']
 
-    order_ids = []
-    for r in rows:
-        for oid in r.get('order_ids') or []:
-            if oid not in order_ids:
-                order_ids.append(oid)
+    def _order_key(oid):
+        s = str(oid)
+        return (0, int(s), s) if s.isdigit() else (1, 0, s)
+    ordered = sorted(items.values(), key=lambda it: _order_key(it['order_id']))   # stable
+
     top = ParagraphStyle('t', fontName='Helvetica', fontSize=11, leading=15)
-    heading = [Paragraph(f'<b>Dealer:</b> {esc(dealer)}', top),
-               Paragraph(f'<b>Order ID{"s" if len(order_ids) > 1 else ""}:</b> '
-                         + esc(', '.join(str(o) for o in order_ids)), top),
-               Spacer(1, 4 * mm)]
+    heading = [Paragraph(f'<b>Dealer:</b> {esc(dealer)}', top), Spacer(1, 4 * mm)]
 
-    data = [[Paragraph(c, head) for c in ('Sr. No', 'Item No.', 'Item Name', 'Quantity')]]
-    for i, r in enumerate(items.values(), 1):
-        data.append([str(i), Paragraph(esc(r['sku_code']), cell), Paragraph(esc(r['sku_name']), cell),
-                     _q(r['qty'])])
-    data.append(['', '', Paragraph('<b>Total</b>', ParagraphStyle('r', parent=cell, alignment=2)),
-                 _q(sum(r['qty'] for r in items.values()))])
+    data = [[Paragraph(c, head) for c in ('Sr. No', 'Order ID', 'Item No.', 'Item Name', 'Quantity')]]
+    for i, r in enumerate(ordered, 1):
+        data.append([str(i), esc(r['order_id']), Paragraph(esc(r['sku_code']), cell),
+                     Paragraph(esc(r['sku_name']), cell), _q(r['qty'])])
+    data.append(['', '', '', Paragraph('<b>Total</b>', ParagraphStyle('r', parent=cell, alignment=2)),
+                 _q(sum(r['qty'] for r in ordered))])
 
-    widths = [14, 50, 98, 28]                       # 190 mm: A4 less margins
+    widths = [14, 24, 46, 78, 28]                   # 190 mm: A4 less margins
     table = Table(data, colWidths=[w * mm for w in widths], repeatRows=1)
     last = len(data) - 1
     table.setStyle(TableStyle([
@@ -145,8 +141,8 @@ def render_pdf(rows, dealer=''):
         ('GRID', (0, 0), (-1, -1), 0.4, colors.black),
         ('BOX', (0, 0), (-1, -1), 0.6, colors.black),
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-        ('ALIGN', (0, 1), (0, -1), 'CENTER'),
-        ('ALIGN', (3, 1), (3, -1), 'CENTER'),
+        ('ALIGN', (0, 1), (1, -1), 'CENTER'),
+        ('ALIGN', (4, 1), (4, -1), 'CENTER'),
         ('FONTNAME', (0, last), (-1, last), 'Helvetica-Bold'),
         ('TOPPADDING', (0, 0), (-1, -1), 3),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
