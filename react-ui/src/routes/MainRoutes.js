@@ -38,6 +38,7 @@ const SchemeTracker = Loadable(lazy(() => import('../views/analytics/SchemeTrack
 
 // admin routing
 const AdminControls = Loadable(lazy(() => import('../views/admin/AdminControls')));
+const DealerDiscountsPage = Loadable(lazy(() => import('../views/admin/DealerDiscountsPage')));
 
 // PO Builder (top-level, admin only) — draft supplier POs with live scheme slabs
 const BuildPo = Loadable(lazy(() => import('../views/po-builder/BuildPo')));
@@ -81,6 +82,7 @@ const MainRoutes = () => {
                 '/analytics/scheme-tracker',
                 // Admin routes
                 '/admin-controls',
+                '/dealer-discounts',
                 '/sku-master-upload',
                 '/scheme-upload',
                 '/dealer-payments',
@@ -180,6 +182,16 @@ const MainRoutes = () => {
                             <AuthGuard>
                                 <AdminGuard>
                                     <AdminControls />
+                                </AdminGuard>
+                            </AuthGuard>
+                        )}
+                    />
+                    <Route
+                        path="/dealer-discounts"
+                        render={() => (
+                            <AuthGuard>
+                                <AdminGuard>
+                                    <DealerDiscountsPage />
                                 </AdminGuard>
                             </AuthGuard>
                         )}

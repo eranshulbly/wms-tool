@@ -8,7 +8,7 @@ import {
     Paper,
 } from '@material-ui/core';
 import { makeStyles } from '@material-ui/styles';
-import { IconTrash, IconMapPin, IconCurrentLocation, IconUsers, IconX, IconDiscount2 } from '@tabler/icons';
+import { IconTrash, IconMapPin, IconCurrentLocation, IconUsers, IconX } from '@tabler/icons';
 
 import DeleteUploads from './tabs/DeleteUploads';
 import DeleteOrders from './tabs/DeleteOrders';
@@ -16,7 +16,6 @@ import CancelPicklist from './tabs/CancelPicklist';
 import DealerTownUpload from './tabs/DealerTownUpload';
 import DealerAdmin from './tabs/DealerAdmin';
 import UserManagement from './tabs/UserManagement';
-import DealerDiscounts from './tabs/DealerDiscounts';
 
 // ---------------------------------------------------------------------------
 // Tab registry — add future admin tabs here only.
@@ -61,14 +60,6 @@ const TABS = [
         label:     'Dealers',
         icon:      <IconCurrentLocation size={16} />,
         component: DealerAdmin,
-    },
-    {
-        // Discount %, Cash Discount % per dealer (from the Outlet Master) and SD % per
-        // product (the scheme file). Ebco only; nothing checks an order against them yet.
-        id:        'dealer-discounts',
-        label:     'Dealer Discounts',
-        icon:      <IconDiscount2 size={16} />,
-        component: DealerDiscounts,
     },
 ];
 

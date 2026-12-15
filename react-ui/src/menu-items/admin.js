@@ -1,4 +1,4 @@
-import { IconSettings, IconFileSpreadsheet, IconDiscount2 } from '@tabler/icons';
+import { IconSettings, IconFileSpreadsheet, IconDiscount2, IconPercentage } from '@tabler/icons';
 
 const adminMenu = {
     id: 'admin',
@@ -32,6 +32,15 @@ const adminMenu = {
             type: 'item',
             url: '/scheme-upload',
             icon: IconDiscount2,
+            breadcrumbs: false,
+        },
+        // Discount %, Cash Discount % per dealer and SD % per product (views/admin/DealerDiscountsPage.js).
+        {
+            id: 'dealer-discounts',
+            title: 'Dealer Discounts',
+            type: 'item',
+            url: '/dealer-discounts',
+            icon: IconPercentage,
             breadcrumbs: false,
         },
         // TAT Check's three files (inventory, dispatch & pending, GRN) are uploaded on the
