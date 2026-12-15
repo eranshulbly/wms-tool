@@ -335,14 +335,16 @@ def _sheet_flowables(sheet, centre, title, cell, colors, Table, TableStyle,
     # document said when it does not — an order uploaded from a challan names its buyer
     # even before anyone has filled in a dealer record for them.
     name = order.get('dealer_name') or order.get('purchaser_name') or ''
-    code = order.get('dealer_code') or order.get('purchaser_sap_code') or ''
+    # Printed as GSTIN: an order from a Tax Invoice keys its dealer on the buyer's GSTIN.
+    code = (order.get('dealer_gstin') or order.get('dealer_code')
+            or order.get('purchaser_sap_code') or '')
     date = order.get('order_date') or order.get('created_at')
     # NOT escaped: these are plain table cells, and reportlab renders a plain cell
     # literally. Escaping here printed the dealer "M/S RAM GLASS & PLYWOOD" as
     # "M/S RAM GLASS &amp; PLYWOOD" on the sheet. Only Paragraph parses mini-HTML, so
     # only Paragraph content is escaped.
     meta = [
-        ['Code', code, 'Order No', order.get('original_order_id') or '',
+        ['GSTIN', code, 'Order No', order.get('original_order_id') or '',
          'Order Date', _fmt_date(date)],
         ['Name', name, 'City', order.get('town') or '',
          'Invoice No' if order.get('invoice_number') else '', order.get('invoice_number') or ''],
