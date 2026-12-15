@@ -22,12 +22,15 @@ export const uploadSchemeDiscounts = (file) => {
   return data(api.post('dealer-discounts/schemes/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } }));
 };
 
-// SD % set by hand for one dealer, per product (used instead of the product's own SD %).
-export const getDealerSd = (outletId) =>
-  data(api.get(`dealer-discounts/dealers/${encodeURIComponent(outletId)}/sd`));
+// SD % set by hand per dealer and product (used instead of the product's own SD %).
+export const getAllDealerSd = () => data(api.get('dealer-discounts/dealer-sd'));
+
+// One SD % for a dealer on several products at once.
+export const addDealerSd = (outletId, productCodes, sdPct) =>
+  data(api.post('dealer-discounts/dealer-sd', { outlet_id: outletId, product_codes: productCodes, sd_pct: sdPct }));
 
 // sdPct: a number, or null to remove it (the product's own SD % applies again)
-export const saveDealerSd = (outletId, productCode, sdPct) =>
-  data(api.put(`dealer-discounts/dealers/${encodeURIComponent(outletId)}/sd`, { product_code: productCode, sd_pct: sdPct }));
+export const setDealerSd = (outletId, productCode, sdPct) =>
+  data(api.put('dealer-discounts/dealer-sd', { outlet_id: outletId, product_code: productCode, sd_pct: sdPct }));
 
 export const searchDiscountProducts = (search) => data(api.get('dealer-discounts/products', { params: { search } }));

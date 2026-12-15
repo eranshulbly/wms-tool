@@ -5,7 +5,7 @@
 //                    upload — or typed here for that dealer, which then stays.
 //   Cash Discount %  typed here per dealer.
 //   SD %             per product: the most Scheme Discount allowed (the scheme file) —
-//                    or, for one dealer, an SD % set by hand per product (Product SD %).
+//                    or, for one dealer, an SD % set by hand per product (Dealer SD % tab).
 //
 // Dealers are the Active outlets of the Outlet Master. Its upload here is the same one as
 // on the Outstanding page — one copy, shared. Nothing here checks an order yet.
@@ -43,7 +43,7 @@ import {
   getSchemeDiscounts,
   uploadSchemeDiscounts
 } from '../../../services/dealerDiscountService';
-import DealerSdDialog from './DealerSdDialog';
+import DealerSdTab from './DealerSdTab';
 
 const fmtWhen = (iso) => {
   if (!iso) return '—';
@@ -107,11 +107,6 @@ const DEALER_COLS = [
   { key: 'discount_pct', label: 'Discount %', align: 'right', text: (x) => fmtPct(x.discount_pct) },
   { key: 'cash_discount_pct', label: 'Cash Discount %', align: 'right', text: (x) => fmtPct(x.cash_discount_pct) },
   {
-    key: 'sd_overrides',
-    label: 'Product SD %',
-    text: (x) => (x.sd_overrides ? `${x.sd_overrides} product${x.sd_overrides === 1 ? '' : 's'}` : '')
-  },
-  {
     key: 'updated',
     label: 'Last changed',
     text: (x) => (x.updated_at ? `${fmtWhen(x.updated_at)} ${x.updated_by || ''}` : '')
@@ -170,11 +165,12 @@ const DealerDiscounts = () => {
   const [outletLast, setOutletLast] = useState(null);
   const [uploading, setUploading] = useState(null); // 'outlets' | 'scheme'
   const [savingId, setSavingId] = useState(null);
-  const [sdDealer, setSdDealer] = useState(null); // the dealer whose Product SD % is open
+  const [dealerSdCount, setDealerSdCount] = useState(null);
   const [result, setResult] = useState(null); // { severity, text, warnings }
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
 
-  const notify = (message, severity = 'success') => setSnackbar({ open: true, message, severity });
+  // Stable, so the Dealer SD % tab can depend on it without reloading on every render.
+  const notify = useCallback((message, severity = 'success') => setSnackbar({ open: true, message, severity }), []);
   const errMsg = (e, fallback) => e?.response?.data?.msg || fallback;
 
   const loadDealers = useCallback(async () => {
@@ -187,7 +183,7 @@ const DealerDiscounts = () => {
     } finally {
       setDealersLoading(false);
     }
-  }, []);
+  }, [notify]);
 
   const loadProducts = useCallback(async () => {
     setProductsLoading(true);
@@ -200,7 +196,7 @@ const DealerDiscounts = () => {
     } finally {
       setProductsLoading(false);
     }
-  }, []);
+  }, [notify]);
 
   const loadOutletStatus = useCallback(async () => {
     try {
@@ -334,6 +330,11 @@ const DealerDiscounts = () => {
       <Tabs value={view} onChange={(e, v) => setView(v)} sx={{ mb: 1 }}>
         <Tab value="dealers" label={`Dealers (${dealers.length})`} sx={{ textTransform: 'none' }} />
         <Tab value="products" label={`SD % by product (${products.length})`} sx={{ textTransform: 'none' }} />
+        <Tab
+          value="dealer-sd"
+          label={dealerSdCount == null ? 'Dealer SD %' : `Dealer SD % (${dealerSdCount})`}
+          sx={{ textTransform: 'none' }}
+        />
       </Tabs>
 
       {view === 'dealers' && (
@@ -423,11 +424,6 @@ const DealerDiscounts = () => {
                         />
                       </TableCell>
                       <TableCell>
-                        <Button size="small" variant={x.sd_overrides ? 'outlined' : 'text'} onClick={() => setSdDealer(x)}>
-                          {x.sd_overrides ? `${x.sd_overrides} product${x.sd_overrides === 1 ? '' : 's'}` : 'Set'}
-                        </Button>
-                      </TableCell>
-                      <TableCell>
                         <Typography variant="caption" color="textSecondary">
                           {x.updated_at ? `${fmtWhen(x.updated_at)}${x.updated_by ? ` · ${x.updated_by}` : ''}` : '—'}
                         </Typography>
@@ -483,15 +479,7 @@ const DealerDiscounts = () => {
         </>
       )}
 
-      {sdDealer && (
-        <DealerSdDialog
-          dealer={sdDealer}
-          onClose={() => setSdDealer(null)}
-          onChanged={(n) =>
-            setDealers((list) => list.map((d) => (d.outlet_id === sdDealer.outlet_id ? { ...d, sd_overrides: n } : d)))
-          }
-        />
-      )}
+      {view === 'dealer-sd' && <DealerSdTab dealers={dealers} notify={notify} onCount={setDealerSdCount} />}
 
       <Snackbar
         open={snackbar.open}
