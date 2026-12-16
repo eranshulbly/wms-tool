@@ -1513,9 +1513,9 @@ class AdminOrderDeletionLog(Resource):
 # ---------------------------------------------------------------------------
 #
 # Downloading a picklist records a picklist_issue row and moves the order Open -> Picking.
-# A sheet printed in error cannot be recalled from the warehouse floor, so an admin voids
-# it here instead: the issue is marked cancelled and the order goes back to Open, where it
-# can be issued again. No new order state — Open and Picking already say everything.
+# Cancelling it here means the INVOICE is cancelled: the issue is marked cancelled (with its
+# reason) and the order goes to Cancelled, for good — it is never offered for picking
+# again, and its IRN'd invoice is refused (supply_sheet/irn_close.py).
 
 @rest_api.route('/api/admin/picklists')
 class AdminPicklistList(Resource):
@@ -1588,7 +1588,8 @@ class AdminPicklistList(Resource):
 
 @rest_api.route('/api/admin/picklists/<int:issue_id>/cancel')
 class AdminPicklistCancel(Resource):
-    """Void an issued picklist and return its order to Open."""
+    """Cancel an issued picklist, which cancels its invoice: the order goes to Cancelled.
+    Admin only."""
 
     @token_required
     @active_required
@@ -1631,11 +1632,14 @@ class AdminPicklistCancel(Resource):
                             f"'{issue['order_status']}', so its picklist can no longer be "
                             f"cancelled.")}, 409
 
-        state = mysql_manager.execute_query(
-            "SELECT state_id FROM order_state WHERE state_name = 'Open' LIMIT 1") or []
-        if not state:
-            return {'success': False, 'msg': "Order state 'Open' is not configured."}, 500
-        open_state_id = state[0]['state_id']
+        # Cancelling the picklist cancels the invoice: the order is Cancelled for good —
+        # never offered for picking again, and its IRN'd invoice is refused (irn_close).
+        from api.modules.fulfillment.order.models import OrderState
+        st = OrderState.find_by_name('Cancelled')
+        if not st:
+            st = OrderState(state_name='Cancelled', description='Invoice cancelled: its picklist was cancelled')
+            st.save()
+        cancelled_state_id = st.state_id
 
         now = datetime.utcnow()
         user_id = getattr(current_user, 'id', None)
@@ -1652,20 +1656,21 @@ class AdminPicklistCancel(Resource):
                 return {'success': False,
                         'msg': 'This picklist was cancelled by someone else just now.'}, 409
             cursor.execute(
-                """UPDATE potential_order SET status = 'Open', updated_at = %s
+                """UPDATE potential_order SET status = 'Cancelled', updated_at = %s
                     WHERE potential_order_id = %s AND status = 'Picking'""",
                 (now, issue['potential_order_id']))
             cursor.execute(
                 """INSERT INTO order_state_history
                        (potential_order_id, state_id, changed_by, changed_at)
                    VALUES (%s, %s, %s, %s)""",
-                (issue['potential_order_id'], open_state_id, user_id, now))
+                (issue['potential_order_id'], cancelled_state_id, user_id, now))
 
         logger.warning("admin cancelled picklist", extra={
             'user_id': user_id, 'picklist_issue_id': issue_id,
             'order_number': issue['original_order_id'], 'reason': reason})
         return {
             'success': True,
-            'msg': (f"Picklist for order {issue['original_order_id']} cancelled. "
-                    f"The order is back to Open and can be picked again."),
+            'msg': (f"Picklist for order {issue['original_order_id']} cancelled — its invoice "
+                    f"is cancelled. The order will not be picked, and its IRN'd invoice "
+                    f"cannot be uploaded."),
         }, 200

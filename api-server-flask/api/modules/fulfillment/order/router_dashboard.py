@@ -333,7 +333,7 @@ class OrdersList(Resource):
             frontend_status_map = {
                 'Open': 'open', 'Picking': 'picking', 'Packed': 'packed',
                 'Invoiced': 'invoiced', 'Dispatch Ready': 'dispatch-ready',
-                'Completed': 'completed', 'Partially Completed': 'partially-completed',
+                'Completed': 'completed', 'Partially Completed': 'partially-completed', 'Cancelled': 'cancelled',
             }
 
             # Bulk-fetch product counts and state history to avoid N+1 queries
@@ -721,7 +721,7 @@ class OrderDetail(Resource):
             status_map = {
                 'Open': 'open', 'Picking': 'picking', 'Packed': 'packed',
                 'Invoiced': 'invoiced', 'Dispatch Ready': 'dispatch-ready',
-                'Completed': 'completed', 'Partially Completed': 'partially-completed',
+                'Completed': 'completed', 'Partially Completed': 'partially-completed', 'Cancelled': 'cancelled',
             }
             status = status_map.get(potential_order.status, 'open')
 
@@ -808,7 +808,7 @@ class RecentOrders(Resource):
                 status_map = {
                     'Open': 'open', 'Picking': 'picking', 'Packed': 'packed',
                     'Invoiced': 'invoiced', 'Dispatch Ready': 'dispatch-ready',
-                    'Completed': 'completed', 'Partially Completed': 'partially-completed',
+                    'Completed': 'completed', 'Partially Completed': 'partially-completed', 'Cancelled': 'cancelled',
                 }
                 # App-entry states (submitted / approved / rejected) have no explicit
                 # slug — slugify rather than defaulting to 'open', which would mislabel

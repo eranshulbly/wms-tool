@@ -139,6 +139,19 @@ def close_with_irn(data, filename, company_ids, user_id, parse=None, expected_in
             "SELECT 1 FROM invoice WHERE potential_order_id = %s AND invoice_number = %s LIMIT 1",
             (po['potential_order_id'], inv_no)):
         return {'status': 'already', 'invoice': _invoice_out(inv_no, po)}
+    if po['status'] == 'Cancelled':
+        why = mysql_manager.execute_query(
+            """SELECT pi.cancelled_at, pi.cancel_reason, u.name AS by_name
+                 FROM picklist_issue pi LEFT JOIN users u ON u.id = pi.cancelled_by
+                WHERE pi.potential_order_id = %s AND pi.status = 'cancelled'
+                ORDER BY pi.cancelled_at DESC LIMIT 1""", (po['potential_order_id'],)) or []
+        w = why[0] if why else {}
+        when = f" on {w['cancelled_at']:%d %b %Y}" if w.get('cancelled_at') else ''
+        by = f" by {w['by_name']}" if w.get('by_name') else ''
+        reason = f": {w['cancel_reason']}" if w.get('cancel_reason') else ''
+        raise IrnCloseError(f'Invoice {inv_no} (order {po["original_order_id"]}) was cancelled'
+                            f'{when}{by}{reason} — its picklist was cancelled, so its IRN\'d '
+                            f'invoice cannot be uploaded. Nothing was changed.')
     if po['status'] == 'Open':
         raise IrnCloseError(f'Invoice {inv_no} (order {po["original_order_id"]}): its picklist '
                             f'has not been printed yet — print it (Picklist Print) and pick the order first.')

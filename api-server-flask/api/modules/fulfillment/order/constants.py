@@ -26,6 +26,9 @@ class OrderStatus(str, Enum):
     DISPATCH_READY      = 'Dispatch Ready'
     COMPLETED           = 'Completed'
     PARTIALLY_COMPLETED = 'Partially Completed'
+    # Its picklist was cancelled (Admin → Cancel Picklist): the invoice is cancelled. Final —
+    # never picked again, and its IRN'd invoice is refused.
+    CANCELLED           = 'Cancelled'
 
     # ── Convenience helpers ────────────────────────────────────────────────
 
@@ -48,6 +51,7 @@ class OrderStatus(str, Enum):
             'dispatch-ready':      cls.DISPATCH_READY,
             'completed':           cls.COMPLETED,
             'partially-completed': cls.PARTIALLY_COMPLETED,
+            'cancelled':           cls.CANCELLED,
         }
         result = _map.get(slug.lower())
         if result is None:

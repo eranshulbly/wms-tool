@@ -1,13 +1,11 @@
-// Cancel Picklist — void a picklist that was issued in error.
+// Cancel Picklist — cancelling a picklist cancels its invoice.
 //
-// Downloading a picklist moves its order Open -> Picking and records the issue. A sheet
-// printed by mistake cannot be recalled from the warehouse floor, so an admin cancels it
-// here: the picklist is marked cancelled (and kept, with its reason) and the order goes
-// back to Open, where it can be issued again.
+// Downloading a picklist moves its order Open -> Picking and records the issue. Cancelling
+// it here marks the picklist cancelled (kept, with its reason) and the order Cancelled, for
+// good: it is never offered for picking again, and its IRN'd invoice cannot be uploaded.
 //
-// Only a picklist whose order is still in Picking can be cancelled. Once the order has
-// been packed or invoiced the goods have moved, and sending it back to Open would offer it
-// for picking a second time.
+// Only a picklist whose order is still in Picking can be cancelled. Once its IRN'd invoice
+// has been uploaded the order has moved on.
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -121,8 +119,9 @@ const CancelPicklist = () => {
     return (
         <Box>
             <Typography variant="body2" color="textSecondary" gutterBottom>
-                Cancel a picklist that was issued in error. The order goes back to Open and can be
-                picked again. A picklist can only be cancelled while its order is still being picked.
+                Cancelling a picklist cancels its invoice: the order is marked Cancelled, is not picked,
+                and its IRN&apos;d invoice cannot be uploaded. A picklist can only be cancelled while its
+                order is still being picked.
             </Typography>
 
             <Grid container spacing={2} alignItems="center" style={{ marginTop: 8, marginBottom: 8 }}>
@@ -240,9 +239,10 @@ const CancelPicklist = () => {
                 <DialogTitle>Cancel picklist for order {target?.order_number}?</DialogTitle>
                 <DialogContent>
                     <DialogContentText>
-                        {target?.dealer_name || 'This order'} — {target?.line_count} line(s). The picklist
-                        will be marked cancelled and the order will go back to Open, so it can be
-                        picked again. Make sure the printed sheet is withdrawn from the floor.
+                        {target?.dealer_name || 'This order'} — {target?.line_count} line(s). This cancels
+                        the invoice: the order will be marked Cancelled, will not be picked, and its
+                        IRN&apos;d invoice cannot be uploaded. This cannot be undone. Make sure the printed
+                        sheet is withdrawn from the floor.
                     </DialogContentText>
                     <TextField
                         autoFocus

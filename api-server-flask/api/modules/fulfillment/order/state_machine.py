@@ -70,6 +70,7 @@ class OrderStateMachine:
         OrderStatus.DISPATCH_READY:      [],
         OrderStatus.COMPLETED:           [],
         OrderStatus.PARTIALLY_COMPLETED: [],
+        OrderStatus.CANCELLED:           [],
     }
 
     # States an order can occupy before entering the warehouse chain (app-only).
@@ -83,6 +84,7 @@ class OrderStateMachine:
         OrderStatus.DISPATCH_READY,
         OrderStatus.COMPLETED,
         OrderStatus.PARTIALLY_COMPLETED,
+        OrderStatus.CANCELLED,
     })
 
     PRE_PACKED_STATES: frozenset = frozenset({

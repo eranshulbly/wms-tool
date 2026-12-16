@@ -5,7 +5,8 @@ import {
   IconClipboardList,
   IconUxCircle,
   IconClipboardCheck,
-  IconDeviceMobile
+  IconDeviceMobile,
+  IconBan
 } from '@tabler/icons';
 
 // Order status data: icons, labels, chip class names
@@ -50,6 +51,12 @@ export const ORDER_STATUS_DATA = {
     icon: <IconClipboardCheck size={42} color="#ff9800" />,
     label: 'Partially Completed',
     chipClass: 'chipPartiallyCompleted'
+  },
+  // Its picklist was cancelled (Admin → Cancel Picklist): the invoice is cancelled.
+  cancelled: {
+    icon: <IconBan size={42} color="#9e9e9e" />,
+    label: 'Cancelled',
+    chipClass: 'chipOpen'
   }
 };
 
@@ -64,7 +71,8 @@ export const STATUS_LABELS = {
   'invoiced': 'Invoiced',
   'dispatch-ready': 'Dispatch Ready',
   'completed': 'Completed',
-  'partially-completed': 'Partially Completed'
+  'partially-completed': 'Partially Completed',
+  'cancelled': 'Cancelled'
 };
 
 // Dropdown filter options used by FilterControls on both Dashboard and OrderManagement
@@ -87,7 +95,8 @@ export const STATUS_PROGRESSION = {
   'invoiced': null,
   'dispatch-ready': null,
   'completed': null,
-  'partially-completed': null
+  'partially-completed': null,
+  'cancelled': null
 };
 
 // Bulk upload target statuses
@@ -105,7 +114,8 @@ export const FRONTEND_TO_BACKEND_STATUS = {
   'invoiced': 'Invoiced',
   'dispatch-ready': 'Dispatch Ready',
   'completed': 'Completed',
-  'partially-completed': 'Partially Completed'
+  'partially-completed': 'Partially Completed',
+  'cancelled': 'Cancelled'
 };
 
 export const BACKEND_TO_FRONTEND_STATUS = {
@@ -115,7 +125,8 @@ export const BACKEND_TO_FRONTEND_STATUS = {
   'Invoiced': 'invoiced',
   'Dispatch Ready': 'dispatch-ready',
   'Completed': 'completed',
-  'Partially Completed': 'partially-completed'
+  'Partially Completed': 'partially-completed',
+  'Cancelled': 'cancelled'
 };
 
 // Table columns — base (5) and with Actions (6)

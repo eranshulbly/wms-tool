@@ -359,7 +359,7 @@ class OrderDetailWithProducts(Resource):
             status_map = {
                 'Open': 'open', 'Picking': 'picking', 'Packed': 'packed',
                 'Invoiced': 'invoiced', 'Dispatch Ready': 'dispatch-ready',
-                'Completed': 'completed', 'Partially Completed': 'partially-completed'
+                'Completed': 'completed', 'Partially Completed': 'partially-completed', 'Cancelled': 'cancelled'
             }
             frontend_status = status_map.get(order_data['status'], 'open')
 
@@ -537,7 +537,7 @@ class OrderStatusUpdate(Resource):
                 frontend_status_map = {
                     'Open': 'open', 'Picking': 'picking', 'Packed': 'packed',
                     'Invoiced': 'invoiced', 'Dispatch Ready': 'dispatch-ready',
-                    'Completed': 'completed', 'Partially Completed': 'partially-completed'
+                    'Completed': 'completed', 'Partially Completed': 'partially-completed', 'Cancelled': 'cancelled'
                 }
                 frontend_status = frontend_status_map.get(db_status, 'open')
 

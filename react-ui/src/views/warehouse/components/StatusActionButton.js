@@ -18,7 +18,8 @@ const STATUS_PROGRESSION = {
   'invoiced':      null,
   'dispatch-ready': { next: 'completed', label: 'Complete Dispatch' },
   'completed':     null,
-  'partially-completed': null
+  'partially-completed': null,
+  'cancelled':     null
 };
 
 /**
