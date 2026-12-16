@@ -44,7 +44,7 @@ class InvalidTransitionError(Exception):
 # approved_by / approved_at / rejection_reason are emitted as constant NULLs so the
 # response shape is unchanged now that approve/reject (and their columns) are gone.
 ORDER_COLS = """so.submitted_order_id AS order_id, so.order_number, so.dealer_id, so.created_by,
-                so.warehouse_id, so.status, so.source,
+                so.warehouse_id, so.status, so.source, so.dms_status,
                 NULL AS approved_by, NULL AS approved_at, NULL AS rejection_reason,
                 so.notes, so.submitted_at, so.expected_delivery_date, so.created_at,
                 so.company_id, c.name AS company_name,
@@ -449,6 +449,15 @@ def update_order(order_id, items=None, notes=None, expected_delivery_date=None,
     if items is not None:
         if not items:
             raise ValidationError("an order needs at least one item")
+        # The app's own `status` stays 'submitted' long after the back office has acted:
+        # the DMS pipeline runs on dms_status. Once the order has left Submitted Orders
+        # (converted -> 'ready', or its DMS file downloaded -> 'done'), its lines belong
+        # to that pipeline and an app edit would silently overwrite them. The lines are
+        # re-checked under a row lock below; this early check just fails fast.
+        if (order.get('dms_status') or 'submitted') not in ('submitted', 're_submitted'):
+            raise InvalidTransitionError(
+                "this order's parts have already been processed by the office and can "
+                "no longer be changed from the app")
         from api.modules.platform.catalog.router_v1 import get_sku
         resolved = []
         for it in items:
@@ -461,6 +470,18 @@ def update_order(order_id, items=None, notes=None, expected_delivery_date=None,
 
     now = now_local()
     with mysql_manager.get_cursor() as cursor:
+        if resolved is not None:
+            # Same check as above, under the row lock the part-convertor apply also
+            # takes (order/part_convertor.py), so an office conversion landing between
+            # the two cannot be overwritten by this edit.
+            cursor.execute(
+                "SELECT dms_status FROM submitted_orders WHERE submitted_order_id = %s FOR UPDATE",
+                (order_id,))
+            locked = cursor.fetchone()
+            if locked and (locked['dms_status'] or 'submitted') not in ('submitted', 're_submitted'):
+                raise InvalidTransitionError(
+                    "this order's parts have already been processed by the office and can "
+                    "no longer be changed from the app")
         sets, params = ["updated_at = %s"], [now]
         if notes is not None:
             sets.append("notes = %s")

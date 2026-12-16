@@ -917,6 +917,15 @@ class SubmittedOrdersList(Resource):
 
             from api.modules.fulfillment.order import dms
 
+            # WhatsApp bot status per order (posted / converted via WhatsApp). Through the
+            # bot module's service; a failure there must never break this list.
+            wa_by_order = {}
+            try:
+                from api.modules.fulfillment.convertor_bot import service as wa_bot
+                wa_by_order = wa_bot.wa_status_for(order_ids)
+            except Exception:  # noqa: BLE001
+                logger.exception("wa bot status lookup failed; listing without it")
+
             def _iso(v):
                 return v.isoformat() if hasattr(v, 'isoformat') else v
 
@@ -942,6 +951,7 @@ class SubmittedOrdersList(Resource):
                 'submitted_at':           _iso(r['submitted_at']),
                 'expected_delivery_date': _iso(r['expected_delivery_date']),
                 'attachments':            atts_by_order.get(r['order_id'], []),
+                'whatsapp':               wa_by_order.get(r['order_id']),
             } for r in rows]
 
             return {'success': True, 'orders': orders}, 200
@@ -990,7 +1000,10 @@ class SubmittedOrderPartConvertor(Resource):
     A part_convertor user reads the paper-order photo and fills a sheet
     (S.NO. | PART# | QTY | DESC. | MRP); this parses it and writes the order's line
     items into submitted_order_products, so a photo order ends up with the same lines
-    an itemised order already has. Re-uploading replaces the current lines.
+    an itemised order already has. Re-uploading replaces the current lines while the
+    order is not yet downloaded; once its DMS file is downloaded (dms_status='done')
+    it is refused with 409 — reject the order instead. The logic is shared with the
+    WhatsApp bot: see order/part_convertor.py.
     """
 
     @rest_api.response(400, 'Error', dash_error_response)
@@ -998,6 +1011,7 @@ class SubmittedOrderPartConvertor(Resource):
     @active_required
     def post(self, current_user, order_id):
         from api.modules.fulfillment.order import dms
+        from api.modules.fulfillment.order import part_convertor as pc
 
         head = mysql_manager.execute_query(
             "SELECT submitted_order_id FROM submitted_orders WHERE submitted_order_id = %s",
@@ -1014,39 +1028,14 @@ class SubmittedOrderPartConvertor(Resource):
         except dms.PartConvertorError as e:
             return {'success': False, 'msg': str(e)}, 422
 
-        now = datetime.utcnow()
-        with mysql_manager.get_cursor() as cursor:
-            # Replace the whole line set — the operator's sheet is the source of truth.
-            cursor.execute(
-                "DELETE FROM submitted_order_products WHERE submitted_order_id = %s", (order_id,)
-            )
-            for it in items:
-                cursor.execute(
-                    """INSERT INTO submitted_order_products
-                         (submitted_order_id, product_id, sku_code, product_name, uom,
-                          quantity, mrp, created_at, updated_at)
-                       VALUES (%s,
-                               (SELECT product_id FROM product WHERE product_string = %s LIMIT 1),
-                               %s, %s, NULL, %s, %s, %s, %s)""",
-                    (order_id, it['sku_code'], it['sku_code'], it['product_name'],
-                     it['quantity'], it['mrp'], now, now),
-                )
-            # Uploading the part convertor advances the order to the download stage
-            # (dms_status='ready') and clears any prior rejection note.
-            cursor.execute(
-                """UPDATE submitted_orders
-                     SET dms_status = 'ready', reject_note = NULL, updated_at = %s
-                   WHERE submitted_order_id = %s""",
-                (now, order_id),
-            )
-            cursor.execute(
-                """INSERT INTO submitted_order_status_history
-                     (submitted_order_id, status, changed_by, changed_at)
-                   VALUES (%s, 'ready', %s, %s)""",
-                (order_id, getattr(current_user, 'id', None), now),
-            )
+        try:
+            result = pc.apply_part_convertor(order_id, items, getattr(current_user, 'id', None))
+        except pc.OrderNotFound:
+            return {'success': False, 'msg': 'order not found'}, 404
+        except pc.WrongStage as e:
+            return {'success': False, 'msg': str(e), 'reason': e.reason}, 409
 
-        return {'success': True, 'item_count': len(items)}, 200
+        return {'success': True, 'item_count': result['item_count']}, 200
 
 
 @rest_api.route('/api/orders/inventory')

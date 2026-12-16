@@ -31,6 +31,8 @@ def register_all_routes():
     from ..modules.fulfillment.order import router_dashboard as _dashboard_router  # noqa: F401
     from ..modules.fulfillment.invoice import router as _invoice_router            # noqa: F401
     from ..modules.fulfillment.picklist import router as _picklist_router          # noqa: F401
+    from ..modules.fulfillment.convertor_bot import router_internal as _wa_bot_internal  # noqa: F401
+    from ..modules.fulfillment.convertor_bot import router_admin as _wa_bot_admin        # noqa: F401
     from ..modules.platform.catalog import router as _catalog_router            # noqa: F401
     from ..modules.logistics.eway_bill import router as _eway_router             # noqa: F401
     from ..modules.logistics.supply_sheet import router as _supply_sheet_router  # noqa: F401

@@ -1,0 +1,21 @@
+{
+  "name": "wms-whatsapp-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "WhatsApp transport for the WMS part-convertor bot. Dumb pipe: all logic lives in the Flask backend (api/modules/fulfillment/convertor_bot). See docs/WHATSAPP_PART_CONVERTOR_BOT.md.",
+  "type": "module",
+  "main": "bridge.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node bridge.js",
+    "pair": "node bridge.js --pair",
+    "groups": "node bridge.js --list-groups",
+    "test": "node --test test/lib.test.js"
+  },
+  "dependencies": {
+    "baileys": "7.1.1",
+    "pino": "^9.6.0"
+  }
+}

@@ -1,8 +1,8 @@
 // Order Tracking menu group — order upload, invoicing, and the manage/track table.
 
-import { IconFileUpload, IconTable, IconDashboard, IconPackage, IconClipboardList, IconFileDownload, IconQrcode } from '@tabler/icons';
+import { IconFileUpload, IconTable, IconDashboard, IconPackage, IconClipboardList, IconFileDownload, IconQrcode, IconChecklist } from '@tabler/icons';
 
-const icons = { IconFileUpload, IconTable, IconDashboard, IconPackage, IconClipboardList, IconFileDownload, IconQrcode };
+const icons = { IconFileUpload, IconTable, IconDashboard, IconPackage, IconClipboardList, IconFileDownload, IconQrcode, IconChecklist };
 
 // ==============================|| ORDER TRACKING MENU ITEMS ||============================== //
 
@@ -33,6 +33,14 @@ const warehouse = {
             type: 'item',
             url: '/warehouse/download-dms',
             icon: icons.IconFileDownload,
+            breadcrumbs: false
+        },
+        {
+            id: 'converted-orders',
+            title: 'Converted Order Tracking',
+            type: 'item',
+            url: '/warehouse/converted-orders',
+            icon: icons.IconChecklist,
             breadcrumbs: false
         },
         {

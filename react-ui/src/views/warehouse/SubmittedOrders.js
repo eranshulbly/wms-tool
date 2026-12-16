@@ -36,8 +36,39 @@ import { useWarehouse } from '../../context/WarehouseContext';
 import {
   getSubmittedOrders,
   fetchSubmittedOrderPhoto,
-  uploadPartConvertor
+  uploadPartConvertor,
+  getWaBotHealth
 } from '../../services/orderService';
+
+// Per-order WhatsApp bot status (see docs/WHATSAPP_PART_CONVERTOR_BOT.md).
+const WhatsAppStatus = ({ wa }) => {
+  if (!wa) {
+    return (
+      <Typography variant="body2" color="textSecondary">
+        —
+      </Typography>
+    );
+  }
+  const time = (v) =>
+    v ? new Date(v).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '';
+  let chip = null;
+  if (wa.wa_post_failed) chip = <Chip size="small" color="error" label="Post failed" />;
+  else if (wa.wa_post_status === 'sent') {
+    const what = wa.wa_post_kind === 'resubmit' ? 'Re-posted (rejected)'
+      : wa.wa_post_kind === 'photo_updated' ? 'Re-posted (new photo)' : 'Posted';
+    chip = <Chip size="small" color="success" variant="outlined" label={`${what} ${time(wa.wa_posted_at)}`} />;
+  } else if (wa.wa_post_status) chip = <Chip size="small" variant="outlined" label="Posting…" />;
+  return (
+    <Stack spacing={0.5} alignItems="flex-start">
+      {chip}
+      {wa.wa_converted_by && (
+        <Typography variant="caption" color="textSecondary">
+          Last converted by {wa.wa_converted_by} via WhatsApp {time(wa.wa_converted_at)}
+        </Typography>
+      )}
+    </Stack>
+  );
+};
 
 // Submitted Orders — stage 1 of the DMS pipeline. App orders awaiting a part-convertor
 // upload: fresh photo orders (dms_status 'submitted') and orders bounced back from the
@@ -136,6 +167,22 @@ const SubmittedOrders = () => {
     fetchOrders();
   }, [fetchOrders]);
 
+  // WhatsApp bot health — polled so the banner appears/clears without a reload.
+  const [waHealth, setWaHealth] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const poll = () =>
+      getWaBotHealth()
+        .then((h) => alive && setWaHealth(h))
+        .catch(() => alive && setWaHealth(null));
+    poll();
+    const t = setInterval(poll, 60000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, []);
+
   // A changed filter narrows the result set, so start back on the first page.
   useEffect(() => {
     setPage(0);
@@ -190,6 +237,9 @@ const SubmittedOrders = () => {
       }
     } catch (err) {
       notify(err?.response?.data?.msg || 'Could not import the sheet.', 'error');
+      // 409 = the order moved on meanwhile (e.g. converted via WhatsApp); show the
+      // current list rather than a row that can no longer take a sheet.
+      if (err?.response?.status === 409) await fetchOrders();
     } finally {
       setBusyId(null);
     }
@@ -199,6 +249,18 @@ const SubmittedOrders = () => {
 
   return (
     <Grid container spacing={gridSpacing}>
+      {waHealth?.offline && (
+        <Grid item xs={12}>
+          <Alert severity="warning">
+            {waHealth.status === 'logged_out' || waHealth.status === 'not_paired'
+              ? 'The WhatsApp bot is logged out and needs to be re-paired.'
+              : `The WhatsApp bot is offline${
+                  waHealth.heartbeat_at ? ` since ${formatDateTime(waHealth.heartbeat_at)}` : ''
+                }.`}{' '}
+            Orders are not being posted to the group — use “Upload Part Convertor” below.
+          </Alert>
+        </Grid>
+      )}
       <Grid item xs={12}>
         <Card>
           <CardContent>
@@ -306,6 +368,7 @@ const SubmittedOrders = () => {
                       <TableCell>Status</TableCell>
                       <TableCell>Reject Note</TableCell>
                       <TableCell>Photo</TableCell>
+                      <TableCell>WhatsApp</TableCell>
                       <TableCell>Part Convertor</TableCell>
                     </TableRow>
                   </TableHead>
@@ -350,6 +413,9 @@ const SubmittedOrders = () => {
                               —
                             </Typography>
                           )}
+                        </TableCell>
+                        <TableCell>
+                          <WhatsAppStatus wa={o.whatsapp} />
                         </TableCell>
                         <TableCell>
                           <Stack direction="row" spacing={1} alignItems="center">

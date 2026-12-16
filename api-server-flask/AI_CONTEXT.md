@@ -1,5 +1,12 @@
 # WMS Tool — Backend Context (AI handoff)
 
+> **Work in progress:** WhatsApp part-convertor bot. Plan, status, edge cases and the
+> go-live runbook are in [`docs/WHATSAPP_PART_CONVERTOR_BOT.md`](../docs/WHATSAPP_PART_CONVERTOR_BOT.md).
+> Read that file before touching the Submitted Orders / part-convertor flow. Code:
+> `modules/fulfillment/order/part_convertor.py` (shared apply, used by the web upload AND
+> the bot), `modules/fulfillment/convertor_bot/` (bot backend), `../whatsapp-bridge/`
+> (Node + Baileys transport), tests in `tests_wa_bot/` (throwaway `*_test` DB only).
+
 This is the **v1 WMS tool** backend: Flask-RESTX + MySQL (raw SQL / active-record,
 no ORM). In mid-2026 it was restructured into a **modular monolith** modelled on the
 sibling rebuild `~/Desktop/Projects/Ebco/wms-v2-backend` (FastAPI + Postgres), but

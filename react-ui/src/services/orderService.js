@@ -82,6 +82,13 @@ export const fetchSubmittedOrderPhoto = (orderId, attachmentId) =>
     .get(`orders/submitted/${orderId}/photo/${attachmentId}`, { responseType: 'blob' })
     .then((res) => res.data);
 
+// WhatsApp part-convertor bot health, for the "bot offline" banner on Submitted Orders.
+export const getWaBotHealth = () =>
+  api.get('orders/wa-bot-health').then((res) => res.data?.health || null);
+
+// Converted Order Tracking: files the WhatsApp group sent and what the bot did with each.
+export const getWaConversions = () => api.get('orders/wa-conversions').then((res) => res.data);
+
 // Upload the part-convertor sheet for a photo order — the system turns it into the
 // order's line items so a DMS file can then be generated.
 export const uploadPartConvertor = (orderId, file) => {

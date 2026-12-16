@@ -326,6 +326,11 @@ def _read_bytes(relative_path):
         return None
 
 
+def read_bytes(relative_path):
+    """Public whole-file read (the WhatsApp bot posts the order photo). None if missing."""
+    return _read_bytes(relative_path)
+
+
 def _write_bytes(relative_path, data, mime):
     """Store derived bytes (a thumbnail) under an existing key's sibling."""
     if using_s3():

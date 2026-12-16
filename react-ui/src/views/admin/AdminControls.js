@@ -8,13 +8,14 @@ import {
     Paper,
 } from '@material-ui/core';
 import { makeStyles } from '@material-ui/styles';
-import { IconTrash, IconMapPin, IconTag, IconCurrentLocation, IconUsers } from '@tabler/icons';
+import { IconTrash, IconMapPin, IconTag, IconCurrentLocation, IconUsers, IconMessageCircle } from '@tabler/icons';
 
 import DeleteUploads from './tabs/DeleteUploads';
 import DealerTownUpload from './tabs/DealerTownUpload';
 import ProductNicknameUpload from './tabs/ProductNicknameUpload';
 import DealerAdmin from './tabs/DealerAdmin';
 import UserManagement from './tabs/UserManagement';
+import WhatsAppBot from './tabs/WhatsAppBot';
 
 // ---------------------------------------------------------------------------
 // Tab registry — add future admin tabs here only.
@@ -49,6 +50,12 @@ const TABS = [
         label:     'Dealers',
         icon:      <IconCurrentLocation size={16} />,
         component: DealerAdmin,
+    },
+    {
+        id:        'whatsapp-bot',
+        label:     'WhatsApp Bot',
+        icon:      <IconMessageCircle size={16} />,
+        component: WhatsAppBot,
     },
 ];
 
