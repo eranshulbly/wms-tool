@@ -107,8 +107,6 @@ def build_template(order_number, dealer_name, photo_bytes, note=None):
         img.height = int(PHOTO_WIDTH_PX * h / w) if w else PHOTO_WIDTH_PX
         ws.add_image(img, 'F5')
         embedded = True
-    else:
-        ws['F5'] = 'The photo is sent as a separate file with this message.'
 
     out = BytesIO()
     wb.save(out)

@@ -481,9 +481,12 @@ Nobody has to reply to a specific message. An unfilled template is refused with 
 "no usable rows" message. `dms.parse_part_convertor` now also accepts the
 `Description / Part Name` heading.
 
-**Photo that cannot be embedded** (HEIC, which Pillow cannot decode): the Excel is sent
-without the picture and the original photo is sent as a separate file just before it
-(`attachments` in the `/next` payload; the bridge sends them first).
+**Photo that cannot be embedded:** the photo and the Excel are never sent as two messages
+(user decision, 2026-12-16). The order app always uploads JPEG (`order-frontend/lib/core/photo.dart`
+re-encodes every photo; all 411 photos on Hero are JPEG), so this is not expected. If it ever
+happens (for example a HEIC file, which Pillow cannot decode), nothing is posted: the post is
+marked failed, it shows under failed posts in Admin, and the order stays in Submitted Orders
+for the web upload.
 
 Tests: `test_filled_template_is_matched_by_file_name_alone`,
 `test_renamed_template_is_matched_by_the_number_inside_it`, `test_template_file_name_is_safe`.

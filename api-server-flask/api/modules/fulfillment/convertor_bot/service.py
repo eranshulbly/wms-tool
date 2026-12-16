@@ -304,6 +304,13 @@ def claim_next():
             logger.exception("wa bot: could not build the Excel for %s", o['order_number'])
             record_ack(post_id, error=f"could not build the Excel: {e}")
             continue
+        if not embedded:
+            # The photo and the Excel never go as two messages. The order app always
+            # uploads JPEG, so this is not expected; if it happens the post fails (shown
+            # under failed posts in Admin) and the order stays for the web upload.
+            record_ack(post_id, error='the order photo could not be put into the Excel '
+                                      '(unsupported image format)')
+            continue
 
         payload = {
             'post_id': post_id,
@@ -317,18 +324,7 @@ def claim_next():
             'file_name': template.file_name_for(o['order_number'], o.get('dealer_name')),
             # Field name kept from when the post was the bare photo: it is "the file to send".
             'photo_b64': base64.b64encode(xlsx).decode('ascii'),
-            'attachments': [],
         }
-        if not embedded:
-            # A photo Pillow cannot decode (HEIC) rides along as its own file instead.
-            mime = (att[0]['mime_type'] or 'image/jpeg').lower()
-            ext = os.path.splitext(att[0]['file_path'])[1] or '.jpg'
-            payload['attachments'].append({
-                'send_as': 'image' if mime in IMAGE_MIMES else 'document',
-                'mime_type': mime,
-                'file_name': f"{o['order_number']}{ext}",
-                'b64': base64.b64encode(data).decode('ascii'),
-            })
         return payload
     return None
 

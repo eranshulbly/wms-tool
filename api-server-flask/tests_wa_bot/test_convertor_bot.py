@@ -289,7 +289,7 @@ def test_post_cycle_new_photo_update_and_reject(client):
     p = next_post_for(client, oid)
     assert p['kind'] == 'new' and p['send_as'] == 'document' and p['group_jid'] == GROUP
     assert p['file_name'].startswith(f"ORD-{oid:06d}") and p['file_name'].endswith('.xlsx')
-    assert p['attachments'] == [] and 'Reply to this message' not in p['caption']
+    assert 'attachments' not in p and 'Reply to this message' not in p['caption']
     assert f"ORD-{oid:06d}" in p['caption']
     sent = base64.b64decode(p['photo_b64'])
     ws = openpyxl.load_workbook(io.BytesIO(sent)).active
@@ -311,15 +311,13 @@ def test_post_cycle_new_photo_update_and_reject(client):
     assert p3['kind'] == 'resubmit' and 'REJECTED: part 4 wrong' in p3['caption']
 
 
-def test_heic_goes_as_document(client):
+def test_photo_that_cannot_be_embedded_fails_the_post(client):
+    # The photo and the Excel never go as two messages: no post at all, and it shows as failed.
     drain(client)
     oid = make_order(mime='image/heic')
-    p = next_post_for(client, oid)
-    # Pillow cannot decode it, so the Excel goes without the picture and the photo rides along.
-    assert p['send_as'] == 'document' and p['file_name'].endswith('.xlsx')
-    assert len(p['attachments']) == 1 and p['attachments'][0]['file_name'].endswith('.heic')
-    assert p['attachments'][0]['send_as'] == 'document'
-
+    assert next_post_for(client, oid) is None
+    row = q("SELECT status, error FROM wa_posts WHERE submitted_order_id=%s", (oid,))[0]
+    assert row['status'] == 'failed' and 'photo' in row['error']
 
 def test_orders_before_start_at_and_without_photo_are_not_posted(client, monkeypatch):
     drain(client)
