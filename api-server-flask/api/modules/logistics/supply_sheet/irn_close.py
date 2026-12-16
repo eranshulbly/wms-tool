@@ -33,7 +33,9 @@ class IrnCloseError(Exception):
 
 
 def _norm_code(code):
-    return str(code or '').strip().upper()
+    """The code to compare by: upper case, with no spaces or line breaks, so a code that
+    wrapped in a PDF cell still matches."""
+    return ''.join(str(code or '').split()).upper()
 
 
 def _order_for_invoice(invoice_number, company_ids):

@@ -97,6 +97,24 @@ def _norm(value):
     return ' '.join(str(value or '').replace('\n', ' ').split()).strip().lower()
 
 
+def _code(value):
+    """An item code as printed, rejoined where it wrapped in its cell: a break after a
+    hyphen joins straight on (GSP2-4-40-AP-3M-\\nAB -> GSP2-4-40-AP-3M-AB), any other
+    break is a space."""
+    out = ''
+    for part in str(value or '').split('\n'):
+        part = part.strip()
+        if not part:
+            continue
+        out = part if not out else out + ('' if out.endswith('-') else ' ') + part
+    return out
+
+
+def _text(value):
+    """A cell's text on one line: line breaks become single spaces."""
+    return ' '.join(str(value or '').split())
+
+
 def _num(value, default=None):
     """A number out of '44,580.48', '18%', '52,605' or ''. None when there isn't one."""
     text = str(value or '').replace(',', '').replace('%', '').strip()
@@ -363,7 +381,7 @@ def parse_tax_invoice(path, filename=None):
             return row[ci] if ci is not None and ci < len(row) else None
 
         for row in line_table[hdr_i + 1:]:
-            code = str(cell(row, 'item_code') or '').strip()
+            code = _code(cell(row, 'item_code'))
             qty = _num(cell(row, 'quantity'))
             # The totals block sits in the same column as the item codes, and its first
             # row ("Total") carries a quantity and an amount too — so it reads as a line
@@ -378,7 +396,7 @@ def parse_tax_invoice(path, filename=None):
                 continue
             lines.append({
                 'item_code': code,
-                'item_name': str(cell(row, 'item_name') or '').strip(),
+                'item_name': _text(cell(row, 'item_name')),
                 'hsn': str(cell(row, 'hsn') or '').strip() or None,
                 'gst_rate': _num(cell(row, 'gst_rate')),
                 'quantity': qty,
