@@ -43,10 +43,9 @@ const fmtWhen = (iso) => {
 const OUTCOME = {
   cancelled: { label: 'Cancelled now', color: 'secondary' },
   already: { label: 'Already cancelled', color: 'default' },
-  not_changed: { label: 'Not changed', color: 'primary' },
-  not_found: { label: 'Not uploaded', color: 'default' }
+  not_changed: { label: 'Not changed', color: 'primary' }
 };
-const OUTCOME_ORDER = ['cancelled', 'not_changed', 'already', 'not_found'];
+const OUTCOME_ORDER = ['cancelled', 'not_changed', 'already'];
 
 const UploadIrnInvoices = () => {
   const inputRef = useRef(null);
@@ -123,9 +122,10 @@ const UploadIrnInvoices = () => {
         notify(data.msg || 'Upload failed.', 'error');
         return;
       }
-      const results = [...(data.results || [])].sort(
-        (a, b) => OUTCOME_ORDER.indexOf(a.outcome) - OUTCOME_ORDER.indexOf(b.outcome)
-      );
+      // Invoices never uploaded here are left out: there is nothing to say about them.
+      const results = (data.results || [])
+        .filter((r) => r.outcome in OUTCOME)
+        .sort((a, b) => OUTCOME_ORDER.indexOf(a.outcome) - OUTCOME_ORDER.indexOf(b.outcome));
       setReport({ file: data.file, results });
       loadWaiting();
     } catch (err) {
@@ -222,13 +222,15 @@ const UploadIrnInvoices = () => {
               {report && (
                 <Box mt={2}>
                   <Alert severity={reportCancelled ? 'success' : 'info'} sx={{ mb: 1 }}>
-                    <strong>{report.file}</strong> — {report.results.length} invoice
-                    {report.results.length === 1 ? '' : 's'} in the report;{' '}
+                    <strong>{report.file}</strong> —{' '}
                     {reportCancelled
-                      ? `${reportCancelled} in Picking ${reportCancelled === 1 ? 'was' : 'were'} cancelled.`
-                      : 'none was in Picking, so nothing was cancelled.'}
+                      ? `${reportCancelled} invoice${reportCancelled === 1 ? '' : 's'} in Picking ${
+                          reportCancelled === 1 ? 'was' : 'were'
+                        } cancelled.`
+                      : 'no invoice in the report was in Picking, so nothing was cancelled.'}
                   </Alert>
-                  <TableContainer>
+                  {report.results.length > 0 && (
+                    <TableContainer>
                     <Table size="small">
                       <TableHead>
                         <TableRow>
@@ -241,7 +243,7 @@ const UploadIrnInvoices = () => {
                       </TableHead>
                       <TableBody>
                         {report.results.map((r) => {
-                          const o = OUTCOME[r.outcome] || OUTCOME.not_found;
+                          const o = OUTCOME[r.outcome];
                           return (
                             <TableRow key={r.invoice_number} hover>
                               <TableCell sx={{ fontWeight: 600 }}>{r.invoice_number}</TableCell>
@@ -261,7 +263,8 @@ const UploadIrnInvoices = () => {
                         })}
                       </TableBody>
                     </Table>
-                  </TableContainer>
+                    </TableContainer>
+                  )}
                 </Box>
               )}
             </CardContent>
