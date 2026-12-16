@@ -40,12 +40,8 @@ const fmtWhen = (iso) => {
     : d.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 };
 
-const OUTCOME = {
-  cancelled: { label: 'Cancelled now', color: 'secondary' },
-  already: { label: 'Already cancelled', color: 'default' },
-  not_changed: { label: 'Not changed', color: 'primary' }
-};
-const OUTCOME_ORDER = ['cancelled', 'not_changed', 'already'];
+// Report rows shown, in this order. Invoices never uploaded here are left out.
+const OUTCOME_ORDER = ['cancelled', 'already', 'not_changed'];
 
 const UploadIrnInvoices = () => {
   const inputRef = useRef(null);
@@ -122,9 +118,8 @@ const UploadIrnInvoices = () => {
         notify(data.msg || 'Upload failed.', 'error');
         return;
       }
-      // Invoices never uploaded here are left out: there is nothing to say about them.
       const results = (data.results || [])
-        .filter((r) => r.outcome in OUTCOME)
+        .filter((r) => OUTCOME_ORDER.includes(r.outcome))
         .sort((a, b) => OUTCOME_ORDER.indexOf(a.outcome) - OUTCOME_ORDER.indexOf(b.outcome));
       setReport({ file: data.file, results });
       loadWaiting();
@@ -134,8 +129,6 @@ const UploadIrnInvoices = () => {
       setReportUploading(false);
     }
   };
-
-  const reportCancelled = report ? report.results.filter((r) => r.outcome === 'cancelled').length : 0;
 
   const onPick = (e) => {
     const picked = Array.from(e.target.files || []);
@@ -202,12 +195,6 @@ const UploadIrnInvoices = () => {
               <Typography variant="h5" gutterBottom>
                 Cancelled invoices (Bizom)
               </Typography>
-              <Typography variant="body2" color="textSecondary" gutterBottom>
-                Upload the Cancelled Invoices report from Bizom (reports.bizom.in, report 1999), as CSV or Excel.
-                Every invoice in it that is still in Picking is cancelled: its picklist is cancelled, the order
-                moves to Cancelled, and its IRN&apos;d invoice will be refused. Invoices in any other state are
-                listed and left as they are.
-              </Typography>
               <input ref={reportRef} type="file" accept=".csv,.xlsx,.xls" hidden onChange={onPickReport} />
               <Button
                 variant="outlined"
@@ -221,48 +208,39 @@ const UploadIrnInvoices = () => {
 
               {report && (
                 <Box mt={2}>
-                  <Alert severity={reportCancelled ? 'success' : 'info'} sx={{ mb: 1 }}>
-                    <strong>{report.file}</strong> —{' '}
-                    {reportCancelled
-                      ? `${reportCancelled} invoice${reportCancelled === 1 ? '' : 's'} in Picking ${
-                          reportCancelled === 1 ? 'was' : 'were'
-                        } cancelled.`
-                      : 'no invoice in the report was in Picking, so nothing was cancelled.'}
-                  </Alert>
-                  {report.results.length > 0 && (
+                  {report.results.length === 0 ? (
+                    <Alert severity="info">None of the invoices in {report.file} is in the system.</Alert>
+                  ) : (
                     <TableContainer>
-                    <Table size="small">
-                      <TableHead>
-                        <TableRow>
-                          <TableCell>Invoice No</TableCell>
-                          <TableCell>Order No</TableCell>
-                          <TableCell>Dealer</TableCell>
-                          <TableCell>Cancelled in Bizom</TableCell>
-                          <TableCell>Result</TableCell>
-                        </TableRow>
-                      </TableHead>
-                      <TableBody>
-                        {report.results.map((r) => {
-                          const o = OUTCOME[r.outcome];
-                          return (
-                            <TableRow key={r.invoice_number} hover>
-                              <TableCell sx={{ fontWeight: 600 }}>{r.invoice_number}</TableCell>
-                              <TableCell>{r.order_number || '—'}</TableCell>
-                              <TableCell>{r.dealer || '—'}</TableCell>
-                              <TableCell>
-                                {[r.deleted_by, r.deleted_at, r.reason].filter(Boolean).join(' · ') || '—'}
-                              </TableCell>
-                              <TableCell>
-                                <Chip size="small" label={o.label} color={o.color} sx={{ mr: 1 }} />
-                                <Typography variant="caption" color="textSecondary">
-                                  {r.msg}
-                                </Typography>
-                              </TableCell>
-                            </TableRow>
-                          );
-                        })}
-                      </TableBody>
-                    </Table>
+                      <Table size="small">
+                        <TableHead>
+                          <TableRow>
+                            <TableCell>Party</TableCell>
+                            <TableCell>Invoice No</TableCell>
+                            <TableCell>Order No</TableCell>
+                            <TableCell>Status</TableCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {report.results.map((r) => {
+                            const cancelled = r.outcome === 'cancelled' || r.outcome === 'already';
+                            return (
+                              <TableRow key={r.invoice_number} hover>
+                                <TableCell>{r.dealer || '—'}</TableCell>
+                                <TableCell sx={{ fontWeight: 600 }}>{r.invoice_number}</TableCell>
+                                <TableCell>{r.order_number || '—'}</TableCell>
+                                <TableCell>
+                                  <Chip
+                                    size="small"
+                                    label={cancelled ? 'Cancelled' : `${r.status} — not cancelled`}
+                                    color={cancelled ? 'secondary' : 'default'}
+                                  />
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
+                        </TableBody>
+                      </Table>
                     </TableContainer>
                   )}
                 </Box>
