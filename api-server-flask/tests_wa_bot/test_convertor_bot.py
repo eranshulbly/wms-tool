@@ -35,6 +35,7 @@ from api.shared.db_manager import mysql_manager as db  # noqa: E402
 from api.modules.fulfillment.order import part_convertor as pc  # noqa: E402
 from api.modules.fulfillment.order import service_v1  # noqa: E402
 from api.modules.fulfillment.convertor_bot import service as bot  # noqa: E402
+from api.modules.fulfillment.convertor_bot import template  # noqa: E402
 
 GROUP = '120363000000000001@g.us'
 H = {'X-Bot-Secret': 'test-secret'}
@@ -82,13 +83,33 @@ def make_order(stage='submitted', photo=True, mime='image/jpeg', source='photo',
     return oid
 
 
+def real_jpeg():
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new('RGB', (320, 200), (200, 180, 160)).save(buf, format='JPEG')
+    return buf.getvalue()
+
+
+def fill_template(xlsx_bytes, rows=(('P-1', 2), ('P-2', 5))):
+    """What a group member does: open the bot's Excel, type the parts, save."""
+    wb = openpyxl.load_workbook(io.BytesIO(xlsx_bytes))
+    ws = wb.active
+    for i, (p, n) in enumerate(rows, 2):
+        ws.cell(row=i, column=1, value=p)
+        ws.cell(row=i, column=2, value=n)
+        ws.cell(row=i, column=3, value=f'desc {p}')
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
 def add_photo(oid, mime='image/jpeg', uploaded_at=None):
     ext = {'image/jpeg': '.jpg', 'image/heic': '.heic'}.get(mime, '.jpg')
     rel = f"orders/{oid}/{uniq()}{ext}"
     full = os.path.join(MEDIA_DIR, rel)
     os.makedirs(os.path.dirname(full), exist_ok=True)
     with open(full, 'wb') as fh:
-        fh.write(b'\xff\xd8fakejpeg')
+        fh.write(real_jpeg() if mime == 'image/jpeg' else b'not-decodable-photo')
     x("""INSERT INTO submitted_order_attachments (submitted_order_id, file_path, mime_type,
                                                   size_bytes, uploaded_at)
          VALUES (%s,%s,%s,10,%s)""",
@@ -266,9 +287,15 @@ def test_post_cycle_new_photo_update_and_reject(client):
     drain(client)
     oid = make_order()
     p = next_post_for(client, oid)
-    assert p['kind'] == 'new' and p['send_as'] == 'image' and p['group_jid'] == GROUP
+    assert p['kind'] == 'new' and p['send_as'] == 'document' and p['group_jid'] == GROUP
+    assert p['file_name'].startswith(f"ORD-{oid:06d}") and p['file_name'].endswith('.xlsx')
+    assert p['attachments'] == [] and 'Reply to this message' not in p['caption']
     assert f"ORD-{oid:06d}" in p['caption']
-    assert base64.b64decode(p['photo_b64']) == b'\xff\xd8fakejpeg'
+    sent = base64.b64decode(p['photo_b64'])
+    ws = openpyxl.load_workbook(io.BytesIO(sent)).active
+    assert [c.value for c in ws[1]][:4] == ['Part No', 'Quantity', 'Description / Part Name', 'MRP (₹)']
+    assert f"ORD-{oid:06d}" in ws['F1'].value and len(ws._images) == 1
+    assert template.order_number_in_file(sent) == oid
     # claimed -> not offered again before ack/expiry
     assert next_post_for(client, oid) is None
     client.post('/api/internal/wa/ack', headers=H, json={'post_id': p['post_id'], 'wa_message_id': 'M1'})
@@ -288,7 +315,10 @@ def test_heic_goes_as_document(client):
     drain(client)
     oid = make_order(mime='image/heic')
     p = next_post_for(client, oid)
-    assert p['send_as'] == 'document' and p['file_name'].endswith('.heic')
+    # Pillow cannot decode it, so the Excel goes without the picture and the photo rides along.
+    assert p['send_as'] == 'document' and p['file_name'].endswith('.xlsx')
+    assert len(p['attachments']) == 1 and p['attachments'][0]['file_name'].endswith('.heic')
+    assert p['attachments'][0]['send_as'] == 'document'
 
 
 def test_orders_before_start_at_and_without_photo_are_not_posted(client, monkeypatch):
@@ -424,6 +454,45 @@ def test_inbound_matching_fallbacks_and_lid_sender(client):
     r = inbound(client, f"I{uniq()}", '', xlsx(), sender_jid=lid, quoted_message_id='UNKNOWN',
                 quoted_from_bot='1', quoted_caption=f"*{num3}*\nDealer: x")
     assert r['action'] == 'react' and stage_of(oid3) == 'ready'
+
+
+def test_filled_template_is_matched_by_file_name_alone(client):
+    drain(client)
+    oid = make_order()
+    p = next_post_for(client, oid)
+    client.post('/api/internal/wa/ack', headers=H, json={'post_id': p['post_id'], 'wa_message_id': f"T{uniq()}"})
+    other, other_post = _posted_order(client)
+    filled = fill_template(base64.b64decode(p['photo_b64']), rows=(('20K710S', 2), ('20K211S', 1)))
+    # Sent as a plain new message, even "replying" to another order's post: the file
+    # name wins. A phone's " (1)" suffix does not matter.
+    name = p['file_name'].replace('.xlsx', ' (1).xlsx')
+    r = inbound(client, f"I{uniq()}", member(), filled, file_name=name, quoted_message_id=other_post)
+    assert r == {'action': 'react', 'emoji': '✅'}
+    assert stage_of(oid) == 'ready' and stage_of(other) == 'submitted'
+    assert lines_of(oid) == [{'sku_code': '20K710S', 'quantity': 2}, {'sku_code': '20K211S', 'quantity': 1}]
+    assert q("SELECT product_name FROM submitted_order_products WHERE submitted_order_id=%s "
+             "ORDER BY submitted_order_product_id LIMIT 1", (oid,))[0]['product_name'] == 'desc 20K710S'
+
+
+def test_renamed_template_is_matched_by_the_number_inside_it(client):
+    drain(client)
+    oid = make_order()
+    p = next_post_for(client, oid)
+    filled = fill_template(base64.b64decode(p['photo_b64']))
+    r = inbound(client, f"I{uniq()}", member(), filled, file_name='Book1.xlsx')
+    assert r['action'] == 'react' and stage_of(oid) == 'ready'
+    # an unfilled template is refused with the parser's message, not applied
+    oid2 = make_order()
+    p2 = next_post_for(client, oid2)
+    r = inbound(client, f"I{uniq()}", member(), base64.b64decode(p2['photo_b64']), file_name=p2['file_name'])
+    assert r['action'] == 'reply' and stage_of(oid2) == 'submitted'
+
+
+def test_template_file_name_is_safe():
+    assert template.file_name_for('ORD-000050', 'Jai Hanuman Autoparts | AFM | Aonla') == \
+        'ORD-000050 - Jai Hanuman Autoparts AFM Aonla.xlsx'
+    assert template.file_name_for('ORD-000001', None) == 'ORD-000001.xlsx'
+    assert template.file_name_for('ORD-000001', 'A/B:C*?"<>') == 'ORD-000001 - A B C.xlsx'
 
 
 def test_reply_to_old_post_accepted_only_if_sent_after_change(client):

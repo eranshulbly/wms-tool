@@ -456,3 +456,34 @@ history sync is left on; old messages are ignored via `bridge-since.txt` instead
    `pm2 restart wms-wa-bridge`.
 6. To switch it off at any time: `WA_BOT_ENABLED=0` + restart the backend. The web upload
    keeps working throughout.
+
+## 14. Excel template posts (2026-12-16)
+
+The bot no longer posts the bare photo with "reply to this message". It posts **one Excel
+per order** (`convertor_bot/template.py`):
+
+- **Left, columns A–D:** `Part No | Quantity | Description / Part Name | MRP (₹)`, the same
+  headings the team's converted exports use, with 60 bordered rows. Part No is text-formatted.
+- **Right:** order number and dealer in F1, an instruction in F2, the rejection note in F3
+  when re-posted after a reject, and the order photo anchored at F5 (upright, at most 1600 px).
+- **File name:** `ORD-000423 - <dealer name>.xlsx`. Order number first, because phones cut long
+  names and append " (1)". Characters a file name cannot hold are stripped from the dealer name.
+- The order number is also inside the file (F1 and the workbook properties).
+
+**Matching a returned file** (`service.resolve_order`), in order:
+
+1. ORD number in the **file name** (decides on its own, even if the message quotes another post).
+2. Quoted bot post, then the quoted bot caption.
+3. ORD number in the message caption.
+4. The number inside the file (covers a renamed file such as `Book1.xlsx`).
+
+Nobody has to reply to a specific message. An unfilled template is refused with the parser's
+"no usable rows" message. `dms.parse_part_convertor` now also accepts the
+`Description / Part Name` heading.
+
+**Photo that cannot be embedded** (HEIC, which Pillow cannot decode): the Excel is sent
+without the picture and the original photo is sent as a separate file just before it
+(`attachments` in the `/next` payload; the bridge sends them first).
+
+Tests: `test_filled_template_is_matched_by_file_name_alone`,
+`test_renamed_template_is_matched_by_the_number_inside_it`, `test_template_file_name_is_safe`.

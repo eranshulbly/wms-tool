@@ -64,7 +64,7 @@ def parse_part_convertor(file_storage):
 
     i_part = find('part', 'partno', 'partnumber', 'partno.')
     i_qty = find('qty', 'quantity', 'orderquantity')
-    i_desc = find('desc', 'description', 'partdescription')
+    i_desc = find('desc', 'description', 'partdescription', 'descriptionpartname', 'partname')
     i_mrp = find('mrp', 'price', 'rate')
     if i_part is None or i_qty is None:
         raise PartConvertorError("the sheet needs at least a PART# column and a QTY column")

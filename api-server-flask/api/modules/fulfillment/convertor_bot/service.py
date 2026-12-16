@@ -222,7 +222,8 @@ def build_caption(order, kind):
         lines.append(f"Warehouse: {order['warehouse_name']}")
     if order.get('notes'):
         lines.append(f"Notes: {order['notes']}")
-    footer = "↩️ Reply to this message with the part-convertor .xlsx"
+    # No "reply to this message": the filled file is matched by its file name.
+    footer = "Fill this Excel and send it back in the group (keep the file name)."
     body = "\n".join(lines)
     room = CAPTION_MAX - len(footer) - 2
     if len(body) > room:
@@ -290,20 +291,45 @@ def claim_next():
             record_ack(post_id, error='order photo file is missing on the server')
             continue
 
-        mime = (att[0]['mime_type'] or 'image/jpeg').lower()
-        ext = os.path.splitext(att[0]['file_path'])[1] or '.jpg'
-        return {
+        # The post is an Excel: fill-in columns plus the order photo (template.py). The
+        # group sends the same file back and it is matched by the ORD number in its name.
+        from api.modules.fulfillment.convertor_bot import template
+        note = None
+        if kind == 'resubmit':
+            note = f"REJECTED: {o.get('reject_note') or '(no note)'}"
+        try:
+            xlsx, embedded = template.build_template(
+                o['order_number'], o.get('dealer_name'), data, note=note)
+        except Exception as e:  # noqa: BLE001
+            logger.exception("wa bot: could not build the Excel for %s", o['order_number'])
+            record_ack(post_id, error=f"could not build the Excel: {e}")
+            continue
+
+        payload = {
             'post_id': post_id,
             'order_id': o['order_id'],
             'order_number': o['order_number'],
             'kind': kind,
             'group_jid': group,
             'caption': build_caption(o, kind),
-            'send_as': 'image' if mime in IMAGE_MIMES else 'document',
-            'mime_type': mime,
-            'file_name': f"{o['order_number']}{ext}",
-            'photo_b64': base64.b64encode(data).decode('ascii'),
+            'send_as': 'document',
+            'mime_type': template.XLSX_MIME,
+            'file_name': template.file_name_for(o['order_number'], o.get('dealer_name')),
+            # Field name kept from when the post was the bare photo: it is "the file to send".
+            'photo_b64': base64.b64encode(xlsx).decode('ascii'),
+            'attachments': [],
         }
+        if not embedded:
+            # A photo Pillow cannot decode (HEIC) rides along as its own file instead.
+            mime = (att[0]['mime_type'] or 'image/jpeg').lower()
+            ext = os.path.splitext(att[0]['file_path'])[1] or '.jpg'
+            payload['attachments'].append({
+                'send_as': 'image' if mime in IMAGE_MIMES else 'document',
+                'mime_type': mime,
+                'file_name': f"{o['order_number']}{ext}",
+                'b64': base64.b64encode(data).decode('ascii'),
+            })
+        return payload
     return None
 
 
@@ -359,7 +385,19 @@ def _ord_numbers(text):
 
 
 def resolve_order(quoted_message_id, quoted_from_bot, quoted_caption, caption, file_name):
-    """-> (order_row | None, problem | None). problem in ('no_match', 'ambiguous')."""
+    """-> (order_row | None, problem | None). problem in ('no_match', 'ambiguous').
+
+    The FILE NAME decides first: the bot posts "ORD-000423 - Dealer.xlsx" and the group
+    sends that same file back, so nobody has to reply to a particular message. The older
+    signals (quoted post, caption) remain as fallbacks for a renamed or hand-made file.
+    """
+    # 0. ORD number in the file name.
+    nums = _ord_numbers(file_name)
+    if len(nums) > 1:
+        return None, 'ambiguous'
+    if len(nums) == 1:
+        row = _order_by_number(nums.pop())
+        return (row, None) if row else (None, 'no_match')
     # 1. A reply to one of our posts (any round of the order).
     if quoted_message_id:
         rows = mysql_manager.execute_query(
@@ -375,14 +413,13 @@ def resolve_order(quoted_message_id, quoted_from_bot, quoted_caption, caption, f
             row = _order_by_number(nums.pop())
             if row:
                 return row, None
-    # 3. ORD number in the file's caption, then in its file name.
-    for text in (caption, file_name):
-        nums = _ord_numbers(text)
-        if len(nums) > 1:
-            return None, 'ambiguous'
-        if len(nums) == 1:
-            row = _order_by_number(nums.pop())
-            return (row, None) if row else (None, 'no_match')
+    # 3. ORD number in the file's caption.
+    nums = _ord_numbers(caption)
+    if len(nums) > 1:
+        return None, 'ambiguous'
+    if len(nums) == 1:
+        row = _order_by_number(nums.pop())
+        return (row, None) if row else (None, 'no_match')
     return None, 'no_match'
 
 
@@ -466,11 +503,18 @@ def handle_inbound(msg, file_bytes):
     # 5. Which order.
     order, problem = resolve_order(msg.get('quoted_message_id'), msg.get('quoted_from_bot'),
                                    msg.get('quoted_caption'), msg.get('caption'), file_name)
+    if not order and problem != 'ambiguous':
+        # Renamed file: the bot's own Excel also carries the order number inside it.
+        from api.modules.fulfillment.convertor_bot import template
+        inside = template.order_number_in_file(file_bytes)
+        if inside is not None:
+            order = _order_by_number(inside)
     if not order:
         return _store_inbound(
             msg, problem or 'no_match',
-            _reply("Which order is this? Reply to the order message, "
-                   "or put the order number (e.g. ORD-000123) in the caption."))
+            _reply("Which order is this? Send back the Excel I posted for the order "
+                   "without renaming it (the file name starts with the order number, "
+                   "e.g. ORD-000123)."))
     order_id, number = order['submitted_order_id'], order['order_number']
 
     # 6–9. Parse and apply under the shared stage rule.

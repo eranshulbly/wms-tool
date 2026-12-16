@@ -159,6 +159,17 @@ async function sendPost(post) {
       ? { image: buf, caption: post.caption, mimetype: post.mime_type }
       : { document: buf, mimetype: post.mime_type, fileName: post.file_name, caption: post.caption };
   try {
+    // Extra files that go with the post (the order photo, when it could not be embedded
+    // in the Excel). Sent first so the Excel, which people act on, is the latest message.
+    for (const a of post.attachments || []) {
+      const abuf = Buffer.from(a.b64, 'base64');
+      await sock.sendMessage(
+        post.group_jid,
+        a.send_as === 'image'
+          ? { image: abuf, caption: post.order_number, mimetype: a.mime_type }
+          : { document: abuf, mimetype: a.mime_type, fileName: a.file_name, caption: post.order_number },
+      );
+    }
     const sent = await sock.sendMessage(post.group_jid, content);
     const id = sent?.key?.id;
     if (!id) throw new Error('WhatsApp returned no message id');
