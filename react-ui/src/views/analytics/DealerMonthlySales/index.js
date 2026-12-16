@@ -24,8 +24,9 @@ import ProductTable from './ProductTable';
 
 // Analytics → Dealer Monthly Sales (Ebco): each dealer's orders by month, in every order
 // state, from the DMS Order vs Fulfilment report uploaded here. A month is the order's
-// month (Order Date). The amounts are DMS's own (with GST): Order Amount, or Fulfilled
-// Amount. A dealer's row adds up the states picked; open it for each state on its own.
+// month (Order Date). The amounts are before GST: Fulfilled is DMS's Amount_Without_GST,
+// Ordered is DMS's Order Amount less GST (the server works it out, dealer_sales/service.py).
+// A dealer's row adds up the states picked; open it for each state on its own.
 // By product: each SKU the same way, for every dealer or one (ProductTable.js).
 
 // Also the upload on the Scheme Tracker page (same report, same table).
@@ -202,7 +203,7 @@ const DealerMonthlySales = () => {
       </Typography>
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
         Each dealer&apos;s or each product&apos;s orders by month, in every order state, from the DMS Order vs Fulfilment
-        report. A month is the order&apos;s month (Order Date); amounts are DMS&apos;s, with GST. Click a dealer for each
+        report. A month is the order&apos;s month (Order Date); amounts are before GST. Click a dealer for each
         state on its own, or a product for the dealers that ordered it.
       </Typography>
 
