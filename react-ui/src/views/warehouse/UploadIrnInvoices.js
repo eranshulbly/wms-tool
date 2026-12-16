@@ -40,9 +40,6 @@ const fmtWhen = (iso) => {
     : d.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 };
 
-// Report rows shown, in this order. Invoices never uploaded here are left out.
-const OUTCOME_ORDER = ['cancelled', 'already', 'not_changed'];
-
 const UploadIrnInvoices = () => {
   const inputRef = useRef(null);
   const reportRef = useRef(null);
@@ -118,9 +115,8 @@ const UploadIrnInvoices = () => {
         notify(data.msg || 'Upload failed.', 'error');
         return;
       }
-      const results = (data.results || [])
-        .filter((r) => OUTCOME_ORDER.includes(r.outcome))
-        .sort((a, b) => OUTCOME_ORDER.indexOf(a.outcome) - OUTCOME_ORDER.indexOf(b.outcome));
+      // Only the invoices this upload cancelled (they were in Picking); nothing else concerns it.
+      const results = (data.results || []).filter((r) => r.outcome === 'cancelled');
       setReport({ file: data.file, results });
       loadWaiting();
     } catch (err) {
@@ -209,7 +205,7 @@ const UploadIrnInvoices = () => {
               {report && (
                 <Box mt={2}>
                   {report.results.length === 0 ? (
-                    <Alert severity="info">None of the invoices in {report.file} is in the system.</Alert>
+                    <Alert severity="info">No invoice in {report.file} was in Picking — nothing was cancelled.</Alert>
                   ) : (
                     <TableContainer>
                       <Table size="small">
@@ -222,23 +218,16 @@ const UploadIrnInvoices = () => {
                           </TableRow>
                         </TableHead>
                         <TableBody>
-                          {report.results.map((r) => {
-                            const cancelled = r.outcome === 'cancelled' || r.outcome === 'already';
-                            return (
-                              <TableRow key={r.invoice_number} hover>
-                                <TableCell>{r.dealer || '—'}</TableCell>
-                                <TableCell sx={{ fontWeight: 600 }}>{r.invoice_number}</TableCell>
-                                <TableCell>{r.order_number || '—'}</TableCell>
-                                <TableCell>
-                                  <Chip
-                                    size="small"
-                                    label={cancelled ? 'Cancelled' : `${r.status} — not cancelled`}
-                                    color={cancelled ? 'secondary' : 'default'}
-                                  />
-                                </TableCell>
-                              </TableRow>
-                            );
-                          })}
+                          {report.results.map((r) => (
+                            <TableRow key={r.invoice_number} hover>
+                              <TableCell>{r.dealer || '—'}</TableCell>
+                              <TableCell sx={{ fontWeight: 600 }}>{r.invoice_number}</TableCell>
+                              <TableCell>{r.order_number || '—'}</TableCell>
+                              <TableCell>
+                                <Chip size="small" label="Cancelled" color="secondary" />
+                              </TableCell>
+                            </TableRow>
+                          ))}
                         </TableBody>
                       </Table>
                     </TableContainer>
