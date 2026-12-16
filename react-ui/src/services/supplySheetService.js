@@ -52,6 +52,20 @@ export const uploadIrnInvoices = (files, expectedInvoice) => {
     .then((res) => res.data);
 };
 
+/**
+ * Bizom's Cancelled Invoices report (CSV or Excel). Its invoices still in Picking are
+ * cancelled; one result per invoice:
+ * { invoice_number, order_number, dealer, status, outcome, msg },
+ * outcome: 'cancelled' | 'already' | 'not_changed' | 'not_found'.
+ */
+export const uploadCancelledInvoices = (file) => {
+  const formData = new FormData();
+  formData.append('file', file);
+  return api
+    .post('supply-sheet/cancelled-invoices', formData, { headers: { 'Content-Type': 'multipart/form-data' } })
+    .then((res) => res.data);
+};
+
 /** Per-invoice supply sheets, newest first; search matches invoice, order or dealer. */
 export const getInvoiceSheets = (search) =>
   api.get('supply-sheet/invoice-sheets', { params: search ? { search } : {} }).then((res) => res.data);

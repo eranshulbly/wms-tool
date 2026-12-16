@@ -169,7 +169,7 @@ def _challan_to_rows(path, filename=None):
     return rows
 
 
-def _tax_invoice_to_rows(path, filename=None, refuse_irn=False):
+def _tax_invoice_to_rows(path, filename=None):
     """A Tax Invoice as upload rows — one per line item.
 
     The invoice RECORD is header-level (one row is one invoice), but the line items have
@@ -183,13 +183,8 @@ def _tax_invoice_to_rows(path, filename=None, refuse_irn=False):
     from api.modules.fulfillment.invoice import tax_invoice_parser
 
     doc = tax_invoice_parser.parse_tax_invoice(path, filename)
-    # Upload Orders takes the invoice BEFORE it is IRN'd: its picklist is printed from it,
-    # and the IRN'd copy is uploaded later (Upload IRN Invoices) to close that picking.
-    if refuse_irn and doc.get('irn'):
-        raise parser.ParseError(
-            f'invoice {doc["invoice_number"]} is already IRN\'d (it has an IRN). Upload Orders '
-            f'takes the invoice before it is IRN\'d; upload the IRN\'d copy under Upload IRN '
-            f'Invoices once its picklist is printed — nothing was uploaded.')
+    # Upload Orders takes the invoice before or after it is IRN'd: either copy makes the
+    # same order and picklist, and the IRN'd copy (Upload IRN Invoices) closes the picking.
     party = doc.get('party') or {}
     totals = doc.get('totals') or {}
     rows = []
@@ -271,8 +266,7 @@ def pdf_to_dataframe(path, company_id=None, upload_type=None):
 
     from api.modules.fulfillment.invoice import tax_invoice_parser
     if tax_invoice_parser.looks_like_tax_invoice(path):
-        rows = _tax_invoice_to_rows(path, os.path.basename(path),
-                                    refuse_irn=(upload_type == 'orders'))
+        rows = _tax_invoice_to_rows(path, os.path.basename(path))
         logger.info("Tax Invoice rendered to upload rows",
                     extra={'upload_type': upload_type, 'lines': len(rows),
                            'invoice_number': rows[0]['Invoice #'] if rows else None,

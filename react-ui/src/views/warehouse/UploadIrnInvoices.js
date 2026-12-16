@@ -3,6 +3,9 @@
 // Picking a file uploads it straight away (several at once is fine). Each invoice must
 // match an order whose picklist was downloaded, with the same lines; it then moves to
 // Dispatch Ready. Below, the invoices whose picklist is out and still waiting for theirs.
+//
+// Bizom's Cancelled Invoices report can be uploaded here too: its invoices still in
+// Picking are cancelled (picklist cancelled, order Cancelled, IRN'd copy refused).
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -11,6 +14,7 @@ import {
   Button,
   Card,
   CardContent,
+  Chip,
   CircularProgress,
   Grid,
   Snackbar,
@@ -26,7 +30,7 @@ import {
 import { IconFileUpload, IconRefresh } from '@tabler/icons';
 
 import MainCard from '../../ui-component/cards/MainCard';
-import { uploadIrnInvoices, getAwaitingIrn } from '../../services/supplySheetService';
+import { uploadIrnInvoices, getAwaitingIrn, uploadCancelledInvoices } from '../../services/supplySheetService';
 
 const fmtWhen = (iso) => {
   if (!iso) return '—';
@@ -36,8 +40,19 @@ const fmtWhen = (iso) => {
     : d.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 };
 
+const OUTCOME = {
+  cancelled: { label: 'Cancelled now', color: 'secondary' },
+  already: { label: 'Already cancelled', color: 'default' },
+  not_changed: { label: 'Not changed', color: 'primary' },
+  not_found: { label: 'Not uploaded', color: 'default' }
+};
+const OUTCOME_ORDER = ['cancelled', 'not_changed', 'already', 'not_found'];
+
 const UploadIrnInvoices = () => {
   const inputRef = useRef(null);
+  const reportRef = useRef(null);
+  const [reportUploading, setReportUploading] = useState(false);
+  const [report, setReport] = useState(null); // { file, results }
   const [waiting, setWaiting] = useState([]);
   const [waitingLoading, setWaitingLoading] = useState(true);
   const [waitSearch, setWaitSearch] = useState('');
@@ -93,6 +108,35 @@ const UploadIrnInvoices = () => {
     }
   };
 
+  const onPickReport = async (e) => {
+    const file = (e.target.files || [])[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!/\.(csv|xlsx|xls)$/i.test(file.name)) {
+      notify(`${file.name} is not a CSV or Excel file.`, 'error');
+      return;
+    }
+    setReportUploading(true);
+    try {
+      const data = await uploadCancelledInvoices(file);
+      if (!data.success) {
+        notify(data.msg || 'Upload failed.', 'error');
+        return;
+      }
+      const results = [...(data.results || [])].sort(
+        (a, b) => OUTCOME_ORDER.indexOf(a.outcome) - OUTCOME_ORDER.indexOf(b.outcome)
+      );
+      setReport({ file: data.file, results });
+      loadWaiting();
+    } catch (err) {
+      notify(err?.response?.data?.msg || 'Upload failed.', 'error');
+    } finally {
+      setReportUploading(false);
+    }
+  };
+
+  const reportCancelled = report ? report.results.filter((r) => r.outcome === 'cancelled').length : 0;
+
   const onPick = (e) => {
     const picked = Array.from(e.target.files || []);
     e.target.value = ''; // so picking the same file again still fires
@@ -146,6 +190,78 @@ const UploadIrnInvoices = () => {
                         : `invoice ${r.invoice.invoice_number} (order ${r.invoice.order_number}) closed — now Dispatch Ready; make its supply sheet in the Supply Sheet tile.`}
                     </Alert>
                   ))}
+                </Box>
+              )}
+            </CardContent>
+          </Card>
+        </Grid>
+
+        <Grid item xs={12}>
+          <Card variant="outlined">
+            <CardContent>
+              <Typography variant="h5" gutterBottom>
+                Cancelled invoices (Bizom)
+              </Typography>
+              <Typography variant="body2" color="textSecondary" gutterBottom>
+                Upload the Cancelled Invoices report from Bizom (reports.bizom.in, report 1999), as CSV or Excel.
+                Every invoice in it that is still in Picking is cancelled: its picklist is cancelled, the order
+                moves to Cancelled, and its IRN&apos;d invoice will be refused. Invoices in any other state are
+                listed and left as they are.
+              </Typography>
+              <input ref={reportRef} type="file" accept=".csv,.xlsx,.xls" hidden onChange={onPickReport} />
+              <Button
+                variant="outlined"
+                color="secondary"
+                disabled={reportUploading}
+                startIcon={reportUploading ? <CircularProgress size={16} color="inherit" /> : <IconFileUpload size={18} />}
+                onClick={() => reportRef.current && reportRef.current.click()}
+              >
+                {reportUploading ? 'Uploading…' : 'Upload Cancelled Invoices report'}
+              </Button>
+
+              {report && (
+                <Box mt={2}>
+                  <Alert severity={reportCancelled ? 'success' : 'info'} sx={{ mb: 1 }}>
+                    <strong>{report.file}</strong> — {report.results.length} invoice
+                    {report.results.length === 1 ? '' : 's'} in the report;{' '}
+                    {reportCancelled
+                      ? `${reportCancelled} in Picking ${reportCancelled === 1 ? 'was' : 'were'} cancelled.`
+                      : 'none was in Picking, so nothing was cancelled.'}
+                  </Alert>
+                  <TableContainer>
+                    <Table size="small">
+                      <TableHead>
+                        <TableRow>
+                          <TableCell>Invoice No</TableCell>
+                          <TableCell>Order No</TableCell>
+                          <TableCell>Dealer</TableCell>
+                          <TableCell>Cancelled in Bizom</TableCell>
+                          <TableCell>Result</TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {report.results.map((r) => {
+                          const o = OUTCOME[r.outcome] || OUTCOME.not_found;
+                          return (
+                            <TableRow key={r.invoice_number} hover>
+                              <TableCell sx={{ fontWeight: 600 }}>{r.invoice_number}</TableCell>
+                              <TableCell>{r.order_number || '—'}</TableCell>
+                              <TableCell>{r.dealer || '—'}</TableCell>
+                              <TableCell>
+                                {[r.deleted_by, r.deleted_at, r.reason].filter(Boolean).join(' · ') || '—'}
+                              </TableCell>
+                              <TableCell>
+                                <Chip size="small" label={o.label} color={o.color} sx={{ mr: 1 }} />
+                                <Typography variant="caption" color="textSecondary">
+                                  {r.msg}
+                                </Typography>
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
+                      </TableBody>
+                    </Table>
+                  </TableContainer>
                 </Box>
               )}
             </CardContent>

@@ -11,6 +11,8 @@ Supply Sheet routes:
                                                  sheet; not a preview → numbered, dispatched
   POST /api/supply-sheet/irn-upload            — IRN'd invoice(s): close picking → Dispatch Ready
                                                  (form field expected_invoice: only that invoice)
+  POST /api/supply-sheet/cancelled-invoices   — Bizom's Cancelled Invoices report (CSV/Excel):
+                                                 its invoices still in Picking → Cancelled
   GET  /api/supply-sheet/awaiting-irn          — invoices whose picklist is out, waiting for the IRN
   GET  /api/supply-sheet/invoice-sheets        — the per-invoice supply sheets
   GET  /api/supply-sheet/invoice-sheets/<id>/pdf
@@ -767,6 +769,35 @@ class SupplySheetIrnUpload(Resource):
                 results.append({'file': name, 'ok': False,
                                 'msg': f'{name}: could not be processed ({e}) — nothing was changed.'})
         return {'success': True, 'results': results}, 200
+
+
+@rest_api.route('/api/supply-sheet/cancelled-invoices')
+class SupplySheetCancelledInvoices(Resource):
+    """Bizom's Cancelled Invoices report (form field `file`, CSV or Excel). Each invoice in
+    it whose order is still in Picking is cancelled (cancelled_report.py); the rest are
+    reported and left alone. One result per invoice."""
+
+    @token_required
+    @active_required
+    def post(self, current_user):
+        from api.modules.logistics.supply_sheet import cancelled_report
+        try:
+            company_ids = _irn_scope(current_user)
+        except CompanyAccessDenied as e:
+            return {'success': False, 'msg': str(e)}, 403
+        f = request.files.get('file')
+        if not f:
+            return {'success': False, 'msg': 'choose the Cancelled Invoices report to upload'}, 422
+        name = f.filename or 'report.csv'
+        if not name.lower().endswith(('.csv', '.xlsx', '.xls')):
+            return {'success': False,
+                    'msg': f'{name} is not a CSV or Excel file — nothing was changed.'}, 422
+        try:
+            entries = cancelled_report.parse(f.read(), name)
+        except cancelled_report.CancelledReportError as e:
+            return {'success': False, 'msg': f'{e} Nothing was changed.'}, 422
+        results = cancelled_report.apply(entries, company_ids, getattr(current_user, 'id', None))
+        return {'success': True, 'file': name, 'results': results}, 200
 
 
 @rest_api.route('/api/supply-sheet/awaiting-irn')
