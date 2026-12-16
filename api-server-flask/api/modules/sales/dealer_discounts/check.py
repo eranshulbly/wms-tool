@@ -7,9 +7,9 @@ its picklist can be printed.
   Discount %       every line must be exactly the dealer's Discount % (set by hand, else
                    its Outlet Category's). A dealer with none set is refused: the admin
                    has to set it first.
-  SD %             every line at most the SD % set by hand for this dealer and product,
-                   else the product's SD % (the scheme file); a product in neither may
-                   have none.
+  SD %             every line must be exactly the SD % set by hand for this dealer and
+                   product, else its all-products SD %, else the product's SD % (the
+                   scheme file); a product in none of them must have none (0).
   Cash Discount %  the invoice's Cash Discount, as a % of its Total, must be the dealer's
                    Cash Discount % — none set means none may be given.
 
@@ -149,14 +149,14 @@ def check_invoice_discounts(df, company_id):
                            'applied': round(disc, 2), 'allowed': f'must be {_pct_txt(expected_disc)}'})
         key = code.upper()
         if key in dealer_sd:
-            limit, why = dealer_sd[key], f'at most {_pct_txt(dealer_sd[key])} (set for this dealer)'
+            limit, why = dealer_sd[key], f'must be {_pct_txt(dealer_sd[key])} (set for this dealer)'
         elif '*' in dealer_sd:
-            limit, why = dealer_sd['*'], f'at most {_pct_txt(dealer_sd["*"])} (set for this dealer, all products)'
+            limit, why = dealer_sd['*'], f'must be {_pct_txt(dealer_sd["*"])} (set for this dealer, all products)'
         elif key in sd_limits:
-            limit, why = sd_limits[key], f'at most {_pct_txt(sd_limits[key])}'
+            limit, why = sd_limits[key], f'must be {_pct_txt(sd_limits[key])}'
         else:
-            limit, why = 0.0, 'none (product not in the SD % list)'
-        if sd > limit + _PCT_TOL:
+            limit, why = 0.0, 'must be 0% (product not in the SD % list)'
+        if abs(sd - limit) > _PCT_TOL:
             issues.append({'item_code': code, 'item_name': desc, 'check': 'SD %',
                            'applied': round(sd, 2), 'allowed': why})
 

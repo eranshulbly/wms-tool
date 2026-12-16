@@ -9,7 +9,7 @@ one copy shared by every page that reads it). Its discounts:
                    category, so the % follows it — unless a % has been set by hand for
                    that dealer, which then stays until it is cleared.
   Cash Discount %  set by hand per dealer; none until set.
-  SD %             per product: the most Scheme Discount allowed on that product (the
+  SD %             per product: the Scheme Discount to give on that product (the
                    scheme file, product_scheme_discount) — unless an SD % has been set
                    by hand for that dealer and product (dealer_product_sd), which is
                    used instead, higher or lower, on that dealer's invoices only. A row

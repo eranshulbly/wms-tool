@@ -5,7 +5,7 @@
                            category's) and its Cash Discount %. Keyed by the DMS Outlet Id
                            so it survives every Outlet Master upload (which replaces
                            bo_outlet).
-  product_scheme_discount  per product code: the most Scheme Discount (SD %) allowed.
+  product_scheme_discount  per product code: the Scheme Discount (SD %) to give.
                            Each upload replaces all rows.
   scheme_discount_upload   who uploaded which scheme file when.
   dealer_product_sd        per dealer and product: an SD % set by hand for that dealer,

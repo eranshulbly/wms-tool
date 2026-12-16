@@ -4,7 +4,7 @@
 //                    Discount 42, other categories none), refreshed by every Outlet Master
 //                    upload — or typed here for that dealer, which then stays.
 //   Cash Discount %  typed here per dealer.
-//   SD %             per product: the most Scheme Discount allowed (the scheme file) —
+//   SD %             per product: the Scheme Discount to give (the scheme file) —
 //                    or, for one dealer, an SD % set by hand per product (Dealer SD % tab).
 //
 // Dealers are the Active outlets of the Outlet Master. Its upload here is the same one as
