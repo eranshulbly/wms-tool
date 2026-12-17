@@ -163,7 +163,9 @@ def lookup(company_id, q):
 
 def summaries(company_id, master_names):
     """{code: name} -> one result per code, in that order: qty in stock / in transit / in
-    PO, the status and the lines behind them. The half of lookup() after the search, so
+    PO, the status, the lines behind them and the product's SD % (sd_pct: the scheme file's,
+    Admin → Dealer Discounts; None when the file does not list it — a dealer's own SD % is
+    not shown here, there is no dealer). The half of lookup() after the search, so
     another page that finds its SKUs differently (inventory.stock_link) answers with exactly
     the same TAT rules."""
     codes = list(master_names)
@@ -198,6 +200,9 @@ def summaries(company_id, master_names):
         'SELECT DISTINCT po_number FROM tat_pending WHERE company_id = %s', (company_id,)) or []]
     grn_bills = [r['bill_no'] for r in mysql_manager.execute_query(
         'SELECT DISTINCT bill_no FROM tat_grn WHERE company_id = %s', (company_id,)) or []]
+    sd = {r['product_code'].upper(): float(r['sd_pct']) for r in mysql_manager.execute_query(
+        f'SELECT product_code, sd_pct FROM product_scheme_discount '
+        f'WHERE company_id = %s AND product_code IN ({marks})', args) or []}
 
     names, stock_qty = dict(master_names), defaultdict(float)
     for r in stock:
@@ -231,6 +236,7 @@ def summaries(company_id, master_names):
             'sku_code': code,
             'sku_name': names.get(code, ''),
             'in_inventory_file': code in stock_qty,
+            'sd_pct': sd.get(code.upper()),
             **summary,
             'transit_lines': [_jsonable({
                 'billing_doc': d['billing_doc'], 'billing_date': d['billing_date'],

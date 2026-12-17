@@ -102,6 +102,15 @@ const SkuResult = ({ r }) => {
           <Typography variant="body2" className={classes.muted}>
             {r.sku_name || '—'}
           </Typography>
+          {/* The product's SD % from the scheme file (Admin → Dealer Discounts). */}
+          <Typography variant="body2" style={{ marginTop: 4 }}>
+            SD:{' '}
+            {r.sd_pct === null || r.sd_pct === undefined ? (
+              <span className={classes.muted}>not in the scheme file</span>
+            ) : (
+              <strong>{nf.format(r.sd_pct)}%</strong>
+            )}
+          </Typography>
         </Box>
         {statusChip(r)}
       </Box>
