@@ -18,9 +18,10 @@ What the reply says (Stock Link's answer, without the bin location)
   the expected arrival) and in PO — no bin location, PO numbers, plants or the supplier's
   invoice numbers. A code with no exact product gets close matches
   instead (the same code with the hyphens left out counts as exact), or "not found".
-  Two to MAX_POLL_OPTIONS close matches come as a WhatsApp poll, one option per code: the
-  bridge forwards a tap on an option as if that code had been typed, so it gets the normal
-  answer. More matches than a poll holds: a reply asking for the specific code.
+  Two to MAX_CHOICES close matches come as a numbered list (a separate message). Someone
+  who answers with a number — replying to that list, or as their next message — gets
+  that code's normal answer: the bridge forwards the number as if the code had been
+  typed. More matches than that: a reply asking for the specific code.
 
 The quantities and status come from sales.tat_check.service — the same functions the TAT
 Check page and Stock Link use — so a change to the TAT rules reaches the bot by itself.
@@ -40,7 +41,7 @@ from datetime import date, datetime, timedelta
 from api.shared.db_manager import mysql_manager
 
 MAX_CODES = 5
-MAX_POLL_OPTIONS = 12        # WhatsApp's limit for a poll
+MAX_CHOICES = 12             # longest numbered list of close matches
 _CODE = re.compile(r'^[A-Za-z0-9](?:[A-Za-z0-9\-/.]*[A-Za-z0-9])?$')
 _STRIP = '.,;:!?()[]{}"\'*_~`'
 _IST = timedelta(hours=5, minutes=30)
@@ -110,7 +111,7 @@ def _norm(code):
 
 
 def _starting_with(company_id, prefix):
-    """(codes starting with `prefix`, up to a poll's worth; how many there are in all)."""
+    """(codes starting with `prefix`, up to a list's worth; how many there are in all)."""
     tat = _tat()
     args = (tat._master_id(company_id), prefix.upper() + '%')   # letters only: no LIKE wildcards
     total = (mysql_manager.execute_query(
@@ -119,7 +120,7 @@ def _starting_with(company_id, prefix):
     rows = mysql_manager.execute_query(
         f"""SELECT sku_code FROM dms_sku_master_item
              WHERE master_id = %s AND UPPER(sku_code) LIKE %s
-             ORDER BY sku_code LIMIT {MAX_POLL_OPTIONS}""", args) or []
+             ORDER BY sku_code LIMIT {MAX_CHOICES}""", args) or []
     return [r['sku_code'] for r in rows], int(total or 0)
 
 
@@ -145,14 +146,14 @@ def resolve(company_id, code):
         return rows[0]['sku_code'], [], 0
     close = [r['sku_code'] for r in rows] or list(found)
     total = len(close)
-    if total > MAX_POLL_OPTIONS:
+    if total > MAX_CHOICES:
         # TAT Check's search stops at its own limit; count the same matches in full.
         like = f'%{code}%'
         total = int((mysql_manager.execute_query(
             """SELECT COUNT(*) AS n FROM dms_sku_master_item
                 WHERE master_id = %s AND (sku_code LIKE %s OR description LIKE %s)""",
             (tat._master_id(company_id), like, like)) or [{'n': total}])[0]['n'] or total)
-    return None, close[:MAX_POLL_OPTIONS], total
+    return None, close[:MAX_CHOICES], total
 
 
 def _q(v):
@@ -193,14 +194,16 @@ def _block(r):
     return '\n'.join(lines)
 
 
-def _poll(code, close):
-    # Poll names are plain text in WhatsApp: no *bold*.
-    return {'name': f'No product with code {code.upper()}. Which one did you mean?',
-            'options': list(close)}
+def _choice(code, close):
+    """A numbered list of close matches; the bridge maps a number answered to its code."""
+    lines = [f'No product with code *{code.upper()}*. Which one did you mean?']
+    lines += [f'{i}. {c}' for i, c in enumerate(close, 1)]
+    lines.append('_Reply with the number._')
+    return {'text': '\n'.join(lines), 'options': list(close)}
 
 
 def _too_many(code, close, total):
-    """More matches than a poll holds: ask for the specific code."""
+    """More matches than a list holds: ask for the specific code."""
     code = code.upper()
     example = close[0]
     # A longer start to send for a list, e.g. CBSS -> CBSS-30 (from CBSS-3012-ZW).
@@ -213,8 +216,8 @@ def _too_many(code, close, total):
 
 
 def answer(company_id, codes):
-    """(reply text, polls) for these codes: one text block per code in the order asked,
-    and a poll [{name, options}] for each unknown code with 2+ close matches."""
+    """(reply text, choices) for these codes: one text block per code in the order asked,
+    and a numbered list [{text, options}] for each unknown code with 2+ close matches."""
     tat = _tat()
     resolved = [(code, *resolve(company_id, code)) for code in codes]
     exact = []
@@ -227,18 +230,18 @@ def answer(company_id, codes):
     results = ({r['sku_code']: r for r in tat.summaries(company_id, {c: names.get(c, '') for c in exact})}
                if exact else {})
 
-    blocks, polls, shown = [], [], set()
+    blocks, choices, shown = [], [], set()
     for code, hit, close, total in resolved:
         if not hit:
             # A short word with no hyphen that matches nothing ('10am', '2nd') was chat,
             # not a code: no "not found" for it. Nor for a word of letters that starts no code.
             if not close and (code.isalpha() or (len(code) < 5 and not re.search(r'[-/.]', code))):
                 continue
-            if total > MAX_POLL_OPTIONS:
+            if total > MAX_CHOICES:
                 blocks.append(_too_many(code, close, total))
                 continue
             if len(close) >= 2:
-                polls.append(_poll(code, close))
+                choices.append(_choice(code, close))
                 continue
             blocks.append(f'No product with code *{code}*.'
                           + (' Did you mean: ' + ', '.join(close) + '?' if close else ''))
@@ -250,29 +253,30 @@ def answer(company_id, codes):
         when = _when(((inv or {}).get('last_upload') or {}).get('uploaded_on'))
         if when:
             blocks.append(f'_Stock as of {when}_')
-    return '\n\n'.join(blocks), polls
+    return '\n\n'.join(blocks), choices
 
 
 # ── a group message ──────────────────────────────────────────────────────────
 
-# tat_bot_query.reply holds the text; a reply that also has polls is stored as JSON
-# {"text": ..., "polls": [...]} instead, so a re-forwarded message gets the same polls.
-def _store(text, polls):
-    return json.dumps({'text': text, 'polls': polls}, ensure_ascii=False) if polls else text
+# tat_bot_query.reply holds the text; a reply that also has numbered lists is stored as
+# JSON {"text": ..., "choices": [...]} instead, so a re-forwarded message gets the same lists.
+def _store(text, choices):
+    return json.dumps({'text': text, 'choices': choices}, ensure_ascii=False) if choices else text
 
 
 def _load(stored):
     if stored and stored.startswith('{"text"'):
         try:
             d = json.loads(stored)
-            return d.get('text') or '', d.get('polls') or []
+            return d.get('text') or '', d.get('choices') or []
         except ValueError:
             pass
     return stored or '', []
 
 
-def _reply(text, polls):
-    return {'action': 'reply', 'text': text, 'polls': polls} if (text or polls) else {'action': 'none'}
+def _reply(text, choices):
+    return ({'action': 'reply', 'text': text, 'choices': choices} if (text or choices)
+            else {'action': 'none'})
 
 
 def _prior(wa_message_id):
@@ -282,8 +286,8 @@ def _prior(wa_message_id):
 
 
 def handle_inbound(msg):
-    """{action: 'reply', text, polls} for a code query from the configured group, else
-    {action: 'none'}. text may be '' when the whole answer is polls. Answering the same
+    """{action: 'reply', text, choices} for a code query from the configured group, else
+    {action: 'none'}. text may be '' when the whole answer is numbered lists. Answering the same
     WhatsApp message twice gives the same reply."""
     configured = group_jid()
     if not configured or msg.get('group_jid') != configured:
@@ -300,15 +304,15 @@ def handle_inbound(msg):
 
     tat = _tat()
     try:
-        reply, polls = answer(tat.ebco_company_id(), codes)
+        reply, choices = answer(tat.ebco_company_id(), codes)
     except tat.TatCheckError as e:
-        reply, polls = f'Stock information is not available right now ({e}).', []
-    if wa_id and (reply or polls):          # a word that starts no code was chat: not stored
+        reply, choices = f'Stock information is not available right now ({e}).', []
+    if wa_id and (reply or choices):          # a word that starts no code was chat: not stored
         mysql_manager.execute_query(
             """INSERT IGNORE INTO tat_bot_query
                    (wa_message_id, group_jid, sender_pn, sender_name, text, codes, reply, asked_at)
                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
             (wa_id[:128], (msg.get('group_jid') or '')[:128], (msg.get('sender_pn') or '')[:64],
              (msg.get('sender_name') or '')[:128], text[:500], ', '.join(codes)[:255],
-             _store(reply, polls), datetime.utcnow()), fetch=False)
-    return _reply(reply, polls)
+             _store(reply, choices), datetime.utcnow()), fetch=False)
+    return _reply(reply, choices)

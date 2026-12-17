@@ -4,4 +4,4 @@ node_modules/
 .wa-auth/
 .wa-auth-queue/
 *-queue/
-*-polls/
+*-choices/

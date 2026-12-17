@@ -6,7 +6,7 @@ is 127.0.0.1 too, so an IP check would be worthless — the secret is the gate. 
 talks to gunicorn on 127.0.0.1 directly, and nginx answers 404 for /api/internal/.
 
     POST /api/internal/wa/tick     heartbeat + groups the bot is in -> {group_jid, enabled}
-    POST /api/internal/wa/inbound  JSON: one text message from the group -> {action, text, polls}
+    POST /api/internal/wa/inbound  JSON: one text message from the group -> {action, text, choices}
 
 tick works whenever the secret is set (so the group can be found before go-live);
 inbound answers 503 while WA_BOT_ENABLED is off, and the bridge keeps the message.

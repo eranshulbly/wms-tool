@@ -8,9 +8,10 @@
 // Adapted from Hero's part-convertor bridge (same transport: Baileys, pairing, queue);
 // this one reads text messages instead of files, and posts nothing of its own.
 //
-// Polls: when the backend offers close matches as a poll, this process sends it and keeps
-// its options on disk (POLL_DIR). A tap on an option is forwarded to the backend as if the
-// voter had typed that code, and the answer is sent as a reply to the poll.
+// Numbered lists: when the backend offers close matches as a numbered list, this process
+// sends it and keeps its options on disk (CHOICE_DIR). A message that is just a number —
+// a reply to that list, or the asker's next message within CHOICE_FOLLOWUP_S — is
+// forwarded to the backend as that code, so it gets the normal answer.
 //
 //   node bridge.js                 run
 //   node bridge.js --pair 9198..   link this bridge to the bot's WhatsApp (pairing code)
@@ -20,7 +21,6 @@
 
 import path from 'node:path';
 import fs from 'node:fs';
-import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import pino from 'pino';
 import makeWASocket, {
@@ -42,8 +42,9 @@ const BACKEND_URL = (process.env.BACKEND_URL || 'http://127.0.0.1:3001').replace
 const SECRET = process.env.WA_BOT_SECRET || '';
 const AUTH_DIR = path.resolve(process.env.AUTH_DIR || path.join(HERE, '.wa-auth'));
 const QUEUE_DIR = path.resolve(process.env.QUEUE_DIR || `${AUTH_DIR}-queue`);
-const POLL_DIR = path.resolve(process.env.POLL_DIR || `${AUTH_DIR}-polls`);
-const POLL_KEEP_S = 3 * 24 * 3600;     // taps on a poll older than this get no answer
+const CHOICE_DIR = path.resolve(process.env.CHOICE_DIR || `${AUTH_DIR}-choices`);
+const CHOICE_KEEP_S = 3 * 24 * 3600;   // a reply to a list older than this gets no answer
+const CHOICE_FOLLOWUP_S = 10 * 60;     // a bare number from the asker counts this long
 const DRY_RUN = /^(1|true|yes|on)$/i.test(process.env.DRY_RUN || '');
 const MAX_TEXT = 500;                  // a code query is short; longer is chat
 const MAX_MESSAGE_AGE_S = 2 * 3600;    // a stock question hours old is not worth answering
@@ -90,84 +91,53 @@ function bridgeSince() {
 
 const queue = new DiskQueue(QUEUE_DIR);
 
-// ------------------------------------------------------------------------- polls
-// One <poll message id>.json per poll sent: the group, its options and the poll message
-// itself (to quote it in the answer). Old ones are pruned at start.
-fs.mkdirSync(POLL_DIR, { recursive: true });
-const pollFile = (id) => path.join(POLL_DIR, `${String(id).replace(/[^A-Za-z0-9_-]/g, '_')}.json`);
+// ------------------------------------------------------------------------- numbered lists
+// One <list message id>.json per list sent: the group, its options, who asked and when.
+// Old ones are pruned at start.
+fs.mkdirSync(CHOICE_DIR, { recursive: true });
+const choiceFile = (id) => path.join(CHOICE_DIR, `${String(id).replace(/[^A-Za-z0-9_-]/g, '_')}.json`);
 
-function savePoll(sent, groupJidOfPoll, options) {
-  const content = sent?.message?.pollCreationMessageV3 || sent?.message?.pollCreationMessage;
-  if (!sent?.key?.id || !content) return;
-  fs.writeFileSync(pollFile(sent.key.id), JSON.stringify({
+function saveChoice(sent, item, options) {
+  if (!sent?.key?.id) return;
+  fs.writeFileSync(choiceFile(sent.key.id), JSON.stringify({
     id: sent.key.id,
-    group_jid: groupJidOfPoll,
+    group_jid: item.group_jid,
     options,
+    asked_by: [item.sender_jid, item.sender_pn].filter(Boolean),
     sent_at: Math.floor(Date.now() / 1000),
-    quote: {
-      key: { remoteJid: groupJidOfPoll, id: sent.key.id, fromMe: true },
-      message: { pollCreationMessageV3: { name: content.name, options: content.options, selectableOptionsCount: 1 } },
-    },
   }));
 }
 
-function loadPoll(id) {
+function loadChoice(id) {
   try {
-    return JSON.parse(fs.readFileSync(pollFile(id), 'utf8'));
+    return JSON.parse(fs.readFileSync(choiceFile(id), 'utf8'));
   } catch {
     return null;
   }
 }
 
-function prunePolls() {
-  const cutoff = Math.floor(Date.now() / 1000) - POLL_KEEP_S;
-  for (const f of fs.readdirSync(POLL_DIR)) {
-    const p = loadPoll(f.replace(/\.json$/, ''));
-    if (!p || p.sent_at < cutoff) fs.rmSync(path.join(POLL_DIR, f), { force: true });
-  }
+function allChoices() {
+  return fs.readdirSync(CHOICE_DIR).filter((f) => f.endsWith('.json'))
+    .map((f) => loadChoice(f.replace(/\.json$/, ''))).filter(Boolean);
 }
 
-const sha256hex = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
-
-// A tap on a poll option: Baileys has already decrypted it (it keeps the secret of every
-// poll it sends); the vote lists the SHA-256 of each chosen option's name.
-function onMessageUpdates(updates) {
-  for (const { key, update } of updates || []) {
-    for (const pu of update?.pollUpdates || []) {
-      try {
-        capturePollVote(key, pu);
-      } catch (e) {
-        log.warn({ err: e.message, poll: key?.id }, 'could not capture poll vote');
-      }
-    }
-  }
-  drainQueue();
+function pruneChoices() {
+  const cutoff = Math.floor(Date.now() / 1000) - CHOICE_KEEP_S;
+  for (const c of allChoices()) if (c.sent_at < cutoff) fs.rmSync(choiceFile(c.id), { force: true });
 }
 
-function capturePollVote(pollKey, pu) {
-  const poll = loadPoll(pollKey?.id);
-  const voteKey = pu.pollUpdateMessageKey || {};
-  const chosen = (pu.vote?.selectedOptions || []).map((h) => Buffer.from(h).toString('hex'));
-  log.debug({ poll: pollKey?.id, known: !!poll, vote: voteKey.id, chosen: chosen.length }, 'poll vote seen');
-  if (!poll || !enabled || poll.group_jid !== groupJid || voteKey.fromMe) return;
-  if (!chosen.length || !voteKey.id || queue.has(voteKey.id)) return; // a vote taken back
-  const code = poll.options.find((o) => sha256hex(o) === chosen[0]);
-  if (!code) return;
-  const sentAt = Math.floor(toNumber(pu.senderTimestampMs) / 1000) || Math.floor(Date.now() / 1000);
-  if (sentAt - poll.sent_at > POLL_KEEP_S) return;
-
-  const { pn } = splitSender(voteKey.participant, voteKey.participantAlt);
-  queue.put(voteKey.id, {
-    wa_message_id: voteKey.id,
-    group_jid: poll.group_jid,
-    sender_jid: voteKey.participant || '',
-    sender_pn: pn || '',
-    sender_name: '',
-    text: code,
-    wa_sent_at: sentAt,
-    quote: poll.quote, // answer as a reply to the poll
-    attempts: 0,
-  }, null);
+// The list a bare number answers: the one it replies to, else the newest list sent to
+// this sender in this group in the last CHOICE_FOLLOWUP_S.
+function choiceFor(quotedId, senders, group) {
+  const now = Math.floor(Date.now() / 1000);
+  if (quotedId) {
+    const c = loadChoice(quotedId);
+    return c && c.group_jid === group && now - c.sent_at <= CHOICE_KEEP_S ? c : null;
+  }
+  return allChoices()
+    .filter((c) => c.group_jid === group && now - c.sent_at <= CHOICE_FOLLOWUP_S
+      && c.asked_by.some((j) => senders.includes(j)))
+    .sort((a, b) => b.sent_at - a.sent_at)[0] || null;
 }
 
 // ------------------------------------------------------------------------- backend
@@ -234,8 +204,9 @@ async function onMessages({ messages, type }) {
 async function captureMessage(m) {
   const key = m.key || {};
   if (!enabled || !groupJid || key.remoteJid !== groupJid || key.fromMe) return;
-  const text = extractText(normalizeMessageContent(m.message)).trim();
-  if (!text || text.length > MAX_TEXT) return; // photos, files, stickers, long chat: not for the bot
+  const content = normalizeMessageContent(m.message);
+  const typed = extractText(content).trim();
+  if (!typed || typed.length > MAX_TEXT) return; // photos, files, stickers, long chat: not for the bot
 
   const sentAt = toNumber(m.messageTimestamp);
   const nowS = Math.floor(Date.now() / 1000);
@@ -243,6 +214,16 @@ async function captureMessage(m) {
   if (!key.id || queue.has(key.id)) return;
 
   const { pn } = splitSender(key.participant, key.participantAlt);
+  // A bare number answers a numbered list the bot sent: forward it as that list's code.
+  let text = typed;
+  if (/^\d{1,2}$/.test(typed)) {
+    const quotedId = content?.extendedTextMessage?.contextInfo?.stanzaId || null;
+    const choice = choiceFor(quotedId, [key.participant, key.participantAlt, pn].filter(Boolean), key.remoteJid);
+    const n = Number(typed);
+    log.debug({ id: key.id, quotedId, list: choice?.id || null, n }, 'number seen');
+    if (!choice || n < 1 || n > choice.options.length) return; // a number that answers no list: chat
+    text = choice.options[n - 1];
+  }
   const meta = {
     wa_message_id: key.id,
     group_jid: key.remoteJid,
@@ -250,6 +231,7 @@ async function captureMessage(m) {
     sender_pn: pn || '',
     sender_name: m.pushName || '',
     text,
+    typed, // what they sent ('2' for a list answer), shown in the quote
     wa_sent_at: sentAt,
     // Enough of the original to quote it later, even after a restart.
     key: { remoteJid: key.remoteJid, id: key.id, participant: key.participant, fromMe: false },
@@ -309,36 +291,30 @@ async function forward(item) {
     return false;
   }
   const text = res.data.action === 'reply' ? res.data.text || '' : '';
-  const polls = res.data.action === 'reply' && Array.isArray(res.data.polls) ? res.data.polls : [];
-  if (!text && !polls.length) return true; // ordinary chat
+  const choices = res.data.action === 'reply' && Array.isArray(res.data.choices) ? res.data.choices : [];
+  if (!text && !choices.length) return true; // ordinary chat
 
   if (DRY_RUN) {
-    log.info({ id: item.wa_message_id, asked: item.text, reply: text, polls }, 'DRY_RUN: would reply');
+    log.info({ id: item.wa_message_id, asked: item.text, reply: text, choices }, 'DRY_RUN: would reply');
     return true;
   }
-  const quoted = item.quote || { key: item.key, message: { conversation: item.text } };
+  const quoted = { key: item.key, message: { conversation: item.typed || item.text } };
   // What was already sent is recorded on the queue item, so a retry after a failure
   // sends only the rest, never the same message twice.
-  let done = item.sent || 0; // parts sent: the text (if any) first, then each poll
-  const parts = [...(text ? [{ text }] : []), ...polls.map((p) => ({ poll: p }))];
+  const done = item.sent || 0; // parts sent: the text (if any) first, then each list
+  const parts = [...(text ? [{ text }] : []), ...choices.filter((c) => c?.text && Array.isArray(c.options))];
   for (let i = done; i < parts.length; i++) {
     await sleep(jitter(800, 2500)); // human pace
     try {
-      if (parts[i].text) {
-        await sock.sendMessage(item.group_jid, { text: parts[i].text }, { quoted });
-      } else {
-        const p = parts[i].poll;
-        const sent = await sock.sendMessage(item.group_jid,
-          { poll: { name: p.name, values: p.options, selectableCount: 1 } }, { quoted });
-        savePoll(sent, item.group_jid, p.options);
-      }
+      const sent = await sock.sendMessage(item.group_jid, { text: parts[i].text }, { quoted });
+      if (parts[i].options) saveChoice(sent, item, parts[i].options);
     } catch (e) {
       log.warn({ err: e.message, id: item.wa_message_id }, 'could not send reply');
       if (i > done) queue.update(item.wa_message_id, { sent: i });
       return false; // the backend stored the reply; a retry sends the rest
     }
   }
-  log.info({ id: item.wa_message_id, asked: item.text, polls: polls.length }, 'answered');
+  log.info({ id: item.wa_message_id, asked: item.text, lists: choices.length }, 'answered');
   return true;
 }
 
@@ -370,7 +346,6 @@ async function connect() {
 
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('messages.upsert', onMessages);
-  sock.ev.on('messages.update', onMessageUpdates);
   sock.ev.on('groups.upsert', () => refreshGroups());
   sock.ev.on('groups.update', () => refreshGroups());
 
@@ -435,7 +410,7 @@ async function main() {
   await connect();
   if (PAIR_PHONE || LIST_GROUPS) return; // one-shot modes: no loops
 
-  prunePolls();
+  pruneChoices();
   await tick();
   setInterval(tick, 30_000);
   setInterval(refreshGroups, 10 * 60_000);
