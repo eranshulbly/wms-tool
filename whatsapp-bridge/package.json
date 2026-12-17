@@ -1,0 +1,21 @@
+{
+  "name": "ebco-whatsapp-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "WhatsApp transport for Ebco's TAT bot: product codes sent in the group are answered with their TAT Check status. Dumb pipe: all logic lives in the Flask backend (api/modules/sales/tat_bot).",
+  "type": "module",
+  "main": "bridge.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node bridge.js",
+    "pair": "node bridge.js --pair",
+    "groups": "node bridge.js --list-groups",
+    "test": "node --test test/lib.test.js"
+  },
+  "dependencies": {
+    "baileys": "7.2.3",
+    "pino": "^9.6.0"
+  }
+}

@@ -1,0 +1,7 @@
+node_modules/
+.env
+# WhatsApp session credentials and the inbound queue — never commit.
+.wa-auth/
+.wa-auth-queue/
+*-queue/
+*-polls/
