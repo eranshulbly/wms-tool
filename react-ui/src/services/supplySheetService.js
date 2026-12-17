@@ -10,22 +10,6 @@ export const getSupplySheetDealers = (warehouseId, companyId) =>
     .then((res) => res.data);
 
 /**
- * All transport routes — for the optional route selector.
- */
-export const getSupplySheetRoutes = () =>
-  api.get('supply-sheet/routes').then((res) => res.data);
-
-/**
- * Dealers belonging to a specific route who also have Invoiced orders.
- */
-export const getRouteDealers = (routeId, warehouseId, companyId) =>
-  api
-    .get(`supply-sheet/routes/${routeId}/dealers`, {
-      params: { warehouse_id: warehouseId, company_id: companyId },
-    })
-    .then((res) => res.data);
-
-/**
  * Generate the supply sheet PDF.
  * Returns a Blob that can be used to create an object URL for preview/download.
  *

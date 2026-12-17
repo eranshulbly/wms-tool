@@ -27,12 +27,6 @@
           <p class="text-muted small">{{ role.description or '—' }}</p>
 
           <div class="mb-2">
-            {% if role.eway_bill_admin %}
-            <span class="badge badge-info mr-1">E-Way Bill Admin</span>
-            {% endif %}
-            {% if role.eway_bill_filling %}
-            <span class="badge badge-warning mr-1">E-Way Bill Filling</span>
-            {% endif %}
             {% if role.supply_sheet %}
             <span class="badge badge-primary mr-1">Supply Sheet</span>
             {% endif %}

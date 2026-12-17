@@ -53,7 +53,7 @@ class ReferenceRepository(BaseRepository):
         return Dealer.find_by_name(name)
 
     def find_dealer_by_code(self, dealer_code: str):
-        """Return a Dealer by eway bill code, or None."""
+        """Return a Dealer by dealer code, or None."""
         from api.models import Dealer
         return Dealer.find_by_code(dealer_code)
 

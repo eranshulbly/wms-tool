@@ -44,8 +44,6 @@ class P:
     WAREHOUSE_ALL = "warehouse:all"
     COMPANY_ALL = "company:all"
     # web-specific
-    EWAY_FILL = "eway:fill"
-    EWAY_ADMIN = "eway:admin"
     SUPPLY_SHEET_VIEW = "supply_sheet:view"
     UPLOAD_ORDERS = "upload:orders"
     UPLOAD_INVOICES = "upload:invoices"
@@ -88,7 +86,7 @@ def get_user_permission_codes(user_id):
 def _legacy_codes_for_user(user_id):
     """Derive codes from the old single-role + flags model (transitional safety net)."""
     rows = mysql_manager.execute_query(
-        """SELECT r.name, r.all_warehouses, r.eway_bill_admin, r.eway_bill_filling, r.supply_sheet
+        """SELECT r.name, r.all_warehouses, r.supply_sheet
            FROM users u LEFT JOIN roles r ON r.name = u.role WHERE u.id = %s""",
         (user_id,),
     )
@@ -102,10 +100,6 @@ def _legacy_codes_for_user(user_id):
     codes = {P.ORDER_READ, P.CATALOG_READ, P.INVENTORY_READ, P.ASSIGNMENT_READ}
     if role['all_warehouses']:
         codes.add(P.WAREHOUSE_ALL)
-    if role['eway_bill_admin']:
-        codes.add(P.EWAY_ADMIN)
-    if role['eway_bill_filling']:
-        codes.add(P.EWAY_FILL)
     if role['supply_sheet']:
         codes.add(P.SUPPLY_SHEET_VIEW)
 

@@ -104,7 +104,7 @@ class Dealer(MySQLModel):
 
     @classmethod
     def find_by_code(cls, dealer_code):
-        """Find dealer by eway bill dealer code"""
+        """Find dealer by dealer code"""
         result = mysql_manager.execute_query(
             "SELECT * FROM dealer WHERE dealer_code = %s", (dealer_code,)
         )

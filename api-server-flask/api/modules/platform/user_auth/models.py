@@ -185,5 +185,3 @@ class UserWarehouseCompany(MySQLModel):
         return bool(result)
 
 
-# E-Way Bill Automation Models
-

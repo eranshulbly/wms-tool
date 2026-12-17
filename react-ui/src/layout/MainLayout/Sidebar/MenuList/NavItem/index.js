@@ -92,9 +92,8 @@ const NavItem = ({ item, level }) => {
 
     // Highlight the item whose URL matches the current route, and re-evaluate on
     // every navigation. (The previous version compared item.id to a path segment
-    // and only ran on mount, so items like 'eway-bills' -> /warehouse/eway-bill or
-    // 'admin-controls' -> /admin/controls never matched, leaving the previously
-    // selected item — usually Home — highlighted.)
+    // and only ran on mount, so items like 'admin-controls' -> /admin/controls never
+    // matched, leaving the previously selected item — usually Home — highlighted.)
     React.useEffect(() => {
         if (!item.url) return;
         // The item whose URL matches the route most closely: on /dealer-payments/outstanding

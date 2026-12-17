@@ -27,8 +27,7 @@ jwt_token_blocklist     │ created_at
 Tables NOT partitioned  (constants / slow-growing reference data)
 ────────────────────────
 warehouse, company, dealer, product, box, users, roles, order_state,
-transport_routes, customer_route_mappings, daily_route_manifests,
-company_schema_mappings, invoice_processing_config, user_warehouse_company
+invoice_processing_config, user_warehouse_company
 """
 
 import logging
@@ -626,8 +625,6 @@ def create_all_tables():
         name VARCHAR(50) NOT NULL UNIQUE,
         description TEXT,
         all_warehouses BOOLEAN DEFAULT FALSE,
-        eway_bill_admin BOOLEAN DEFAULT FALSE,
-        eway_bill_filling BOOLEAN DEFAULT FALSE,
         supply_sheet BOOLEAN DEFAULT FALSE,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -678,58 +675,6 @@ def create_all_tables():
     {_ub_parts};
     """
 
-    # E-way bill automation tables
-    transport_routes_sql = """
-    CREATE TABLE IF NOT EXISTS transport_routes (
-        route_id INT AUTO_INCREMENT PRIMARY KEY,
-        name VARCHAR(255) NOT NULL UNIQUE,
-        description TEXT,
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-    """
-
-    customer_route_mappings_sql = """
-    CREATE TABLE IF NOT EXISTS customer_route_mappings (
-        mapping_id INT AUTO_INCREMENT PRIMARY KEY,
-        dealer_id INT NOT NULL UNIQUE,
-        route_id INT,
-        distance INT,
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-        FOREIGN KEY (dealer_id) REFERENCES dealer(dealer_id) ON DELETE CASCADE,
-        FOREIGN KEY (route_id) REFERENCES transport_routes(route_id) ON DELETE SET NULL
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-    """
-
-    daily_route_manifests_sql = """
-    CREATE TABLE IF NOT EXISTS daily_route_manifests (
-        manifest_id INT AUTO_INCREMENT PRIMARY KEY,
-        route_id INT NOT NULL,
-        vehicle_number VARCHAR(50) NOT NULL,
-        manifest_date DATE NOT NULL,
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-        UNIQUE KEY unique_route_date (route_id, manifest_date),
-        FOREIGN KEY (route_id) REFERENCES transport_routes(route_id) ON DELETE CASCADE
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-    """
-
-    company_schema_mappings_sql = """
-    CREATE TABLE IF NOT EXISTS company_schema_mappings (
-        mapping_id INT AUTO_INCREMENT PRIMARY KEY,
-        company_id INT NOT NULL UNIQUE,
-        invoice_no_col VARCHAR(100),
-        customer_code_col VARCHAR(100),
-        customer_name_col VARCHAR(100),
-        irn_col VARCHAR(100),
-        amount_col VARCHAR(100),
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-        FOREIGN KEY (company_id) REFERENCES company(company_id) ON DELETE CASCADE
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-    """
-
     # Generic key-value config table for invoice processing rules.
     # config_key 'bypass_order_type': order types that skip the Packed prerequisite.
     invoice_processing_config_sql = """
@@ -754,8 +699,7 @@ def create_all_tables():
         order_state_history_sql, order_product_sql,
         invoice_sql, user_warehouse_company_sql,
         roles_sql, role_order_states_sql, role_uploads_sql, upload_batches_sql,
-        transport_routes_sql, customer_route_mappings_sql, daily_route_manifests_sql,
-        company_schema_mappings_sql, invoice_processing_config_sql,
+        invoice_processing_config_sql,
     ]
 
     for table_sql in tables:
@@ -2348,8 +2292,6 @@ def seed_default_roles():
             'name': 'admin',
             'description': 'Full access to everything. All warehouses.',
             'all_warehouses': True,
-            'eway_bill_admin': True,
-            'eway_bill_filling': True,
             'supply_sheet': True,
             'order_states': ALL_ORDER_STATES,
             'uploads': ALL_UPLOAD_TYPES,
@@ -2432,7 +2374,7 @@ def seed_default_roles():
         },
         # Runs the order desk end to end: brings orders in, moves them through their
         # states, prints what the warehouse picks, and bills them. Confined to Order
-        # Tracking — no analytics, no admin, no inventory, no e-way bill.
+        # Tracking — no analytics, no admin, no inventory.
         #
         # Unlike the two roles above this one is NOT a single-screen role: it needs five
         # screens, which is why roleScope.js carries a list rather than one menu id.
@@ -2463,8 +2405,8 @@ def seed_default_roles():
 
         with mysql_manager.get_cursor() as cursor:
             cursor.execute(
-                "INSERT INTO roles (name, description, all_warehouses, eway_bill_admin, eway_bill_filling, supply_sheet) VALUES (%s, %s, %s, %s, %s, %s)",
-                (role['name'], role['description'], role['all_warehouses'], role.get('eway_bill_admin', False), role.get('eway_bill_filling', False), role.get('supply_sheet', False))
+                "INSERT INTO roles (name, description, all_warehouses, supply_sheet) VALUES (%s, %s, %s, %s)",
+                (role['name'], role['description'], role['all_warehouses'], role.get('supply_sheet', False))
             )
             role_id = cursor.lastrowid
 

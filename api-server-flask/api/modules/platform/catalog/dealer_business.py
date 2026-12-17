@@ -24,7 +24,7 @@ def get_or_create_dealer(dealer_name, dealer_code=None):
 
     Args:
         dealer_name: Name of the dealer
-        dealer_code: Optional eway bill dealer code
+        dealer_code: Optional dealer code
 
     Returns:
         int: Dealer ID

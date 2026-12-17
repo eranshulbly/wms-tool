@@ -2,8 +2,6 @@
 """
 Supply Sheet routes:
   GET  /api/supply-sheet/dealers               — dealers with invoiced orders
-  GET  /api/supply-sheet/routes                — all transport routes
-  GET  /api/supply-sheet/routes/<id>/dealers   — dealers for a route
   POST /api/supply-sheet/generate              — generate PDF supply sheet
   GET  /api/supply-sheet/pending-dealers       — dealers with Dispatch Ready invoices on no sheet
   GET  /api/supply-sheet/pending-invoices      — ?dealer_key= that dealer's such invoices
@@ -104,111 +102,6 @@ class SupplySheetDealers(Resource):
         except Exception as e:
             logger.exception("Error in GET /api/supply-sheet/dealers")
             return {'success': False, 'msg': f'Error fetching dealers: {str(e)}'}, 400
-
-
-# ---------------------------------------------------------------------------
-# GET /api/supply-sheet/routes
-# ---------------------------------------------------------------------------
-
-@rest_api.route('/api/supply-sheet/routes')
-class SupplySheetRoutes(Resource):
-    """Returns all transport routes for the route selector dropdown."""
-
-    @token_required
-    @active_required
-    @supply_sheet_required
-    def get(self, current_user):
-        try:
-            rows = mysql_manager.execute_query(
-                "SELECT route_id, name, description FROM transport_routes ORDER BY name"
-            )
-            routes = [
-                {
-                    'route_id':    r['route_id'],
-                    'name':        r['name'],
-                    'description': r['description'] or '',
-                }
-                for r in (rows or [])
-            ]
-            return {'success': True, 'routes': routes}, 200
-
-        except Exception as e:
-            logger.exception("Error in GET /api/supply-sheet/routes")
-            return {'success': False, 'msg': f'Error fetching routes: {str(e)}'}, 400
-
-
-# ---------------------------------------------------------------------------
-# GET /api/supply-sheet/routes/<route_id>/dealers
-# ---------------------------------------------------------------------------
-
-@rest_api.route('/api/supply-sheet/routes/<int:route_id>/dealers')
-class SupplySheetRouteDealers(Resource):
-    """
-    Returns dealers assigned to this transport route that also have at least
-    one Invoiced order for the given warehouse + company.
-
-    Query params:
-      warehouse_id  (int, required)
-      company_id    (int, required)
-    """
-
-    @token_required
-    @active_required
-    @supply_sheet_required
-    def get(self, current_user, route_id):
-        warehouse_id = request.args.get('warehouse_id', type=int)
-        company_id   = request.args.get('company_id',   type=int)
-
-        if not warehouse_id or not company_id:
-            return {'success': False, 'msg': 'warehouse_id and company_id are required'}, 400
-
-        # company_id is caller-supplied — confirm this user is actually mapped to it.
-        try:
-            resolve_company_scope(current_user, company_id)
-        except CompanyAccessDenied as e:
-            return {'success': False, 'msg': str(e)}, 403
-
-        try:
-            pf_inv_sql, pf_inv_params = partition_filter('invoice',         alias='i')
-            pf_po_sql,  pf_po_params  = partition_filter('potential_order', alias='po')
-            rows = mysql_manager.execute_query(
-                f"""
-                SELECT DISTINCT
-                    d.dealer_id,
-                    d.name,
-                    d.dealer_code,
-                    d.town
-                FROM customer_route_mappings crm
-                JOIN dealer d ON crm.dealer_id = d.dealer_id
-                JOIN invoice i ON i.dealer_id   = d.dealer_id
-                             AND i.warehouse_id  = %s
-                             AND i.company_id    = %s
-                             AND {pf_inv_sql}
-                JOIN potential_order po
-                       ON po.original_order_id = i.original_order_id
-                      AND po.warehouse_id      = i.warehouse_id
-                      AND po.company_id        = i.company_id
-                      AND {pf_po_sql}
-                      AND po.status = 'Invoiced'
-                WHERE crm.route_id = %s
-                ORDER BY d.name
-                """,
-                (warehouse_id, company_id) + pf_inv_params + pf_po_params + (route_id,)
-            )
-            dealers = [
-                {
-                    'dealer_id':   r['dealer_id'],
-                    'name':        r['name'],
-                    'dealer_code': r['dealer_code'] or '',
-                    'town':        r['town'] or '',
-                }
-                for r in (rows or [])
-            ]
-            return {'success': True, 'dealers': dealers}, 200
-
-        except Exception as e:
-            logger.exception("Error in GET /api/supply-sheet/routes/<route_id>/dealers")
-            return {'success': False, 'msg': f'Error fetching route dealers: {str(e)}'}, 400
 
 
 # ---------------------------------------------------------------------------

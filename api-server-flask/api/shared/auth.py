@@ -84,7 +84,7 @@ _ROLE_SCOPES = {
     # The order desk: orders in, through their states, picked, billed, and dispatched on a
     # supply sheet — dashboard, upload orders, picklist print, upload IRN invoices, manage
     # orders, supply sheet — so this list is longer than the two above, but it is still an
-    # allowlist: analytics, admin, inventory and e-way bill are all absent, and so is the
+    # allowlist: analytics, admin and inventory are all absent, and so is the
     # product master.
     _OPS_MANAGER_ROLE_NAME: ('Order Tracking', (
         # Dashboard

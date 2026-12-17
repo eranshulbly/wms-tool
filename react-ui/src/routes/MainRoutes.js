@@ -9,7 +9,6 @@ import Loadable from '../ui-component/Loadable';
 import AuthGuard from './../utils/route-guard/AuthGuard';
 import AdminGuard from './../utils/route-guard/AdminGuard';
 import { EXTRA_ROLES_FOR_PATH } from './../utils/roleScope';
-import EwayFillingGuard from './../utils/route-guard/EwayFillingGuard';
 import UploadPermissionGuard from './../utils/route-guard/UploadPermissionGuard';
 import SupplySheetGuard from './../utils/route-guard/SupplySheetGuard';
 
@@ -28,7 +27,6 @@ const UploadIrnInvoices = Loadable(lazy(() => import('../views/warehouse/UploadI
 const SupplySheetDownload = Loadable(lazy(() => import('../views/warehouse/SupplySheetDownload')));
 const InvoiceUpload = Loadable(lazy(() => import('../views/warehouse/InvoiceUpload')));
 const ProductUpload = Loadable(lazy(() => import('../views/warehouse/ProductUpload')));
-const EwayBillGenerator = Loadable(lazy(() => import('../views/warehouse/EwayBillGenerator')));
 
 // analytics routing
 const TargetTracker = Loadable(lazy(() => import('../views/analytics/TargetTracker')));
@@ -74,7 +72,6 @@ const MainRoutes = () => {
                 '/warehouse/upload-invoices',
                 '/warehouse/upload-products',
                 '/warehouse/supply-sheet',
-                '/warehouse/eway-bill',
                 '/analytics',
                 '/analytics/target-tracker',
                 '/analytics/inventory-report',
@@ -136,16 +133,6 @@ const MainRoutes = () => {
                                 <SupplySheetGuard>
                                     <SupplySheetDownload />
                                 </SupplySheetGuard>
-                            </AuthGuard>
-                        )}
-                    />
-                    <Route
-                        path="/warehouse/eway-bill"
-                        render={() => (
-                            <AuthGuard>
-                                <EwayFillingGuard>
-                                    <EwayBillGenerator />
-                                </EwayFillingGuard>
                             </AuthGuard>
                         )}
                     />

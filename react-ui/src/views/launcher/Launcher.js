@@ -12,7 +12,6 @@ import {
 } from '@material-ui/core';
 import {
     IconTruckDelivery,
-    IconFileInvoice,
     IconClipboardList,
     IconChartBar,
     IconSettings,
@@ -60,16 +59,6 @@ const Launcher = () => {
             tint: theme.palette.success.light,
             path: '/dashboard/default',
             show: true
-        },
-        {
-            key: 'eway',
-            title: 'E-Way Bill',
-            description: 'Configure routes and manifests and generate bulk e-way-bill JSON.',
-            icon: IconFileInvoice,
-            color: theme.palette.secondary.dark,
-            tint: theme.palette.secondary.light,
-            path: '/warehouse/eway-bill',
-            show: isAdmin || perms.eway_bill_filling === true || perms.eway_bill_admin === true
         },
         {
             key: 'supply',

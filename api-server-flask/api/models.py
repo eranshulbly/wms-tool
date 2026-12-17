@@ -23,9 +23,6 @@ from api.modules.fulfillment.order.models import (
     OrderStateHistory, OrderProduct,
 )
 from api.modules.fulfillment.invoice.models import Invoice, InvoiceProcessingConfig
-from api.modules.logistics.eway_bill.models import (
-    TransportRoute, CustomerRouteMapping, DailyRouteManifest, CompanySchemaMapping,
-)
 
 __all__ = [
     "mysql_manager", "MySQLModel", "partition_filter",
@@ -34,5 +31,4 @@ __all__ = [
     "OrderState", "PotentialOrder", "PotentialOrderProduct", "Order",
     "OrderStateHistory", "OrderProduct",
     "Invoice", "InvoiceProcessingConfig",
-    "TransportRoute", "CustomerRouteMapping", "DailyRouteManifest", "CompanySchemaMapping",
 ]
