@@ -18,7 +18,7 @@ What the reply says (Stock Link's answer, without the bin location)
   the expected arrival) and in PO — no bin location, PO numbers, plants or the supplier's
   invoice numbers. A code with no exact product gets close matches
   instead (the same code with the hyphens left out counts as exact), or "not found".
-  Two to MAX_CHOICES close matches come as a numbered list (a separate message). Someone
+  One to MAX_CHOICES close matches come as a numbered list (a separate message). Someone
   who answers with a number — replying to that list, or as their next message — gets
   that code's normal answer: the bridge forwards the number as if the code had been
   typed. More matches than that: a reply asking for the specific code.
@@ -217,7 +217,7 @@ def _too_many(code, close, total):
 
 def answer(company_id, codes):
     """(reply text, choices) for these codes: one text block per code in the order asked,
-    and a numbered list [{text, options}] for each unknown code with 2+ close matches."""
+    and a numbered list [{text, options}] for each unknown code with close matches."""
     tat = _tat()
     resolved = [(code, *resolve(company_id, code)) for code in codes]
     exact = []
@@ -240,11 +240,10 @@ def answer(company_id, codes):
             if total > MAX_CHOICES:
                 blocks.append(_too_many(code, close, total))
                 continue
-            if len(close) >= 2:
+            if close:
                 choices.append(_choice(code, close))
                 continue
-            blocks.append(f'No product with code *{code}*.'
-                          + (' Did you mean: ' + ', '.join(close) + '?' if close else ''))
+            blocks.append(f'No product with code *{code.upper()}*.')
         elif hit not in shown and hit in results:
             shown.add(hit)
             blocks.append(_block(results[hit]))
