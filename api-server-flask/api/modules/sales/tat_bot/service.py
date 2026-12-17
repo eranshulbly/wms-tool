@@ -10,8 +10,9 @@ Which messages get a reply
   letters AND digits (hyphens, slashes and dots allowed inside), 3-40 characters —
   'HS-45-ZW', 'hs-45-zw', 'PLC-08-SC-AT HGR6-ZW'. Ordinary chat ('ok thanks', 'call me
   at 5') never matches, and nothing about it is stored.
-  One exception: a message that is a single word of letters only ('cbss') is the start of
-  a code when some product code starts with it; otherwise it is chat and gets no reply.
+  One exception: a message that is a single word with no digits ('cbss', 'PLBF-EMR') is
+  the start of a code when some product code starts with it; otherwise it is chat and
+  gets no reply.
 
 What the reply says (Stock Link's answer, without the bin location)
   Per code: the product's name, its TAT status, its SD % (the scheme file's) and the quantity in stock, in transit (with
@@ -81,14 +82,20 @@ def record_tick(status, bot_jid=None, groups=None):
 
 # ── which messages are product codes ─────────────────────────────────────────
 
+def _no_digits(code):
+    """A word with letters but no digits ('cbss', 'PLBF-EMR'): only ever the start of a code."""
+    return not re.search(r'\d', code)
+
+
 def codes_in(text):
     """The product codes a message asks about, or [] when it is not a code query."""
     words = [w.strip(_STRIP) for w in re.split(r'[\s,;]+', text or '')]
     words = [w for w in words if w]
     if not words or len(words) > MAX_CODES:
         return []
-    if len(words) == 1 and 3 <= len(words[0]) <= 40 and words[0].isalpha():
-        return words             # the start of a code ('cbss'); resolve() decides
+    w = words[0]
+    if len(words) == 1 and 3 <= len(w) <= 40 and _CODE.match(w) and _no_digits(w):
+        return words             # the start of a code ('cbss', 'PLBF-EMR'); resolve() decides
     out = []
     for w in words:
         if not (3 <= len(w) <= 40 and _CODE.match(w)
@@ -113,7 +120,8 @@ def _norm(code):
 def _starting_with(company_id, prefix):
     """(codes starting with `prefix`, up to a list's worth; how many there are in all)."""
     tat = _tat()
-    args = (tat._master_id(company_id), prefix.upper() + '%')   # letters only: no LIKE wildcards
+    # _CODE allows only letters, digits, - / . : no LIKE wildcards to escape.
+    args = (tat._master_id(company_id), prefix.upper() + '%')
     total = (mysql_manager.execute_query(
         'SELECT COUNT(*) AS n FROM dms_sku_master_item WHERE master_id = %s AND UPPER(sku_code) LIKE %s',
         args) or [{'n': 0}])[0]['n']
@@ -126,9 +134,9 @@ def _starting_with(company_id, prefix):
 
 def resolve(company_id, code):
     """(exact code or None, [close matches], how many close matches in all) for one
-    asked-for code, from the SKU master. A letters-only word ('cbss') is matched only
-    against the start of codes, never against product names."""
-    if code.isalpha():
+    asked-for code, from the SKU master. A word with no digits ('cbss', 'PLBF-EMR') is
+    matched only against the start of codes, never against product names."""
+    if _no_digits(code):
         close, total = _starting_with(company_id, code)
         return None, close, total
     tat = _tat()
@@ -207,12 +215,13 @@ def _choice(code, close):
 def _too_many(code, close, total):
     """More matches than a list holds: ask for the specific code."""
     code = code.upper()
-    example = close[0]
+    # A code with a space would be read as two words if sent back: pick one without.
+    example = next((c for c in close if not re.search(r'\s', c)), close[0])
     # A longer start to send for a list, e.g. CBSS -> CBSS-30 (from CBSS-3012-ZW).
     hint = example[:len(code) + 3]
     text = (f'*{code}* matches {total} products. Please send the specific code, '
             f'for example *{example}*.')
-    if len(hint) > len(code) and hint != example:
+    if len(hint) > len(code) and hint != example and not re.search(r'\s', hint):
         text += f'\nOr send more of it, like *{hint}*, to choose from a list.'
     return text
 
@@ -236,8 +245,8 @@ def answer(company_id, codes):
     for code, hit, close, total in resolved:
         if not hit:
             # A short word with no hyphen that matches nothing ('10am', '2nd') was chat,
-            # not a code: no "not found" for it. Nor for a word of letters that starts no code.
-            if not close and (code.isalpha() or (len(code) < 5 and not re.search(r'[-/.]', code))):
+            # not a code: no "not found" for it. Nor for a word without digits that starts no code.
+            if not close and (_no_digits(code) or (len(code) < 5 and not re.search(r'[-/.]', code))):
                 continue
             if total > MAX_CHOICES:
                 blocks.append(_too_many(code, close, total))
