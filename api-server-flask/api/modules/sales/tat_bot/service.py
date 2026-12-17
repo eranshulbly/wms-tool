@@ -206,9 +206,8 @@ def _block(r):
 
 def _choice(code, close):
     """A numbered list of close matches; the bridge maps a number answered to its code."""
-    lines = [f'No product with code *{code.upper()}*. Which one did you mean?']
+    lines = ['*Select a number:*']
     lines += [f'{i}. {c}' for i, c in enumerate(close, 1)]
-    lines.append('_Reply with the number._')
     return {'text': '\n'.join(lines), 'options': list(close)}
 
 
