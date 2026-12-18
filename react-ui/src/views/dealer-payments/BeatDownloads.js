@@ -36,7 +36,7 @@ const inr = (v) =>
 const UNASSIGNED = 'Unassigned';
 const NUM = { whiteSpace: 'nowrap' };
 const H = { fontWeight: 600, whiteSpace: 'nowrap' };
-const COLS = 7;
+const COLS = 8;
 
 // '2026-12-07' -> 'Monday, 7th Dec 2026' (as on Beat Outstanding)
 const dayLabel = (iso) => {
@@ -221,8 +221,8 @@ const BeatDownloads = ({ reloadKey = 0 }) => {
           <Table size="small">
             <TableHead>
               <TableRow>
-                {['', 'Executive', 'Beats this day', 'Dealers', 'Tally O/S', 'Effective O/S', ''].map((h, i) => (
-                  <TableCell key={`${h}-${i}`} sx={H} align={i >= 3 && i <= 5 ? 'right' : 'left'}>{h}</TableCell>
+                {['', 'Executive', 'Beats this day', 'Dealers', 'Tally O/S', 'Effective O/S', 'Outstanding', 'Ageing'].map((h, i) => (
+                  <TableCell key={`${h}-${i}`} sx={H} align={i >= 3 && i <= 5 ? 'right' : i >= 6 ? 'center' : 'left'}>{h}</TableCell>
                 ))}
               </TableRow>
             </TableHead>
@@ -255,7 +255,7 @@ const BeatDownloads = ({ reloadKey = 0 }) => {
                       </TableCell>
                       <TableCell align="right" sx={NUM}>{has ? inr(e.tally_os) : '—'}</TableCell>
                       <TableCell align="right" sx={{ ...NUM, fontWeight: 600 }}>{has ? inr(e.effective_os) : '—'}</TableCell>
-                      <TableCell align="right">
+                      <TableCell align="center">
                         <Button
                           size="small"
                           variant="outlined"
@@ -266,10 +266,11 @@ const BeatDownloads = ({ reloadKey = 0 }) => {
                         >
                           Excel
                         </Button>
+                      </TableCell>
+                      <TableCell align="center">
                         <Button
                           size="small"
                           variant="outlined"
-                          sx={{ ml: 1 }}
                           onClick={() => get(e.se_name, true)}
                           disabled={!!busy || !canExcel}
                           title="Ageing view of all their beats: one line per dealer, Debit and Credit by age"

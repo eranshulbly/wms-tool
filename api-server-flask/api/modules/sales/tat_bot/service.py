@@ -15,7 +15,7 @@ Which messages get a reply
   gets no reply.
 
 What the reply says (Stock Link's answer, without the bin location)
-  Per code: the product's name, its TAT status, its SD % (the scheme file's) and the quantity in stock, in transit (with
+  Per code: the product's name, its TAT status, its SD % (the scheme file's; 0 when it is not there) and the quantity in stock, in transit (with
   the expected arrival) and in PO — no bin location, PO numbers, plants or the supplier's
   invoice numbers. A code with no exact product gets close matches
   instead (the same code with the hyphens left out counts as exact), or "not found".
@@ -194,7 +194,7 @@ def _block(r):
     eta = _day(r.get('eta'))
     lines.append(f"Status: *{r['status']}*" + (f' (expected {eta})' if eta and r['status'] == 'In transit' else ''))
     sd = r.get('sd_pct')
-    lines.append(f'SD: *{_q(sd)}%*' if sd is not None else 'SD: not in the scheme file')
+    lines.append(f'SD: *{_q(sd) if sd is not None else 0}%*')          # not in the scheme file: 0
     for b in r.get('buckets') or []:
         text = f"{b['label']}: {_q(b['qty'])}"
         if b['key'] == 'transit' and float(b['qty'] or 0) > 0 and b.get('eta'):
