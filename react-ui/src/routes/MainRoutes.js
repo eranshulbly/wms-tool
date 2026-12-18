@@ -25,6 +25,7 @@ const DownloadDmsInput = Loadable(lazy(() => import('../views/warehouse/Download
 const DownloadPicklist = Loadable(lazy(() => import('../views/warehouse/DownloadPicklist')));
 const UploadIrnInvoices = Loadable(lazy(() => import('../views/warehouse/UploadIrnInvoices')));
 const SupplySheetDownload = Loadable(lazy(() => import('../views/warehouse/SupplySheetDownload')));
+const SupplyRoutes = Loadable(lazy(() => import('../views/warehouse/SupplyRoutes')));
 const InvoiceUpload = Loadable(lazy(() => import('../views/warehouse/InvoiceUpload')));
 const ProductUpload = Loadable(lazy(() => import('../views/warehouse/ProductUpload')));
 
@@ -72,6 +73,7 @@ const MainRoutes = () => {
                 '/warehouse/upload-invoices',
                 '/warehouse/upload-products',
                 '/warehouse/supply-sheet',
+                '/warehouse/supply-sheet/routes',
                 '/analytics',
                 '/analytics/target-tracker',
                 '/analytics/inventory-report',
@@ -127,6 +129,17 @@ const MainRoutes = () => {
                     />
                     <Route path="/warehouse/upload-invoices" render={() => <AuthGuard><InvoiceUpload /></AuthGuard>} />
                     <Route
+                        path="/warehouse/supply-sheet/routes"
+                        render={() => (
+                            <AuthGuard>
+                                <SupplySheetGuard>
+                                    <SupplyRoutes />
+                                </SupplySheetGuard>
+                            </AuthGuard>
+                        )}
+                    />
+                    <Route
+                        exact
                         path="/warehouse/supply-sheet"
                         render={() => (
                             <AuthGuard>

@@ -7,6 +7,12 @@ yet in Tally, and PDCs held. Neither is tied to a particular bill, so bill lines
 blank. The grand total of Pending Amount equals Tally's.
 
 Amounts are signed (Dr positive, Cr negative) and shown as Tally shows them: 1,234.00 Dr.
+
+The Ageing view (view='ageing') is Tally's Group Outstandings, ageing-wise: one line per party,
+its pending bills as Tally lists them (not set against each other), Debit and Credit apart, in
+total and by age since the bill date (AGEING). What was received but is not in Tally yet (logged
+payments and cleared PDCs, as on the bill-wise file) is taken off the Debit amounts, oldest age
+first, and shown in its own column; more than the Debit is a Credit under '< 30 days'.
 """
 
 import io
@@ -29,6 +35,23 @@ PARTY_FILL = PatternFill('solid', fgColor='DDEBF7')
 TOTAL_TOP = Border(top=Side(style='thin'))
 KIND_LABEL = {KIND_BOUNCE: 'Bounced receipt', KIND_CREDIT_NOTE: 'Credit note', 'invoice': 'Invoice',
               KIND_RECEIPT: 'Receipt (on account)', 'other': 'Other'}
+
+
+# Ageing buckets, by days since the bill date, as Tally ages: (up to and including, title);
+# None = no limit. Tally's '< 30 days' holds day 30, '30 to 60 days' days 31-60, and so on
+# (checked against Tally's Group Outstandings to the paisa).
+AGEING = ((30, '< 30 days'), (60, '30 to 60 days'), (90, '60 to 90 days'), (None, '> 90 days'))
+AMT = '#,##0.00;-#,##0.00;""'
+
+
+def _bucket(age_days):
+    """Index into AGEING; a bill with no date is counted oldest, one dated after today newest."""
+    if age_days is None:
+        return len(AGEING) - 1
+    for i, (upto, _t) in enumerate(AGEING):
+        if upto is None or age_days <= upto:
+            return i
+    return len(AGEING) - 1
 
 
 def _f(v):
@@ -76,14 +99,15 @@ def _inr(v):
 
 def build_outstanding_xlsx(*, as_of, dealers, bills, payments, cheques, bounced_cheques, cheques_note, today,
                            company='', cleared=(), only_ids=None, heading=None, party_notes=None,
-                           sheets=None):
+                           sheets=None, view='bills'):
     """`bills` the snapshot of `as_of`; `cheques` mapped cheques (with dealer_id), any status;
     `bounced_cheques` {(cheque_no, bank): boo_ref}; `cheques_note` says where/when they were read;
     `cleared` the cleared cheques Tally has no receipt for yet (rules.cleared_not_in_tally).
 
     For one executive's file: `only_ids` the dealers to show, `heading` a line under the title
     (whose list this is), `party_notes` {dealer_id: text} beside each party's name. `sheets`
-    [{title, only_ids, heading, party_notes}]: one sheet for each, in place of the one."""
+    [{title, only_ids, heading, party_notes}]: one sheet for each, in place of the one.
+    `view` 'ageing': each sheet in the Ageing view (fill_ageing) instead of bill by bill."""
     by_id = {d['dealer_id']: d for d in dealers}
     bills_by = defaultdict(list)
     for b in bills:
@@ -168,13 +192,98 @@ def build_outstanding_xlsx(*, as_of, dealers, bills, payments, cheques, bounced_
         for col in range(1, ncol + 1):
             ws.cell(row=row, column=col).border = Border(top=Side(style='thin'), bottom=Side(style='double'))
 
+    def fill_ageing(ws, only_ids, heading, party_notes):
+        ids = {b['dealer_id'] for b in bills} & set(by_id)
+        if only_ids is not None:
+            ids &= set(only_ids)
+        shown = sorted((by_id[i] for i in ids), key=lambda d: d['tally_ledger_name'].lower())
+        as_of_txt = as_of.strftime('%d-%b-%y') if as_of else 'no Outstanding upload yet'
+        row = _title(ws, [f'{company} — Group Outstandings, ageing-wise'.lstrip(' —')]
+                     + ([heading] if heading else [])
+                     + [f'Tally as of {as_of_txt} · aged by bill date to {today.strftime("%d-%b-%y")} · '
+                        f'downloaded {today.strftime("%d-%b-%y")}',
+                        'Debit amounts are less what was received but is not in Tally yet (logged payments, '
+                        'cleared PDCs), oldest first.'])
+        groups = ['Pending Bills'] + [t for _upto, t in AGEING]
+        notes = bool(party_notes)
+        rcol = 2 + 2 * len(groups)                     # Received, not in Tally
+        ncol = rcol + (1 if notes else 0)
+        # Two heading rows, as Tally: the group over its Debit | Credit.
+        top, sub = row, row + 1
+        cell = ws.cell(row=top, column=1, value='Particulars')
+        ws.merge_cells(start_row=top, start_column=1, end_row=sub, end_column=1)
+        for g, title in enumerate(groups):
+            col = 2 + 2 * g
+            ws.cell(row=top, column=col, value=title)
+            ws.merge_cells(start_row=top, start_column=col, end_row=top, end_column=col + 1)
+            ws.cell(row=sub, column=col, value='Debit')
+            ws.cell(row=sub, column=col + 1, value='Credit')
+        ws.cell(row=top, column=rcol, value='Received, not in Tally')
+        ws.merge_cells(start_row=top, start_column=rcol, end_row=sub, end_column=rcol)
+        if notes:
+            ws.cell(row=top, column=ncol, value='Beat / note')
+            ws.merge_cells(start_row=top, start_column=ncol, end_row=sub, end_column=ncol)
+        for r in (top, sub):
+            for col in range(1, ncol + 1):
+                cell = ws.cell(row=r, column=col)
+                cell.font, cell.fill = HEAD, HEAD_FILL
+                cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+        ws.column_dimensions['A'].width = 52
+        for col in range(2, rcol + 1):
+            ws.column_dimensions[get_column_letter(col)].width = 14
+        if notes:
+            ws.column_dimensions[get_column_letter(ncol)].width = 40
+        ws.freeze_panes = ws.cell(row=sub + 1, column=2)
+        row = sub + 1
+
+        grand = [R.ZERO] * (2 * len(groups) + 1)
+        for d in shown:
+            sums = [R.ZERO] * (2 * len(groups))
+            for b in bills_by.get(d['dealer_id'], []):
+                amt = b['pending_amt'] or R.ZERO
+                if not amt:
+                    continue
+                side = 0 if amt > 0 else 1
+                for g in (0, 1 + _bucket(b.get('age_days'))):
+                    sums[2 * g + side] += abs(amt)
+            received = R.dealer_summary(d, bills_by.get(d['dealer_id'], []), payments, cheques,
+                                        bounced_cheques.keys(), cleared)['received_not_in_tally'] or R.ZERO
+            left = received
+            for g in range(len(groups) - 1, 0, -1):    # oldest age first
+                take = min(left, sums[2 * g])
+                sums[2 * g] -= take
+                sums[0] -= take
+                left -= take
+            if left > 0:                               # more than the Debit: a Credit, newest
+                sums[1] += left
+                sums[3] += left
+            sums.append(received)
+            ws.cell(row=row, column=1, value=d['tally_ledger_name'])
+            for k, v in enumerate(sums):
+                c = ws.cell(row=row, column=2 + k, value=_f(v) if v else None)
+                c.number_format = AMT
+                grand[k] += v
+            if notes and party_notes.get(d['dealer_id']):
+                ws.cell(row=row, column=ncol, value=party_notes[d['dealer_id']]).font = Font(italic=True, color='7A869A')
+            row += 1
+        if not shown:
+            ws.cell(row=row, column=1, value='No dealer with pending bills.').font = Font(italic=True)
+            row += 1
+        ws.cell(row=row, column=1, value='Grand Total').font = BOLD
+        for k, v in enumerate(grand):
+            c = ws.cell(row=row, column=2 + k, value=_f(v))
+            c.number_format, c.font = AMT.replace(';""', ';0.00'), BOLD
+        for col in range(1, ncol + 1):
+            ws.cell(row=row, column=col).border = Border(top=Side(style='thin'), bottom=Side(style='double'))
+
     wb = Workbook()
     specs = sheets or [{'title': 'Outstanding', 'only_ids': only_ids, 'heading': heading,
                         'party_notes': party_notes}]
     for n, spec in enumerate(specs):
         ws = wb.active if n == 0 else wb.create_sheet()
         ws.title = spec['title'][:31]
-        fill(ws, spec.get('only_ids'), spec.get('heading'), spec.get('party_notes'))
+        (fill_ageing if view == 'ageing' else fill)(ws, spec.get('only_ids'), spec.get('heading'),
+                                                    spec.get('party_notes'))
 
     out = io.BytesIO()
     wb.save(out)

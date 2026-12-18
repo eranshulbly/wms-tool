@@ -755,6 +755,7 @@ def create_all_tables():
     _drop_city_tables()
     _migrate_roles_table()
     _migrate_dealer_columns()
+    _migrate_supply_sheet_route_columns()
     _migrate_product_columns()
     _migrate_invoice_columns()
     _migrate_bo_bill_opening()
@@ -892,6 +893,7 @@ def _migrate_dealer_columns():
       company_id         sales/uploads — _dealer_map() scopes dealers to Hero
       sales_executive_id sales/field_sales, sales/target_tracker — how a sale is attributed
       town               logistics/supply_sheet — printed on the supply sheet
+      gstin              catalog/dealer_business — found by GSTIN before name
       latitude/longitude platform/user_auth — set when a location submission is approved
 
     `town` also lives in migration_supply_sheet.sql as a bare ADD COLUMN, which throws on a
@@ -902,6 +904,9 @@ def _migrate_dealer_columns():
         ('company_id',         'INT NULL',           'idx_dealer_company'),
         ('sales_executive_id', 'INT NULL',           'idx_dealer_sales_exec'),
         ('town',               'VARCHAR(100) NULL',  None),
+        # supply_sheet routes: a dealer is found by its GSTIN before its name, which
+        # Bizom's invoices cut short (catalog.dealer_business.get_or_create_dealer).
+        ('gstin',              'VARCHAR(20) NULL',   'idx_dealer_gstin'),
         ('latitude',           'DECIMAL(10,7) NULL', None),
         ('longitude',          'DECIMAL(10,7) NULL', None),
     ]
@@ -1327,6 +1332,22 @@ def _migrate_target_type():
                     table, source - (after - before))
     except Exception:
         logger.exception("%s: migration failed for target level/type", table)
+
+
+def _migrate_supply_sheet_route_columns():
+    """supply_sheet_issue.route_id / route_name: the route a supply sheet was made for, its
+    name as it was then (a route renamed later does not rewrite old sheets). Idempotent."""
+    for column, ddl in (('route_id', 'INT NULL'), ('route_name', "VARCHAR(100) NOT NULL DEFAULT ''")):
+        try:
+            if not mysql_manager.execute_query(
+                    """SELECT 1 FROM information_schema.COLUMNS
+                       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'supply_sheet_issue'
+                         AND COLUMN_NAME = %s""", (column,)):
+                mysql_manager.execute_query(
+                    f"ALTER TABLE supply_sheet_issue ADD COLUMN `{column}` {ddl}", fetch=False)
+                logger.info("supply_sheet_issue: added column %s", column)
+        except Exception:
+            logger.exception("supply_sheet_issue: could not add column %s", column)
 
 
 def _migrate_invoice_columns():

@@ -253,10 +253,10 @@ const DealerPayments = () => {
   const [filters, setFilters] = useState(NO_FILTERS);
   const setFilter = (key) => (e) => setFilters((f) => ({ ...f, [key]: e.target.value }));
 
-  const download = async () => {
-    setDownloading(true);
+  const download = async (ageing = false) => {
+    setDownloading(ageing ? 'ageing' : 'bills');
     try {
-      await downloadOutstanding();
+      await downloadOutstanding(ageing);
     } catch (e) {
       setError(errMsg(e, 'Could not download the Outstanding file.'));
     } finally {
@@ -330,9 +330,14 @@ const DealerPayments = () => {
         <Button variant="outlined" startIcon={<IconFileInvoice size={16} />} onClick={() => setChequesOpen(true)}>
           PDC cheques{s.cheques ? ` (${s.cheques.length})` : ''}
         </Button>
-        <Button variant="outlined" startIcon={downloading ? <CircularProgress size={14} /> : <IconDownload size={16} />}
-          onClick={download} disabled={downloading || !s.tally_as_of}>
+        <Button variant="outlined" startIcon={downloading === 'bills' ? <CircularProgress size={14} /> : <IconDownload size={16} />}
+          onClick={() => download(false)} disabled={!!downloading || !s.tally_as_of}>
           Download outstanding
+        </Button>
+        <Button variant="outlined" startIcon={downloading === 'ageing' ? <CircularProgress size={14} /> : <IconDownload size={16} />}
+          onClick={() => download(true)} disabled={!!downloading || !s.tally_as_of}
+          title="As Tally's Group Outstandings: one line per dealer, Debit and Credit by age">
+          Download ageing
         </Button>
         <Button variant="outlined" startIcon={loading ? <CircularProgress size={14} /> : <IconRefresh size={16} />}
           onClick={refresh} disabled={loading}>

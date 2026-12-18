@@ -63,7 +63,7 @@ const Launcher = () => {
         {
             key: 'supply',
             title: 'Supply Sheet',
-            description: 'Generate dealer/route supply sheets as printable PDFs.',
+            description: 'Print a route\'s supply sheet; set up routes and their dealers.',
             icon: IconClipboardList,
             color: theme.palette.primary.dark,
             tint: theme.palette.primary.light,

@@ -658,11 +658,28 @@ def _stamp(inputs):
     return (inputs['as_of'] or inputs['today']).strftime('%d-%b-%y')
 
 
-def outstanding_export(company_id, today=None):
-    """(filename, xlsx bytes). Cheques from the last read; wareops is not read."""
+VIEWS = ('bills', 'ageing')
+
+
+def _view(view):
+    view = (view or 'bills').strip().lower()
+    if view not in VIEWS:
+        raise DealerPaymentsError(f'Unknown view {view}.')
+    return view
+
+
+def _label(view):
+    return ' Ageing' if view == 'ageing' else ''
+
+
+def outstanding_export(company_id, today=None, view='bills'):
+    """(filename, xlsx bytes). Cheques from the last read; wareops is not read. `view`
+    'ageing': the Group Outstandings ageing view (exports.py) instead of bill by bill."""
     from api.modules.sales.dealer_payments.exports import build_outstanding_xlsx
+    view = _view(view)
     inputs = _export_inputs(company_id, today or today_ist())
-    return f"{inputs['company']} Dealer Outstanding {_stamp(inputs)}.xlsx", build_outstanding_xlsx(**inputs)
+    return (f"{inputs['company']} Dealer Outstanding{_label(view)} {_stamp(inputs)}.xlsx",
+            build_outstanding_xlsx(**inputs, view=view))
 
 
 # ── beat-wise downloads: one file per sales executive ─────────────────────────
@@ -866,18 +883,25 @@ def beat_summary(company_id, today=None, read_cheques=False):
     }
 
 
-def _beat_file(inputs, execs, placed, unassigned, on_day, day, se_name):
+def _beat_file(inputs, execs, placed, unassigned, on_day, day, se_name, view='bills'):
     """One executive's file, two sheets as on Beat Outstanding: the dealers on the beats they
-    cover today, and the dealers on all their beats (Executive Beats). Unassigned: one sheet."""
+    cover today, and the dealers on all their beats (Executive Beats). Unassigned: one sheet.
+    The ageing view: the all-beats sheet only, and no beat column."""
     from api.modules.sales.dealer_payments import beats as B
     from api.modules.sales.dealer_payments.exports import build_outstanding_xlsx
+    ageing = view == 'ageing'
     if se_name == UNASSIGNED:
-        return build_outstanding_xlsx(**inputs, only_ids=set(unassigned), party_notes=unassigned,
+        return build_outstanding_xlsx(**inputs, only_ids=set(unassigned), view=view,
+                                      party_notes=None if ageing else unassigned,
                                       heading='Unassigned — dealers no executive\'s beats cover')
     today_ids = on_day.get(se_name, set())
     all_ids = {i for i, p in placed.items() if se_name in p['executives']}
+    if ageing:
+        return build_outstanding_xlsx(**inputs, view=view, sheets=[
+            {'title': 'All beats', 'only_ids': all_ids,
+             'heading': f"{se_name} · all beats: {', '.join(execs[se_name])}"}])
     todays = ', '.join(day.get(se_name, [])) or 'none picked'
-    return build_outstanding_xlsx(**inputs, sheets=[
+    return build_outstanding_xlsx(**inputs, view=view, sheets=[
         {'title': "Today's beats", 'only_ids': today_ids,
          'party_notes': {i: B.note_for(placed[i]) for i in today_ids},
          'heading': f"{se_name} · {inputs['today']:%A, %d %b %Y} · beats today: {todays}"},
@@ -886,25 +910,28 @@ def _beat_file(inputs, execs, placed, unassigned, on_day, day, se_name):
          'heading': f"{se_name} · all beats: {', '.join(execs[se_name])}"}])
 
 
-def _beat_filename(inputs, se_name):
-    return f"{se_name} - {inputs['company']} Outstanding {_stamp(inputs)}.xlsx"
+def _beat_filename(inputs, se_name, view='bills'):
+    return f"{se_name} - {inputs['company']} Outstanding{_label(view)} {_stamp(inputs)}.xlsx"
 
 
-def beat_export(company_id, se_name, today=None):
+def beat_export(company_id, se_name, today=None, view='bills'):
     """(filename, xlsx bytes): one executive's file — today's beats and all their beats, a
     sheet each — or the Unassigned one."""
+    view = _view(view)
     inputs = _export_inputs(company_id, today or today_ist())
     execs, placed, unassigned, on_day, day = _beats(company_id, inputs)
     if se_name != UNASSIGNED and se_name not in execs:
         raise DealerPaymentsError(f'{se_name} is not in Executive Beats.')
-    return _beat_filename(inputs, se_name), _beat_file(inputs, execs, placed, unassigned, on_day, day, se_name)
+    return (_beat_filename(inputs, se_name, view),
+            _beat_file(inputs, execs, placed, unassigned, on_day, day, se_name, view))
 
 
-def beat_export_all(company_id, today=None):
+def beat_export_all(company_id, today=None, view='bills'):
     """(filename, zip bytes): the file of every executive with a dealer on any of their
     beats, and the Unassigned one when any dealer is."""
     import io
     import zipfile
+    view = _view(view)
     inputs = _export_inputs(company_id, today or today_ist())
     execs, placed, unassigned, on_day, day = _beats(company_id, inputs)
     names = [se for se in execs if any(se in p['executives'] for p in placed.values())] \
@@ -912,5 +939,6 @@ def beat_export_all(company_id, today=None):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
         for se in names:
-            z.writestr(_beat_filename(inputs, se), _beat_file(inputs, execs, placed, unassigned, on_day, day, se))
-    return f"{inputs['company']} Beat-wise Outstanding {_stamp(inputs)}.zip", buf.getvalue()
+            z.writestr(_beat_filename(inputs, se, view),
+                       _beat_file(inputs, execs, placed, unassigned, on_day, day, se, view))
+    return f"{inputs['company']} Beat-wise Outstanding{_label(view)} {_stamp(inputs)}.zip", buf.getvalue()

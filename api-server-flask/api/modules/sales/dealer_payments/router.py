@@ -19,7 +19,8 @@ out itself. Admin and the Ebco ops manager on Ebco.
                                                 party name belongs to this dealer, from now on
   POST /api/dealer-payments/process             re-run processing (Refresh)
   GET  /api/dealer-payments/dealers/<id>        one dealer in detail: bills, payments, cheques
-  GET  /api/dealer-payments/export/outstanding  the Tally-style Outstanding workbook (.xlsx)
+  GET  /api/dealer-payments/export/outstanding  the Tally-style Outstanding workbook (.xlsx);
+                                                ?view=ageing Group Outstandings, ageing-wise
   GET  /api/dealer-payments/exec-beats          this module's executive -> beats table
   PUT  /api/dealer-payments/exec-beats          {rows: [{se_name, beat_name}]} replaces it
   POST /api/dealer-payments/exec-beats/parse    form field file (User, Beat columns) -> rows,
@@ -30,7 +31,8 @@ out itself. Admin and the Ebco ops manager on Ebco.
   GET  /api/dealer-payments/beats               per sales executive (Beat Outstanding's
                                                 Executive Beats): dealers and totals
   GET  /api/dealer-payments/export/beats        all executives' files (.zip); ?se=<name> one
-                                                executive's (.xlsx), ?se=Unassigned the rest
+                                                executive's (.xlsx), ?se=Unassigned the rest;
+                                                ?view=ageing those files in the ageing view
 """
 
 import io
@@ -200,7 +202,7 @@ class DptDealerDetail(Resource):
 class DptExportOutstanding(Resource):
     @_guard
     def get(self, current_user):
-        name, data = svc.outstanding_export(svc.company_id())
+        name, data = svc.outstanding_export(svc.company_id(), view=request.args.get('view'))
         return send_file(io.BytesIO(data), as_attachment=True, download_name=name,
                          mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 
@@ -228,10 +230,10 @@ class DptExportBeats(Resource):
     def get(self, current_user):
         se = (request.args.get('se') or '').strip()
         if se:
-            name, data = svc.beat_export(svc.company_id(), se)
+            name, data = svc.beat_export(svc.company_id(), se, view=request.args.get('view'))
             mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
         else:
-            name, data = svc.beat_export_all(svc.company_id())
+            name, data = svc.beat_export_all(svc.company_id(), view=request.args.get('view'))
             mime = 'application/zip'
         return send_file(io.BytesIO(data), as_attachment=True, download_name=name, mimetype=mime)
 

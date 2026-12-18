@@ -926,3 +926,46 @@ def test_warning_dealers_leave_out_less_than_200_unpaid():
                           for x, a in (('A', '199.99'), ('B', '200'))], _d(2026, 12, 7))
     dealers = [{'dealer_id': x, 'dealer_name': x, 'town': ''} for x in 'AB']
     assert [w['dealer_id'] for w in RR.warning_dealers(dealers, bills, [], [])] == ['B']
+
+
+# ── the Ageing view (Tally's Group Outstandings, ageing-wise) ────────────────
+
+def test_ageing_buckets_follow_tally():
+    from api.modules.sales.dealer_payments.exports import _bucket
+    # Tally: '< 30 days' holds day 30, '30 to 60' days 31-60, '60 to 90' 61-90, then '> 90'.
+    assert [_bucket(n) for n in (0, 30, 31, 60, 61, 90, 91, 400)] == [0, 0, 1, 1, 2, 2, 3, 3]
+    assert _bucket(None) == 3 and _bucket(-2) == 0
+
+
+def _ageing_rows(payments=()):
+    from api.modules.sales.dealer_payments.exports import build_outstanding_xlsx
+    today = date(2026, 12, 18)
+    dealers = [{'dealer_id': 'D1', 'tally_ledger_name': 'Gupta Glass | Ebco | Amroha', 'dealer_name': 'Gupta Glass',
+                'town': 'Amroha'}]
+    bills = R.age_bills([
+        {'dealer_id': 'D1', 'ref_no': 'INV-457', 'kind': 'invoice', 'bill_date': date(2026, 12, 7),
+         'opening_amt': D('18798'), 'pending_amt': D('18798'), 'due_on': None, 'overdue_days': 0},
+        {'dealer_id': 'D1', 'ref_no': 'INV-63', 'kind': 'invoice', 'bill_date': date(2026, 10, 7),
+         'opening_amt': D('384'), 'pending_amt': D('384'), 'due_on': None, 'overdue_days': 0},
+        {'dealer_id': 'D1', 'ref_no': 'CN-10', 'kind': 'credit_note', 'bill_date': date(2026, 10, 5),
+         'opening_amt': D('-325.56'), 'pending_amt': D('-325.56'), 'due_on': None, 'overdue_days': 0},
+    ], today)
+    data = build_outstanding_xlsx(as_of=today, dealers=dealers, bills=bills, payments=list(payments), cheques=[],
+                                  bounced_cheques={}, cheques_note='', today=today, company='Ebco', view='ageing')
+    rows = [r for r in openpyxl.load_workbook(io.BytesIO(data)).active.iter_rows(values_only=True) if r[0]]
+    return next(r for r in rows if r[0].startswith('Gupta')), rows[-1]
+
+
+def test_ageing_sheet_keeps_debit_and_credit_apart():
+    party, grand = _ageing_rows()
+    #            Pending Dr/Cr        < 30         30-60        60-90        > 90     Received
+    assert party[1:] == (19182, 325.56, 18798, None, None, None, 384, 325.56, None, None, None)
+    assert grand[0] == 'Grand Total' and grand[1:3] == (19182, 325.56)
+
+
+def test_ageing_takes_received_off_the_oldest_debit_first():
+    pay = lambda amt: {'dealer_id': 'D1', 'status': R.OPEN, 'amount': D(amt)}
+    party, _g = _ageing_rows([pay('500')])           # 384 off 60-90, the rest off < 30
+    assert party[1:] == (18682, 325.56, 18682, None, None, None, None, 325.56, None, None, 500)
+    party, _g = _ageing_rows([pay('20000')])         # more than the Debit: a Credit under < 30
+    assert party[1:] == (None, 1143.56, None, 818, None, None, None, 325.56, None, None, 20000)

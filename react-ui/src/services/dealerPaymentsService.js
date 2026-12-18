@@ -77,8 +77,11 @@ const saveFrom = async (path, params, fallback) => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
-// The Tally-style Outstanding workbook.
-export const downloadOutstanding = () => saveFrom('dealer-payments/export/outstanding', {}, 'Dealer Outstanding.xlsx');
+// The Tally-style Outstanding workbook; ageing: Tally's Group Outstandings, ageing-wise
+// (one line per dealer, Debit/Credit by age) instead of bill by bill.
+export const downloadOutstanding = (ageing = false) =>
+  saveFrom('dealer-payments/export/outstanding', ageing ? { view: 'ageing' } : {},
+    ageing ? 'Dealer Outstanding Ageing.xlsx' : 'Dealer Outstanding.xlsx');
 
 // Beat-wise: each sales executive's dealers (Beat Outstanding's Executive Beats).
 // readCheques: the Outstanding page being opened — the server reads the cheque system then.
@@ -89,8 +92,10 @@ export const getBeats = (readCheques = false) =>
 // cheques afresh for it, as when the tile is opened).
 export const getWarningDealers = () => data(api.get('dealer-payments/warning-dealers'));
 // One executive's file (se = name, or 'Unassigned'); without se, all of them as a .zip.
-export const downloadBeatFile = (se) =>
-  saveFrom('dealer-payments/export/beats', se ? { se } : {}, se ? `${se} Outstanding.xlsx` : 'Beat-wise Outstanding.zip');
+// ageing: the same files in the ageing view.
+export const downloadBeatFile = (se, ageing = false) =>
+  saveFrom('dealer-payments/export/beats', { ...(se ? { se } : {}), ...(ageing ? { view: 'ageing' } : {}) },
+    `${se || 'Beat-wise'} Outstanding${ageing ? ' Ageing' : ''}.${se ? 'xlsx' : 'zip'}`);
 
 // Executive Beats (Dealer Payments' own executive -> beat table, the User Beats list).
 export const getExecBeats = () => data(api.get('dealer-payments/exec-beats'));

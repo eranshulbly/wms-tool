@@ -46,6 +46,7 @@ export const SCOPED_ROLES = {
             'download-picklist',
             'upload-irn-invoices',
             'supply-sheet',
+            'supply-routes',
             'dealer-payments-outstanding',
             'dealer-payments-screen',
             'dealer-payments-warning',
@@ -62,7 +63,7 @@ export const SCOPED_ROLES = {
             '/warehouse/manage-orders',
             '/warehouse/download-picklist',
             '/warehouse/upload-irn-invoices',
-            '/warehouse/supply-sheet',
+            '/warehouse/supply-sheet',     // and its Routes page, /warehouse/supply-sheet/routes
             '/tat-check',
             // Every Dealer Payments page (the server allows the same: shared/auth.py).
             '/dealer-payments'

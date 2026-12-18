@@ -163,11 +163,12 @@ const BeatDownloads = ({ reloadKey = 0 }) => {
     load(false);
   }, [load, reloadKey]);
 
-  const get = async (se) => {
-    setBusy(se || '*');
+  // ageing: the same file in the ageing view (Tally's Group Outstandings, ageing-wise).
+  const get = async (se, ageing = false) => {
+    setBusy(`${se || '*'}${ageing ? ':ageing' : ''}`);
     setError('');
     try {
-      await downloadBeatFile(se);
+      await downloadBeatFile(se, ageing);
     } catch (e) {
       setError(errMsg(e, 'Could not download the file.'));
     } finally {
@@ -203,6 +204,14 @@ const BeatDownloads = ({ reloadKey = 0 }) => {
             startIcon={busy === '*' ? <CircularProgress size={14} color="inherit" /> : <IconFileZip size={16} />}
           >
             Download all ({zipFiles})
+          </Button>
+          <Button
+            variant="outlined"
+            onClick={() => get('', true)}
+            disabled={!!busy || !zipFiles}
+            startIcon={busy === '*:ageing' ? <CircularProgress size={14} /> : <IconFileZip size={16} />}
+          >
+            Download all, ageing ({zipFiles})
           </Button>
         </Box>
       </Paper>
@@ -256,6 +265,17 @@ const BeatDownloads = ({ reloadKey = 0 }) => {
                           startIcon={busy === e.se_name ? <CircularProgress size={14} /> : <IconDownload size={16} />}
                         >
                           Excel
+                        </Button>
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          sx={{ ml: 1 }}
+                          onClick={() => get(e.se_name, true)}
+                          disabled={!!busy || !canExcel}
+                          title="Ageing view of all their beats: one line per dealer, Debit and Credit by age"
+                          startIcon={busy === `${e.se_name}:ageing` ? <CircularProgress size={14} /> : <IconDownload size={16} />}
+                        >
+                          Ageing
                         </Button>
                       </TableCell>
                     </TableRow>

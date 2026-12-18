@@ -63,6 +63,7 @@ class Dealer(MySQLModel):
         self.name = kwargs.get('name')
         self.dealer_code = kwargs.get('dealer_code')
         self.town = kwargs.get('town')
+        self.gstin = kwargs.get('gstin')
         self.created_at = kwargs.get('created_at')
         self.updated_at = kwargs.get('updated_at')
 

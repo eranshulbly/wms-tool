@@ -3,6 +3,10 @@
 supply_sheet module — table DDL (registered with the schema registry).
 
   supply_sheet_counter  per-warehouse running number for generated supply sheets
+  supply_sheet_issue    one row per invoice on a supply sheet (route_id/route_name: the
+                        route the sheet was made for, added by db_manager)
+  delivery_route, delivery_route_dealer, delivery_route_mapping, delivery_route_log
+                        routes, their dealers, mapping uploads and the change log
 
 Mirrors migration_supply_sheet.sql. That file also does an unguarded
 `ALTER TABLE dealer ADD COLUMN town` which fails on second run, so it cannot simply be
@@ -52,3 +56,73 @@ CREATE TABLE IF NOT EXISTS supply_sheet_issue (
     INDEX idx_ssi_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 """, order=76)
+
+
+# ── Delivery routes (Supply Sheet → Routes) ──────────────────────────────────
+# A route is a named set of dealers that go out together; the supply sheet is made for one
+# route. Each dealer is on at most one route (uq_drd_dealer), so no invoice can show under
+# two routes. A route is never deleted, only made inactive: old sheets keep its name
+# (supply_sheet_issue.route_name, copied when the sheet is made).
+register_table("delivery_route", """
+CREATE TABLE IF NOT EXISTS delivery_route (
+    route_id    INT NOT NULL AUTO_INCREMENT,
+    name        VARCHAR(100) NOT NULL,
+    is_active   TINYINT(1)   NOT NULL DEFAULT 1,
+    created_by  INT          NULL,
+    created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (route_id),
+    UNIQUE KEY uq_delivery_route_name (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+""", order=77)
+
+register_table("delivery_route_dealer", """
+CREATE TABLE IF NOT EXISTS delivery_route_dealer (
+    id          INT NOT NULL AUTO_INCREMENT,
+    route_id    INT NOT NULL,
+    dealer_id   INT NOT NULL,
+    added_by    INT          NULL,
+    added_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_drd_dealer (dealer_id),
+    KEY idx_drd_route (route_id),
+    CONSTRAINT fk_drd_route FOREIGN KEY (route_id) REFERENCES delivery_route (route_id),
+    CONSTRAINT fk_drd_dealer FOREIGN KEY (dealer_id) REFERENCES dealer (dealer_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+""", order=78)
+
+# One row per mapping upload: each upload replaces the whole route-to-dealer mapping and
+# is recorded here as the new mapping (who, when, what file, how much).
+register_table("delivery_route_mapping", """
+CREATE TABLE IF NOT EXISTS delivery_route_mapping (
+    mapping_id       INT NOT NULL AUTO_INCREMENT,
+    filename         VARCHAR(255) NOT NULL DEFAULT '',
+    route_count      INT NOT NULL DEFAULT 0,
+    dealer_count     INT NOT NULL DEFAULT 0,
+    created_dealers  INT NOT NULL DEFAULT 0,
+    uploaded_by      INT          NULL,
+    uploaded_by_name VARCHAR(100) NOT NULL DEFAULT '',
+    uploaded_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (mapping_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+""", order=79)
+
+# Every change to routes and their dealers, by hand or by upload: who, what, when.
+register_table("delivery_route_log", """
+CREATE TABLE IF NOT EXISTS delivery_route_log (
+    id          BIGINT NOT NULL AUTO_INCREMENT,
+    action      VARCHAR(20)  NOT NULL,
+    route_id    INT          NULL,
+    route_name  VARCHAR(100) NOT NULL DEFAULT '',
+    dealer_id   INT          NULL,
+    dealer_name VARCHAR(255) NOT NULL DEFAULT '',
+    detail      VARCHAR(500) NOT NULL DEFAULT '',
+    mapping_id  INT          NULL,
+    user_id     INT          NULL,
+    user_name   VARCHAR(100) NOT NULL DEFAULT '',
+    at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_drl_route (route_id),
+    KEY idx_drl_at (at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+""", order=80)

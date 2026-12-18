@@ -110,11 +110,13 @@ def process_order_dataframe(df, warehouse_id, company_id, user_id, upload_batch_
             order_date_str = row.get('Submit Date')
             order_date = parse_order_date(order_date_str, index)
 
-            # --- Dealer (lookup/create by Purchaser Name only during order upload) ---
+            # --- Dealer: by GSTIN (Purchaser SAP Code) first, then Purchaser Name ---
+            # The name on Bizom's invoices is cut short at varying lengths; the GSTIN is
+            # what keeps one shop one dealer (and so on its delivery route).
             dealer_id = None
             if purchaser_name:
                 try:
-                    dealer_id = dealer_business.get_or_create_dealer(purchaser_name)
+                    dealer_id = dealer_business.get_or_create_dealer(purchaser_name, gstin=purchaser_sap_code)
                     logger.debug("Resolved dealer", extra={'row': index, 'dealer_id': dealer_id})
                 except Exception as e:
                     logger.warning("Error resolving dealer", extra={'row': index, 'error': str(e)})
