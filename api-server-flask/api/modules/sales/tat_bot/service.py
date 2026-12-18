@@ -5,14 +5,15 @@ The WhatsApp side is whatsapp-bridge/ (Node + Baileys), a dumb pipe: it forwards
 text message from the configured group to /api/internal/wa/inbound and sends back
 whatever reply this module returns. All decisions are here.
 
-Which messages get a reply
-  Only a message made entirely of product-code-like words: 1 to MAX_CODES words, each
-  letters AND digits (hyphens, slashes and dots allowed inside), 3-40 characters —
-  'HS-45-ZW', 'hs-45-zw', 'PLC-08-SC-AT HGR6-ZW'. Ordinary chat ('ok thanks', 'call me
-  at 5') never matches, and nothing about it is stored.
-  One exception: a message that is a single word with no digits ('cbss', 'PLBF-EMR') is
-  the start of a code when some product code starts with it; otherwise it is chat and
-  gets no reply.
+Which messages get a reply — decided by the SKU master, not by how a word looks
+  A message of 1 to MAX_CODES words, each 3-40 characters of letters, digits and - / .
+  inside, with at least one letter (every Ebco code has one), where every word is found
+  in the SKU master's codes: the exact code ('SWLCL-BL', 'hs-45-zw'), the same code typed
+  without its hyphens ('HS45ZW'), the start of codes ('cbss', 'PLBF-EMR') or part of a
+  code. Product names are not searched, so chat words never match.
+  A word found nowhere makes the message ordinary chat ('ok thanks', 'send ATL'): no
+  reply, nothing stored — unless the word looks like a code (a hyphen, slash or dot, or
+  a digit and 5+ characters: 'PLBF-9999'), which gets "No product with code ...".
 
 What the reply says (Stock Link's answer, without the bin location)
   Per code: the product's name, its TAT status, its SD % (the scheme file's; 0 when it is not there) and the quantity in stock, in transit (with
@@ -82,28 +83,26 @@ def record_tick(status, bot_jid=None, groups=None):
 
 # ── which messages are product codes ─────────────────────────────────────────
 
-def _no_digits(code):
-    """A word with letters but no digits ('cbss', 'PLBF-EMR'): only ever the start of a code."""
-    return not re.search(r'\d', code)
-
-
 def codes_in(text):
-    """The product codes a message asks about, or [] when it is not a code query."""
+    """The words of a message that could be product codes, or [] when it cannot be a code
+    query. Whether they are codes is the SKU master's to say (answer())."""
     words = [w.strip(_STRIP) for w in re.split(r'[\s,;]+', text or '')]
     words = [w for w in words if w]
     if not words or len(words) > MAX_CODES:
         return []
-    w = words[0]
-    if len(words) == 1 and 3 <= len(w) <= 40 and _CODE.match(w) and _no_digits(w):
-        return words             # the start of a code ('cbss', 'PLBF-EMR'); resolve() decides
     out = []
     for w in words:
-        if not (3 <= len(w) <= 40 and _CODE.match(w)
-                and re.search(r'[A-Za-z]', w) and re.search(r'\d', w)):
+        if not (3 <= len(w) <= 40 and _CODE.match(w) and re.search(r'[A-Za-z]', w)):
             return []            # one ordinary word makes the whole message ordinary chat
         if w.upper() not in (c.upper() for c in out):
             out.append(w)
     return out
+
+
+def _code_shaped(word):
+    """Looks like a code even though no code matches it: a mistyped code is told 'not
+    found' rather than ignored ('PLBF-9999', 'HS45ZZ'; not '10am' or 'send')."""
+    return bool(re.search(r'[-/.]', word) or (re.search(r'\d', word) and len(word) >= 5))
 
 
 # ── TAT Check ────────────────────────────────────────────────────────────────
@@ -117,11 +116,10 @@ def _norm(code):
     return re.sub(r'[^A-Z0-9]', '', (code or '').upper())
 
 
-def _starting_with(company_id, prefix):
-    """(codes starting with `prefix`, up to a list's worth; how many there are in all)."""
-    tat = _tat()
+def _codes_like(company_id, pattern):
+    """(codes matching a LIKE pattern, up to a list's worth; how many there are in all)."""
     # _CODE allows only letters, digits, - / . : no LIKE wildcards to escape.
-    args = (tat._master_id(company_id), prefix.upper() + '%')
+    args = (_tat()._master_id(company_id), pattern)
     total = (mysql_manager.execute_query(
         'SELECT COUNT(*) AS n FROM dms_sku_master_item WHERE master_id = %s AND UPPER(sku_code) LIKE %s',
         args) or [{'n': 0}])[0]['n']
@@ -134,34 +132,29 @@ def _starting_with(company_id, prefix):
 
 def resolve(company_id, code):
     """(exact code or None, [close matches], how many close matches in all) for one
-    asked-for code, from the SKU master. A word with no digits ('cbss', 'PLBF-EMR') is
-    matched only against the start of codes, never against product names."""
-    if _no_digits(code):
-        close, total = _starting_with(company_id, code)
-        return None, close, total
-    tat = _tat()
-    found = tat._matching_codes(company_id, code)          # exact, else partial matches
-    exact = next((c for c in found if c.upper() == code.upper()), None)
-    if exact:
-        return exact, [], 0
-    # The same code typed without its hyphens/slashes ('HS45ZW') is that product.
+    asked-for word, from the SKU master's codes (never product names), first that answers:
+    the code itself (any case); the same code without its hyphens/slashes/dots ('HS45ZW');
+    codes starting with it ('cbss', 'PLBF-EMR', 'plbf-200'); codes containing it."""
+    master_id = _tat()._master_id(company_id)
+    up = code.upper()
+    rows = mysql_manager.execute_query(
+        'SELECT sku_code FROM dms_sku_master_item WHERE master_id = %s AND UPPER(sku_code) = %s LIMIT 1',
+        (master_id, up)) or []
+    if rows:
+        return rows[0]['sku_code'], [], 0
     rows = mysql_manager.execute_query(
         """SELECT sku_code FROM dms_sku_master_item
             WHERE master_id = %s
               AND REPLACE(REPLACE(REPLACE(UPPER(sku_code), '-', ''), '/', ''), '.', '') = %s
-            LIMIT 2""", (tat._master_id(company_id), _norm(code))) or []
+            LIMIT 2""", (master_id, _norm(code))) or []
     if len(rows) == 1:
         return rows[0]['sku_code'], [], 0
-    close = [r['sku_code'] for r in rows] or list(found)
-    total = len(close)
-    if total > MAX_CHOICES:
-        # TAT Check's search stops at its own limit; count the same matches in full.
-        like = f'%{code}%'
-        total = int((mysql_manager.execute_query(
-            """SELECT COUNT(*) AS n FROM dms_sku_master_item
-                WHERE master_id = %s AND (sku_code LIKE %s OR description LIKE %s)""",
-            (tat._master_id(company_id), like, like)) or [{'n': total}])[0]['n'] or total)
-    return None, close[:MAX_CHOICES], total
+    if rows:
+        return None, [r['sku_code'] for r in rows], len(rows)
+    close, total = _codes_like(company_id, up + '%')
+    if not total:
+        close, total = _codes_like(company_id, '%' + up + '%')
+    return None, close, total
 
 
 def _q(v):
@@ -230,6 +223,9 @@ def answer(company_id, codes):
     and a numbered list [{text, options}] for each unknown code with close matches."""
     tat = _tat()
     resolved = [(code, *resolve(company_id, code)) for code in codes]
+    # A word no code matches, and that does not look like a code, makes it chat: no reply.
+    if any(not hit and not close and not _code_shaped(code) for code, hit, close, _t in resolved):
+        return '', []
     exact = []
     for _, hit, _close, _total in resolved:
         if hit and hit not in exact:
@@ -243,10 +239,6 @@ def answer(company_id, codes):
     blocks, choices, shown = [], [], set()
     for code, hit, close, total in resolved:
         if not hit:
-            # A short word with no hyphen that matches nothing ('10am', '2nd') was chat,
-            # not a code: no "not found" for it. Nor for a word without digits that starts no code.
-            if not close and (_no_digits(code) or (len(code) < 5 and not re.search(r'[-/.]', code))):
-                continue
             if total > MAX_CHOICES:
                 blocks.append(_too_many(code, close, total))
                 continue
