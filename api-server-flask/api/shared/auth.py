@@ -107,23 +107,11 @@ _ROLE_SCOPES = {
         ('GET',  r'^/api/supply-sheet/invoice-sheets/?$'),
         ('GET',  r'^/api/supply-sheet/awaiting-irn/?$'),
         ('GET',  r'^/api/supply-sheet/invoice-sheets/\d+/pdf/?$'),
-        # Supply Sheet: a route's Dispatch Ready invoices onto a sheet — preview and
-        # print, which dispatches them. (The older generator, /generate, stays admin only.)
-        ('GET',  r'^/api/supply-sheet/route-pending/?$'),
-        ('GET',  r'^/api/supply-sheet/route-invoices/?$'),
-        ('POST', r'^/api/supply-sheet/route-sheet/?$'),
-        # Routes: which dealers go on which route — by hand, or the whole mapping by upload.
-        ('GET',  r'^/api/supply-sheet/routes/?$'),
-        ('POST', r'^/api/supply-sheet/routes/?$'),
-        ('PATCH', r'^/api/supply-sheet/routes/\d+/?$'),
-        ('GET',  r'^/api/supply-sheet/routes/\d+/dealers/?$'),
-        ('POST', r'^/api/supply-sheet/routes/\d+/dealers/?$'),
-        ('DELETE', r'^/api/supply-sheet/routes/\d+/dealers/\d+/?$'),
-        ('GET',  r'^/api/supply-sheet/route-dealer-search/?$'),
-        ('GET',  r'^/api/supply-sheet/unrouted-dealers/?$'),
-        ('GET',  r'^/api/supply-sheet/route-mapping/?$'),
-        ('POST', r'^/api/supply-sheet/route-mapping/?$'),
-        ('GET',  r'^/api/supply-sheet/route-history/?$'),
+        # Supply Sheet: a dealer's Dispatch Ready invoices onto a sheet — preview and
+        # print, which dispatches them. (The older route-wise generator stays admin only.)
+        ('GET',  r'^/api/supply-sheet/pending-dealers/?$'),
+        ('GET',  r'^/api/supply-sheet/pending-invoices/?$'),
+        ('POST', r'^/api/supply-sheet/dealer-sheet/?$'),
         # The warehouse/company pickers every one of those screens loads
         ('GET',  r'^/api/warehouses/?$'),
         ('GET',  r'^/api/companies/?$'),

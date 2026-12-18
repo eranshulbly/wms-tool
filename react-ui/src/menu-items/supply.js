@@ -1,8 +1,8 @@
 // Supply Sheet menu group (shown only while inside the Supply Sheet section).
 
-import { IconClipboardList, IconRoute } from '@tabler/icons';
+import { IconClipboardList } from '@tabler/icons';
 
-const icons = { IconClipboardList, IconRoute };
+const icons = { IconClipboardList };
 
 // ==============================|| SUPPLY SHEET MENU ITEMS ||============================== //
 
@@ -17,14 +17,6 @@ const supply = {
             type: 'item',
             url: '/warehouse/supply-sheet',
             icon: icons.IconClipboardList,
-            breadcrumbs: false
-        },
-        {
-            id: 'supply-routes',
-            title: 'Routes',
-            type: 'item',
-            url: '/warehouse/supply-sheet/routes',
-            icon: icons.IconRoute,
             breadcrumbs: false
         }
     ]

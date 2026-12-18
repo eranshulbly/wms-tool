@@ -22,7 +22,7 @@ export const SECTION_FOR_PATH = [
     { match: (p) => p.startsWith('/po-builder'), section: 'po-builder' },
     { match: (p) => p.startsWith('/dealer-payments'), section: 'dealer-payments' },
     { match: (p) => p.startsWith('/analytics'), section: 'analytics' },
-    { match: (p) => p === '/warehouse/supply-sheet' || p.startsWith('/warehouse/supply-sheet/'), section: 'supply' },
+    { match: (p) => p === '/warehouse/supply-sheet', section: 'supply' },
     {
         match: (p) => p.startsWith('/dashboard') || p.startsWith('/warehouse'),
         section: 'order-tracking'

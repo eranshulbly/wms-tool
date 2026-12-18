@@ -10,7 +10,7 @@ The picking flow, one invoice at a time:
      closes the picking: the invoice is stored with its IRN, the order passes through
      Invoiced to Dispatch Ready and the picklist is closed.
   4. On the Supply Sheet page the user puts that dealer's Dispatch Ready invoices on a
-     supply sheet, which marks them dispatched (route_sheet.py).
+     supply sheet, which marks them dispatched (dealer_sheet.py).
 
 An IRN'd invoice is matched to its order by INVOICE number — an order part fulfilled is
 billed on two invoices, each its own picklist, so the order number alone cannot say which.

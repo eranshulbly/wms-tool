@@ -1,10 +1,8 @@
-// Supply Sheet — one sheet for the chosen invoices of one route's dealers.
+// Supply Sheet — one sheet for the chosen invoices of one dealer.
 //
-// 1. Route: the active routes (Supply Sheet → Routes), each with how many IRN'd (Dispatch
-//    Ready) invoices of its dealers are on no supply sheet yet. Waiting invoices of dealers
-//    on no route are flagged: they cannot go on a sheet until the dealer is put on a route.
-// 2. Invoices: the route's such invoices, by party; tick the ones going on this sheet and
-//    type the cases of each.
+// 1. Dealer: only dealers with IRN'd (Dispatch Ready) invoices that are on no supply sheet yet.
+// 2. Invoices: that dealer's such invoices; tick the ones going on this sheet and type
+//    the cases of each.
 // 3. Preview (once every chosen invoice has its cases): the sheet as it will be; nothing changes.
 // 4. Print: the sheet gets its number, its invoices are marked dispatched (Completed), and it
 //    opens in the browser's print dialog.
@@ -30,11 +28,10 @@ import {
   TextField,
   Typography
 } from '@material-ui/core';
-import { IconEye, IconPrinter, IconRefresh, IconRoute } from '@tabler/icons';
-import { Link as RouterLink } from 'react-router-dom';
+import { IconEye, IconPrinter, IconRefresh } from '@tabler/icons';
 
 import MainCard from '../../ui-component/cards/MainCard';
-import { getRouteInvoices, getRoutePending, makeRouteSheet } from '../../services/supplySheetService';
+import { getPendingSheetDealers, getPendingSheetInvoices, makeDealerSheet } from '../../services/supplySheetService';
 import { readBlobError } from '../../services/orderService';
 import printPdf from '../../utils/printPdf';
 
@@ -47,10 +44,9 @@ const fmtDate = (iso) => {
 };
 
 const SupplySheetDownload = () => {
-  const [routes, setRoutes] = useState([]);
-  const [unrouted, setUnrouted] = useState([]); // dealers with waiting invoices on no route
-  const [routesLoading, setRoutesLoading] = useState(true);
-  const [route, setRoute] = useState(null);
+  const [dealers, setDealers] = useState([]);
+  const [dealersLoading, setDealersLoading] = useState(true);
+  const [dealer, setDealer] = useState(null);
   const [invoices, setInvoices] = useState([]);
   const [invoicesLoading, setInvoicesLoading] = useState(false);
   const [selected, setSelected] = useState([]); // potential_order_id[]
@@ -72,36 +68,34 @@ const SupplySheetDownload = () => {
 
   useEffect(() => () => clearPreview(), [clearPreview]);
 
-  const loadRoutes = useCallback(async () => {
-    setRoutesLoading(true);
+  const loadDealers = useCallback(async () => {
+    setDealersLoading(true);
     try {
-      const data = await getRoutePending();
-      setRoutes(data.success ? data.routes || [] : []);
-      setUnrouted(data.success ? data.unrouted || [] : []);
-      if (!data.success) notify(data.msg || 'Could not load routes.', 'error');
+      const data = await getPendingSheetDealers();
+      setDealers(data.success ? data.dealers || [] : []);
+      if (!data.success) notify(data.msg || 'Could not load dealers.', 'error');
     } catch (e) {
-      setRoutes([]);
-      setUnrouted([]);
-      notify(e?.response?.data?.msg || 'Could not load routes.', 'error');
+      setDealers([]);
+      notify(e?.response?.data?.msg || 'Could not load dealers.', 'error');
     } finally {
-      setRoutesLoading(false);
+      setDealersLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadRoutes();
-  }, [loadRoutes]);
+    loadDealers();
+  }, [loadDealers]);
 
   const loadInvoices = useCallback(
-    async (r) => {
+    async (d) => {
       clearPreview();
       setInvoices([]);
       setSelected([]);
       setCases({});
-      if (!r) return;
+      if (!d) return;
       setInvoicesLoading(true);
       try {
-        const data = await getRouteInvoices(r.route_id);
+        const data = await getPendingSheetInvoices(d.dealer_key);
         const list = data.success ? data.invoices || [] : [];
         setInvoices(list);
         setSelected(list.map((i) => i.potential_order_id));
@@ -115,9 +109,9 @@ const SupplySheetDownload = () => {
     [clearPreview]
   );
 
-  const chooseRoute = (r) => {
-    setRoute(r);
-    loadInvoices(r);
+  const chooseDealer = (d) => {
+    setDealer(d);
+    loadInvoices(d);
   };
 
   const toggle = (id) => {
@@ -138,7 +132,7 @@ const SupplySheetDownload = () => {
   const preview = async () => {
     setPreviewing(true);
     try {
-      const { blob } = await makeRouteSheet(route.route_id, selected, cases, true);
+      const { blob } = await makeDealerSheet(selected, cases, true);
       clearPreview();
       setPreviewUrl(window.URL.createObjectURL(blob));
     } catch (e) {
@@ -151,15 +145,15 @@ const SupplySheetDownload = () => {
   const print = async () => {
     setMaking(true);
     try {
-      const out = await makeRouteSheet(route.route_id, selected, cases, false);
+      const out = await makeDealerSheet(selected, cases, false);
       printPdf(out.blob);
       notify(`Printing supply sheet ${out.sheetNumber || ''} — ${selected.length} invoice(s) marked dispatched.`);
       clearPreview();
-      setRoute(null);
+      setDealer(null);
       setInvoices([]);
       setSelected([]);
       setCases({});
-      loadRoutes();
+      loadDealers();
     } catch (e) {
       notify((await readBlobError(e)) || 'Could not make the supply sheet.', 'error');
     } finally {
@@ -171,93 +165,56 @@ const SupplySheetDownload = () => {
   const chosenValue = chosen.reduce((t, i) => t + (i.invoice_value || 0), 0);
   const casesMissing = chosen.filter((i) => !/^\d+$/.test(cases[i.potential_order_id] || ''));
   const chosenCases = chosen.reduce((t, i) => t + (Number(cases[i.potential_order_id]) || 0), 0);
-  const chosenParties = new Set(chosen.map((i) => (i.dealer_name || '').toUpperCase())).size;
-  const unroutedInvoices = unrouted.reduce((t, u) => t + u.invoice_count, 0);
 
   return (
     <MainCard title="Supply Sheet">
       <Grid container spacing={2}>
         <Grid item xs={12}>
           <Typography variant="body2" color="textSecondary">
-            Choose a route, then the invoices for this sheet. Preview it, then print: the sheet gets its number and those
-            invoices are marked dispatched. Only IRN&apos;d invoices not yet on a supply sheet are listed, of the dealers on
-            the route.
+            Choose a dealer, then the invoices for this sheet. Preview it, then print: the sheet gets its number and
+            those invoices are marked dispatched. Only IRN&apos;d invoices not yet on a supply sheet are listed.
           </Typography>
         </Grid>
 
-        {!routesLoading && unrouted.length > 0 && (
-          <Grid item xs={12}>
-            <Alert
-              severity="warning"
-              action={
-                <Button color="inherit" size="small" component={RouterLink} to="/warehouse/supply-sheet/routes">
-                  Routes
-                </Button>
-              }
-            >
-              {unroutedInvoices} waiting invoice{unroutedInvoices === 1 ? '' : 's'} of {unrouted.length} dealer
-              {unrouted.length === 1 ? '' : 's'} on no route — put them on a route to make their sheet:{' '}
-              {unrouted
-                .slice(0, 8)
-                .map((u) => `${u.name} (${u.invoice_count})`)
-                .join(', ')}
-              {unrouted.length > 8 ? `, and ${unrouted.length - 8} more` : ''}.
-            </Alert>
-          </Grid>
-        )}
-
-        {/* 1. Route */}
+        {/* 1. Dealer */}
         <Grid item xs={12}>
           <Card variant="outlined">
             <CardContent>
               <Typography variant="h4" gutterBottom>
-                1. Route
+                1. Dealer
               </Typography>
-              <Box display="flex" gap={1} alignItems="center" flexWrap="wrap">
+              <Box display="flex" gap={1} alignItems="center">
                 <Autocomplete
                   sx={{ flexGrow: 1, maxWidth: 560 }}
-                  options={routes}
-                  value={route}
-                  loading={routesLoading}
-                  onChange={(e, r) => chooseRoute(r)}
-                  getOptionLabel={(r) => r.name}
-                  isOptionEqualToValue={(a, b) => a.route_id === b.route_id}
-                  renderOption={(props, r) => (
-                    <li {...props} key={r.route_id}>
+                  options={dealers}
+                  value={dealer}
+                  loading={dealersLoading}
+                  onChange={(e, d) => chooseDealer(d)}
+                  getOptionLabel={(d) => `${d.name}${d.town ? ` — ${d.town}` : ''}`}
+                  isOptionEqualToValue={(a, b) => a.dealer_key === b.dealer_key}
+                  renderOption={(props, d) => (
+                    <li {...props} key={d.dealer_key}>
                       <Box display="flex" justifyContent="space-between" width="100%" gap={2}>
-                        <span>{r.name}</span>
-                        <Typography component="span" variant="caption" color={r.invoice_count ? 'textPrimary' : 'textSecondary'}>
-                          {r.invoice_count
-                            ? `${r.invoice_count} invoice${r.invoice_count === 1 ? '' : 's'} · ${r.waiting_dealers} of ${
-                                r.dealer_count
-                              } dealers · ${fmtMoney(r.total_value)}`
-                            : `nothing waiting · ${r.dealer_count} dealers`}
+                        <span>
+                          {d.name}
+                          {d.town ? <Typography component="span" variant="caption" color="textSecondary">{` — ${d.town}`}</Typography> : null}
+                        </span>
+                        <Typography component="span" variant="caption" color="textSecondary">
+                          {d.invoice_count} invoice{d.invoice_count === 1 ? '' : 's'} · {fmtMoney(d.total_value)}
                         </Typography>
                       </Box>
                     </li>
                   )}
-                  noOptionsText="No routes — set them up under Routes"
+                  noOptionsText="No dealer has invoices waiting for a supply sheet"
                   renderInput={(params) => (
-                    <TextField
-                      {...params}
-                      size="small"
-                      placeholder={`Choose a route (${routes.filter((r) => r.invoice_count).length} with invoices waiting)`}
-                    />
+                    <TextField {...params} size="small" placeholder={`Choose a dealer (${dealers.length} waiting)`} />
                   )}
                 />
-                <Button variant="outlined" startIcon={<IconRefresh size={18} />} onClick={loadRoutes} disabled={routesLoading}>
+                <Button variant="outlined" startIcon={<IconRefresh size={18} />} onClick={loadDealers} disabled={dealersLoading}>
                   Refresh
                 </Button>
-                <Button startIcon={<IconRoute size={18} />} component={RouterLink} to="/warehouse/supply-sheet/routes">
-                  Routes
-                </Button>
               </Box>
-              {!routesLoading && routes.length === 0 && (
-                <Alert severity="info" sx={{ mt: 2 }}>
-                  No routes yet. Set them up under Routes: each route and the dealers on it.
-                </Alert>
-              )}
-              {!routesLoading && routes.length > 0 && !routes.some((r) => r.invoice_count) && unrouted.length === 0 && (
+              {!dealersLoading && dealers.length === 0 && (
                 <Alert severity="info" sx={{ mt: 2 }}>
                   No invoices are waiting for a supply sheet. An invoice appears here once its IRN&apos;d copy is uploaded.
                 </Alert>
@@ -267,19 +224,19 @@ const SupplySheetDownload = () => {
         </Grid>
 
         {/* 2. Invoices */}
-        {route && (
+        {dealer && (
           <Grid item xs={12}>
             <Card variant="outlined">
               <CardContent>
                 <Typography variant="h4" gutterBottom>
-                  2. Invoices on route {route.name}
+                  2. Invoices for {dealer.name}
                 </Typography>
                 {invoicesLoading ? (
                   <Box display="flex" justifyContent="center" py={3}>
                     <CircularProgress size={24} />
                   </Box>
                 ) : invoices.length === 0 ? (
-                  <Alert severity="info">No dealer on this route has invoices waiting for a supply sheet.</Alert>
+                  <Alert severity="info">This dealer has no invoices waiting for a supply sheet.</Alert>
                 ) : (
                   <TableContainer>
                     <Table size="small">
@@ -292,8 +249,6 @@ const SupplySheetDownload = () => {
                               onChange={toggleAll}
                             />
                           </TableCell>
-                          <TableCell>Party</TableCell>
-                          <TableCell>Town</TableCell>
                           <TableCell>Invoice No</TableCell>
                           <TableCell>Order No</TableCell>
                           <TableCell>Invoice Date</TableCell>
@@ -304,9 +259,7 @@ const SupplySheetDownload = () => {
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {invoices.map((i, k) => {
-                          const first = k === 0 || invoices[k - 1].dealer_name !== i.dealer_name;
-                          return (
+                        {invoices.map((i) => (
                           <TableRow
                             key={i.potential_order_id}
                             hover
@@ -316,8 +269,6 @@ const SupplySheetDownload = () => {
                             <TableCell padding="checkbox">
                               <Checkbox checked={selected.includes(i.potential_order_id)} />
                             </TableCell>
-                            <TableCell sx={{ fontWeight: 600 }}>{first ? i.dealer_name : ''}</TableCell>
-                            <TableCell>{first ? i.town || '—' : ''}</TableCell>
                             <TableCell sx={{ fontWeight: 600 }}>{i.invoice_number}</TableCell>
                             <TableCell>{i.order_number}</TableCell>
                             <TableCell>{fmtDate(i.invoice_date)}</TableCell>
@@ -334,8 +285,7 @@ const SupplySheetDownload = () => {
                               />
                             </TableCell>
                           </TableRow>
-                          );
-                        })}
+                        ))}
                       </TableBody>
                     </Table>
                   </TableContainer>
@@ -344,8 +294,7 @@ const SupplySheetDownload = () => {
                 {invoices.length > 0 && (
                   <Box display="flex" gap={1} alignItems="center" mt={2} flexWrap="wrap">
                     <Typography variant="body2" sx={{ flexGrow: 1 }}>
-                      {chosen.length} of {invoices.length} invoice{invoices.length === 1 ? '' : 's'} chosen · {chosenParties}{' '}
-                      part{chosenParties === 1 ? 'y' : 'ies'} ·{' '}
+                      {chosen.length} of {invoices.length} invoice{invoices.length === 1 ? '' : 's'} chosen ·{' '}
                       {fmtMoney(chosenValue)} · {chosenCases} case{chosenCases === 1 ? '' : 's'}
                     </Typography>
                     <Button

@@ -66,83 +66,32 @@ export const downloadInvoiceSheet = (id) =>
 export const getAwaitingIrn = (search) =>
   api.get('supply-sheet/awaiting-irn', { params: search ? { search } : {} }).then((res) => res.data);
 
-const fileFrom = (res, fallback) => {
-  const disposition = res.headers['content-disposition'] || '';
-  const match = /filename[^;=\n]*=(?:"?)([^";\n]*)/.exec(disposition);
-  return match ? match[1].trim() : fallback;
-};
+/** Dealers with Dispatch Ready invoices that are on no supply sheet yet. */
+export const getPendingSheetDealers = () =>
+  api.get('supply-sheet/pending-dealers').then((res) => res.data);
 
-// ── Supply Sheet: one route's waiting invoices onto a sheet ──────────────────
-
-/** { routes: active routes with their waiting invoices, unrouted: dealers with waiting invoices on no route }. */
-export const getRoutePending = () => api.get('supply-sheet/route-pending').then((res) => res.data);
-
-/** One route's invoices waiting for a supply sheet. */
-export const getRouteInvoices = (routeId) =>
-  api.get('supply-sheet/route-invoices', { params: { route_id: routeId } }).then((res) => res.data);
+/** One dealer's invoices waiting for a supply sheet. */
+export const getPendingSheetInvoices = (dealerKey) =>
+  api.get('supply-sheet/pending-invoices', { params: { dealer_key: dealerKey } }).then((res) => res.data);
 
 /**
- * The route's supply sheet for the chosen invoices, as { blob, filename, sheetNumber };
+ * The dealer's supply sheet for the chosen invoices, as { blob, filename, sheetNumber };
  * cases: { potential_order_id: cases typed for that invoice }.
  * preview=true changes nothing; otherwise the sheet is numbered and the orders dispatched.
  */
-export const makeRouteSheet = (routeId, potentialOrderIds, cases, preview) =>
+export const makeDealerSheet = (potentialOrderIds, cases, preview) =>
   api
     .post(
-      'supply-sheet/route-sheet',
-      { route_id: routeId, potential_order_ids: potentialOrderIds, cases, preview: !!preview },
+      'supply-sheet/dealer-sheet',
+      { potential_order_ids: potentialOrderIds, cases, preview: !!preview },
       { responseType: 'blob' }
     )
-    .then((res) => ({
-      blob: res.data,
-      filename: fileFrom(res, 'supply_sheet.pdf'),
-      sheetNumber: res.headers['x-sheet-number'] || null
-    }));
-
-// ── Routes: which dealers go on which route ──────────────────────────────────
-
-/** { routes: [{route_id, name, is_active, dealer_count}], last_mapping, unrouted_count }. */
-export const getRoutes = () => api.get('supply-sheet/routes').then((res) => res.data);
-
-export const createRoute = (name) => api.post('supply-sheet/routes', { name }).then((res) => res.data);
-
-/** changes: { name } to rename, { is_active } to (in)activate. */
-export const updateRoute = (routeId, changes) =>
-  api.patch(`supply-sheet/routes/${routeId}`, changes).then((res) => res.data);
-
-/** { route, dealers: [{dealer_id, name, gstin, town}] }. */
-export const getRouteDealers = (routeId) => api.get(`supply-sheet/routes/${routeId}/dealers`).then((res) => res.data);
-
-/** Refused with 409 code 'on_other_route' (from_route) unless move=true. */
-export const addRouteDealer = (routeId, dealerId, move) =>
-  api.post(`supply-sheet/routes/${routeId}/dealers`, { dealer_id: dealerId, move: !!move }).then((res) => res.data);
-
-export const removeRouteDealer = (routeId, dealerId) =>
-  api.delete(`supply-sheet/routes/${routeId}/dealers/${dealerId}`).then((res) => res.data);
-
-/** Dealers by name or GSTIN, each with the route it is on (route_name '' = none). */
-export const searchRouteDealers = (q) =>
-  api.get('supply-sheet/route-dealer-search', { params: { q } }).then((res) => res.data);
-
-export const getUnroutedDealers = () => api.get('supply-sheet/unrouted-dealers').then((res) => res.data);
-
-export const getRouteHistory = () => api.get('supply-sheet/route-history').then((res) => res.data);
-
-/** The whole current mapping as Excel: { blob, filename }. */
-export const downloadRouteMapping = () =>
-  api
-    .get('supply-sheet/route-mapping', { responseType: 'blob' })
-    .then((res) => ({ blob: res.data, filename: fileFrom(res, 'route_mapping.xlsx') }));
-
-/**
- * Upload a route mapping. confirm=false: checked only, nothing changes
- * ({ rows, removed, summary }). confirm=true: the whole mapping REPLACED by the file's.
- */
-export const uploadRouteMapping = (file, confirm) => {
-  const formData = new FormData();
-  formData.append('file', file);
-  if (confirm) formData.append('confirm', '1');
-  return api
-    .post('supply-sheet/route-mapping', formData, { headers: { 'Content-Type': 'multipart/form-data' } })
-    .then((res) => res.data);
-};
+    .then((res) => {
+      const disposition = res.headers['content-disposition'] || '';
+      const match = /filename[^;=\n]*=(?:"?)([^";\n]*)/.exec(disposition);
+      return {
+        blob: res.data,
+        filename: match ? match[1].trim() : 'supply_sheet.pdf',
+        sheetNumber: res.headers['x-sheet-number'] || null
+      };
+    });

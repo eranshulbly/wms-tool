@@ -3,21 +3,10 @@
 Supply Sheet routes:
   GET  /api/supply-sheet/dealers               — dealers with invoiced orders
   POST /api/supply-sheet/generate              — generate PDF supply sheet
-  GET  /api/supply-sheet/route-pending         — active routes with their waiting invoices, and
-                                                 dealers with waiting invoices on no route
-  GET  /api/supply-sheet/route-invoices        — ?route_id= that route's waiting invoices
-  POST /api/supply-sheet/route-sheet           — {route_id, potential_order_ids, cases, preview}: the
-                                                 route's sheet; not a preview → numbered, dispatched
-  Routes (Supply Sheet → Routes, routes.py):
-  GET/POST  /api/supply-sheet/routes           — the routes / {name}: a new route
-  PATCH     /api/supply-sheet/routes/<id>      — {name} rename, {is_active} (in)activate
-  GET/POST  /api/supply-sheet/routes/<id>/dealers — its dealers / {dealer_id, move}: add (or move)
-  DELETE    /api/supply-sheet/routes/<id>/dealers/<dealer_id> — take the dealer off the route
-  GET  /api/supply-sheet/route-dealer-search   — ?q= dealers by name or GSTIN, with their route
-  GET  /api/supply-sheet/unrouted-dealers      — dealers on no route
-  GET  /api/supply-sheet/route-mapping         — the whole mapping as Excel (to edit and upload)
-  POST /api/supply-sheet/route-mapping         — file (+ confirm=1): check it / replace the mapping
-  GET  /api/supply-sheet/route-history         — the latest changes to routes
+  GET  /api/supply-sheet/pending-dealers       — dealers with Dispatch Ready invoices on no sheet
+  GET  /api/supply-sheet/pending-invoices      — ?dealer_key= that dealer's such invoices
+  POST /api/supply-sheet/dealer-sheet          — {potential_order_ids, cases, preview}: the dealer's
+                                                 sheet; not a preview → numbered, dispatched
   POST /api/supply-sheet/irn-upload            — IRN'd invoice(s): close picking → Dispatch Ready
                                                  (form field expected_invoice: only that invoice)
   POST /api/supply-sheet/cancelled-invoices   — Bizom's Cancelled Invoices report (CSV/Excel):
@@ -760,81 +749,69 @@ class SupplySheetInvoiceSheetPdf(Resource):
 
 
 # ---------------------------------------------------------------------------
-# The route supply sheet: the chosen invoices of one route's dealers (route_sheet.py)
+# The dealer supply sheet: chosen invoices of one dealer (dealer_sheet.py)
 # ---------------------------------------------------------------------------
 
-def _scope_or_403(current_user):
-    try:
-        return _irn_scope(current_user), None
-    except CompanyAccessDenied as e:
-        return None, ({'success': False, 'msg': str(e)}, 403)
-
-
-@rest_api.route('/api/supply-sheet/route-pending')
-class SupplySheetRoutePending(Resource):
-    """Active routes with their waiting invoices; dealers with waiting invoices on no route."""
+@rest_api.route('/api/supply-sheet/pending-dealers')
+class SupplySheetPendingDealers(Resource):
+    """Dealers with Dispatch Ready invoices that are on no supply sheet yet."""
 
     @token_required
     @active_required
     @supply_sheet_required
     def get(self, current_user):
-        from api.modules.logistics.supply_sheet import route_sheet
-        company_ids, err = _scope_or_403(current_user)
-        if err:
-            return err
-        return {'success': True, **route_sheet.pending_routes(company_ids)}, 200
+        from api.modules.logistics.supply_sheet import dealer_sheet
+        try:
+            company_ids = _irn_scope(current_user)
+        except CompanyAccessDenied as e:
+            return {'success': False, 'msg': str(e)}, 403
+        return {'success': True, 'dealers': dealer_sheet.pending_dealers(company_ids)}, 200
 
 
-@rest_api.route('/api/supply-sheet/route-invoices')
-class SupplySheetRouteInvoices(Resource):
-    """?route_id= — that route's invoices waiting for a supply sheet."""
+@rest_api.route('/api/supply-sheet/pending-invoices')
+class SupplySheetPendingInvoices(Resource):
+    """?dealer_key= — that dealer's invoices waiting for a supply sheet."""
 
     @token_required
     @active_required
     @supply_sheet_required
     def get(self, current_user):
-        from api.modules.logistics.supply_sheet import route_sheet
-        company_ids, err = _scope_or_403(current_user)
-        if err:
-            return err
+        from api.modules.logistics.supply_sheet import dealer_sheet
         try:
-            route_id = int(request.args.get('route_id') or 0)
-        except ValueError:
-            route_id = 0
-        if not route_id:
-            return {'success': False, 'msg': 'choose a route'}, 400
-        try:
-            return {'success': True, 'invoices': route_sheet.route_invoices(company_ids, route_id)}, 200
-        except route_sheet.SheetError as e:
-            return {'success': False, 'msg': str(e)}, 409
+            company_ids = _irn_scope(current_user)
+        except CompanyAccessDenied as e:
+            return {'success': False, 'msg': str(e)}, 403
+        key = (request.args.get('dealer_key') or '').strip()
+        if not key:
+            return {'success': False, 'msg': 'choose a dealer'}, 400
+        return {'success': True, 'invoices': dealer_sheet.pending_invoices(company_ids, key)}, 200
 
 
-@rest_api.route('/api/supply-sheet/route-sheet')
-class SupplySheetRouteSheet(Resource):
-    """JSON {route_id, potential_order_ids: [...], cases: {potential_order_id: n}, preview: bool}.
-    Preview: the PDF, nothing changes. Otherwise the sheet is numbered, its invoices recorded
-    and their orders dispatched."""
+@rest_api.route('/api/supply-sheet/dealer-sheet')
+class SupplySheetDealerSheet(Resource):
+    """JSON {potential_order_ids: [...], cases: {potential_order_id: n}, preview: bool}. Preview: the PDF, nothing changes.
+    Otherwise the sheet is numbered, its invoices recorded and their orders dispatched."""
 
     @token_required
     @active_required
     @supply_sheet_required
     def post(self, current_user):
-        from api.modules.logistics.supply_sheet import route_sheet
-        company_ids, err = _scope_or_403(current_user)
-        if err:
-            return err
+        from api.modules.logistics.supply_sheet import dealer_sheet
+        try:
+            company_ids = _irn_scope(current_user)
+        except CompanyAccessDenied as e:
+            return {'success': False, 'msg': str(e)}, 403
         data = request.get_json(silent=True) or {}
         try:
             if data.get('preview'):
-                name, pdf = route_sheet.preview(company_ids, data.get('route_id'), data.get('potential_order_ids'),
-                                                data.get('cases'), getattr(current_user, 'name', '') or '')
+                name, pdf = dealer_sheet.preview(company_ids, data.get('potential_order_ids'),
+                                                 data.get('cases'), getattr(current_user, 'name', '') or '')
                 number = None
             else:
-                name, pdf, number = route_sheet.make(company_ids, data.get('route_id'),
-                                                     data.get('potential_order_ids'), data.get('cases'),
-                                                     getattr(current_user, 'id', None),
-                                                     getattr(current_user, 'name', '') or '')
-        except route_sheet.SheetError as e:
+                name, pdf, number = dealer_sheet.make(company_ids, data.get('potential_order_ids'),
+                                                      data.get('cases'), getattr(current_user, 'id', None),
+                                                      getattr(current_user, 'name', '') or '')
+        except dealer_sheet.DealerSheetError as e:
             return {'success': False, 'msg': str(e)}, 409
         except (TypeError, ValueError):
             return {'success': False, 'msg': 'potential_order_ids must be a list of ids'}, 400
@@ -844,168 +821,3 @@ class SupplySheetRouteSheet(Resource):
         if number:
             resp.headers['X-Sheet-Number'] = number
         return resp
-
-
-# ---------------------------------------------------------------------------
-# Routes: which dealers go out together (routes.py). Anyone with Supply Sheet.
-# ---------------------------------------------------------------------------
-
-def _route_error(e):
-    return {'success': False, 'msg': str(e), 'code': e.code, **e.data}, (404 if e.code == 'not_found' else 409)
-
-
-@rest_api.route('/api/supply-sheet/routes')
-class SupplySheetRoutes(Resource):
-
-    @token_required
-    @active_required
-    @supply_sheet_required
-    def get(self, current_user):
-        from api.modules.logistics.supply_sheet import routes
-        return {'success': True, 'routes': routes.list_routes(), 'last_mapping': routes.last_mapping(),
-                'unrouted_count': len(routes.unrouted_dealers())}, 200
-
-    @token_required
-    @active_required
-    @supply_sheet_required
-    def post(self, current_user):
-        from api.modules.logistics.supply_sheet import routes
-        data = request.get_json(silent=True) or {}
-        try:
-            return {'success': True, 'route': routes.create_route(data.get('name'), current_user)}, 200
-        except routes.RouteError as e:
-            return _route_error(e)
-
-
-@rest_api.route('/api/supply-sheet/routes/<int:route_id>')
-class SupplySheetRoute(Resource):
-
-    @token_required
-    @active_required
-    @supply_sheet_required
-    def patch(self, current_user, route_id):
-        from api.modules.logistics.supply_sheet import routes
-        data = request.get_json(silent=True) or {}
-        try:
-            if 'name' in data:
-                routes.rename_route(route_id, data.get('name'), current_user)
-            if 'is_active' in data:
-                routes.set_active(route_id, bool(data.get('is_active')), current_user)
-        except routes.RouteError as e:
-            return _route_error(e)
-        return {'success': True}, 200
-
-
-@rest_api.route('/api/supply-sheet/routes/<int:route_id>/dealers')
-class SupplySheetRouteDealers(Resource):
-
-    @token_required
-    @active_required
-    @supply_sheet_required
-    def get(self, current_user, route_id):
-        from api.modules.logistics.supply_sheet import routes
-        try:
-            return {'success': True, **routes.route_dealers(route_id)}, 200
-        except routes.RouteError as e:
-            return _route_error(e)
-
-    @token_required
-    @active_required
-    @supply_sheet_required
-    def post(self, current_user, route_id):
-        from api.modules.logistics.supply_sheet import routes
-        data = request.get_json(silent=True) or {}
-        try:
-            dealer_id = int(data.get('dealer_id'))
-        except (TypeError, ValueError):
-            return {'success': False, 'msg': 'choose a dealer'}, 400
-        try:
-            return {'success': True, **routes.add_dealer(route_id, dealer_id, current_user,
-                                                       move=bool(data.get('move')))}, 200
-        except routes.RouteError as e:
-            return _route_error(e)
-
-
-@rest_api.route('/api/supply-sheet/routes/<int:route_id>/dealers/<int:dealer_id>')
-class SupplySheetRouteDealer(Resource):
-
-    @token_required
-    @active_required
-    @supply_sheet_required
-    def delete(self, current_user, route_id, dealer_id):
-        from api.modules.logistics.supply_sheet import routes
-        try:
-            routes.remove_dealer(route_id, dealer_id, current_user)
-        except routes.RouteError as e:
-            return _route_error(e)
-        return {'success': True}, 200
-
-
-@rest_api.route('/api/supply-sheet/route-dealer-search')
-class SupplySheetRouteDealerSearch(Resource):
-
-    @token_required
-    @active_required
-    @supply_sheet_required
-    def get(self, current_user):
-        from api.modules.logistics.supply_sheet import routes
-        return {'success': True, 'dealers': routes.search_dealers(request.args.get('q'))}, 200
-
-
-@rest_api.route('/api/supply-sheet/unrouted-dealers')
-class SupplySheetUnroutedDealers(Resource):
-
-    @token_required
-    @active_required
-    @supply_sheet_required
-    def get(self, current_user):
-        from api.modules.logistics.supply_sheet import routes
-        return {'success': True, 'dealers': routes.unrouted_dealers()}, 200
-
-
-@rest_api.route('/api/supply-sheet/route-history')
-class SupplySheetRouteHistory(Resource):
-
-    @token_required
-    @active_required
-    @supply_sheet_required
-    def get(self, current_user):
-        from api.modules.logistics.supply_sheet import routes
-        return {'success': True, 'history': routes.history()}, 200
-
-
-@rest_api.route('/api/supply-sheet/route-mapping')
-class SupplySheetRouteMapping(Resource):
-    """GET: the whole route mapping as Excel. POST (form: file, confirm): confirm absent →
-    the file checked against the dealers and the current mapping (nothing changes);
-    confirm=1 → the mapping REPLACED by the file's, refused while any row has an error."""
-
-    @token_required
-    @active_required
-    @supply_sheet_required
-    def get(self, current_user):
-        from api.modules.logistics.supply_sheet import routes
-        data = routes.export_xlsx()
-        resp = send_file(BytesIO(data), as_attachment=True,
-                         mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                         download_name=f'route_mapping_{date.today():%Y%m%d}.xlsx')
-        resp.headers['Access-Control-Expose-Headers'] = 'Content-Disposition'
-        return resp
-
-    @token_required
-    @active_required
-    @supply_sheet_required
-    def post(self, current_user):
-        from api.modules.logistics.supply_sheet import routes
-        f = request.files.get('file')
-        if not f or not f.filename:
-            return {'success': False, 'msg': 'Choose the route mapping file.'}, 400
-        data = f.read()
-        try:
-            if request.form.get('confirm') in ('1', 'true', 'yes'):
-                return {'success': True, 'applied': True, **routes.apply_upload(data, f.filename, current_user)}, 200
-            chk = routes.check_upload(data, f.filename)
-            chk.pop('_plan', None)
-            return {'success': True, 'applied': False, **chk}, 200
-        except routes.RouteError as e:
-            return _route_error(e)
