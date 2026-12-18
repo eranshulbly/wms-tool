@@ -16,7 +16,6 @@ import {
 import FilterControls from './components/FilterControls';
 import OrdersTable from './components/OrdersTable';
 import OrderDetailsDialog from './components/OrderDetailsDialog';
-import BulkActionsBar from './components/BulkActionsBar';
 
 const OrderManagement = () => {
   const classes = useOrderManagementStyles();
@@ -204,12 +203,6 @@ const OrderManagement = () => {
 
   const pagedOrders = filteredOrders.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage);
 
-  const handleBulkUploadComplete = async (result) => {
-    if (result.processed_count > 0 && warehouse && company) {
-      await fetchOrders(true);
-    }
-  };
-
   return (
     <Grid container spacing={gridSpacing}>
       <Grid item xs={12}>
@@ -230,12 +223,6 @@ const OrderManagement = () => {
         onStatusFilterChange={(e) => setStatusFilter(e.target.value)}
         allowedStatuses={allowedStatuses}
         classes={classes}
-      />
-
-      <BulkActionsBar
-        warehouse={warehouse}
-        company={company}
-        onUploadComplete={handleBulkUploadComplete}
       />
 
       <OrdersTable

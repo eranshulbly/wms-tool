@@ -99,13 +99,6 @@ export const STATUS_PROGRESSION = {
   'cancelled': null
 };
 
-// Bulk upload target statuses
-export const BULK_TARGET_STATUSES = [
-  { value: 'picking',   label: 'Picking',   requiresBoxes: false },
-  { value: 'packed',    label: 'Packed',     requiresBoxes: true  },
-  { value: 'completed', label: 'Completed',  requiresBoxes: false }
-];
-
 // Mapping helpers
 export const FRONTEND_TO_BACKEND_STATUS = {
   'open': 'Open',

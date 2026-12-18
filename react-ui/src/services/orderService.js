@@ -47,19 +47,6 @@ export const updateOrderStatus = (orderId, newStatus, additionalData = null) => 
 export const completeDispatch = (orderId) =>
   api.post(`orders/${orderId}/complete-dispatch`).then((res) => res.data);
 
-export const bulkStatusUpdate = (file, targetStatus, warehouseId, companyId) => {
-  const formData = new FormData();
-  formData.append('file', file);
-  formData.append('target_status', targetStatus);
-  formData.append('warehouse_id', warehouseId);
-  formData.append('company_id', companyId);
-  return api
-    .post('orders/bulk-status-update', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' }
-    })
-    .then((res) => res.data);
-};
-
 // App-submitted orders (from the submitted_orders store, separate from potential_order).
 // stage: 'submitted' (awaiting part-convertor upload) | 'download' (ready / already
 // downloaded). warehouseId / companyId are optional filters.
