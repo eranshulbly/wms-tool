@@ -958,14 +958,14 @@ def _ageing_rows(payments=()):
 
 def test_ageing_sheet_keeps_debit_and_credit_apart():
     party, grand = _ageing_rows()
-    #            Pending Dr/Cr        < 30         30-60        60-90        > 90     Received
-    assert party[1:] == (19182, 325.56, 18798, None, None, None, 384, 325.56, None, None, None)
+    #            Pending Dr/Cr        < 30         30-60        60-90        > 90
+    assert party[1:] == (19182, 325.56, 18798, None, None, None, 384, 325.56, None, None)
     assert grand[0] == 'Grand Total' and grand[1:3] == (19182, 325.56)
 
 
 def test_ageing_takes_received_off_the_oldest_debit_first():
     pay = lambda amt: {'dealer_id': 'D1', 'status': R.OPEN, 'amount': D(amt)}
     party, _g = _ageing_rows([pay('500')])           # 384 off 60-90, the rest off < 30
-    assert party[1:] == (18682, 325.56, 18682, None, None, None, None, 325.56, None, None, 500)
+    assert party[1:] == (18682, 325.56, 18682, None, None, None, None, 325.56, None, None)
     party, _g = _ageing_rows([pay('20000')])         # more than the Debit: a Credit under < 30
-    assert party[1:] == (None, 1143.56, None, 818, None, None, None, 325.56, None, None, 20000)
+    assert party[1:] == (None, 1143.56, None, 818, None, None, None, 325.56, None, None)

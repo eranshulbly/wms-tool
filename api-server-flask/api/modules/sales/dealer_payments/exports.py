@@ -12,7 +12,7 @@ The Ageing view (view='ageing') is Tally's Group Outstandings, ageing-wise: one 
 its pending bills as Tally lists them (not set against each other), Debit and Credit apart, in
 total and by age since the bill date (AGEING). What was received but is not in Tally yet (logged
 payments and cleared PDCs, as on the bill-wise file) is taken off the Debit amounts, oldest age
-first, and shown in its own column; more than the Debit is a Credit under '< 30 days'.
+first; more than the Debit is a Credit under '< 30 days'.
 """
 
 import io
@@ -33,6 +33,7 @@ HEAD = Font(bold=True, color='FFFFFF')
 HEAD_FILL = PatternFill('solid', fgColor='1F4E78')
 PARTY_FILL = PatternFill('solid', fgColor='DDEBF7')
 TOTAL_TOP = Border(top=Side(style='thin'))
+SECTION_FILL = PatternFill('solid', fgColor='F2F2F2')
 KIND_LABEL = {KIND_BOUNCE: 'Bounced receipt', KIND_CREDIT_NOTE: 'Credit note', 'invoice': 'Invoice',
               KIND_RECEIPT: 'Receipt (on account)', 'other': 'Other'}
 
@@ -206,8 +207,8 @@ def build_outstanding_xlsx(*, as_of, dealers, bills, payments, cheques, bounced_
                         'cleared PDCs), oldest first.'])
         groups = ['Pending Bills'] + [t for _upto, t in AGEING]
         notes = bool(party_notes)
-        rcol = 2 + 2 * len(groups)                     # Received, not in Tally
-        ncol = rcol + (1 if notes else 0)
+        last = 1 + 2 * len(groups)                     # the last amount column
+        ncol = last + (1 if notes else 0)
         # Two heading rows, as Tally: the group over its Debit | Credit.
         top, sub = row, row + 1
         cell = ws.cell(row=top, column=1, value='Particulars')
@@ -218,8 +219,6 @@ def build_outstanding_xlsx(*, as_of, dealers, bills, payments, cheques, bounced_
             ws.merge_cells(start_row=top, start_column=col, end_row=top, end_column=col + 1)
             ws.cell(row=sub, column=col, value='Debit')
             ws.cell(row=sub, column=col + 1, value='Credit')
-        ws.cell(row=top, column=rcol, value='Received, not in Tally')
-        ws.merge_cells(start_row=top, start_column=rcol, end_row=sub, end_column=rcol)
         if notes:
             ws.cell(row=top, column=ncol, value='Beat / note')
             ws.merge_cells(start_row=top, start_column=ncol, end_row=sub, end_column=ncol)
@@ -229,14 +228,14 @@ def build_outstanding_xlsx(*, as_of, dealers, bills, payments, cheques, bounced_
                 cell.font, cell.fill = HEAD, HEAD_FILL
                 cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
         ws.column_dimensions['A'].width = 52
-        for col in range(2, rcol + 1):
+        for col in range(2, last + 1):
             ws.column_dimensions[get_column_letter(col)].width = 14
         if notes:
             ws.column_dimensions[get_column_letter(ncol)].width = 40
         ws.freeze_panes = ws.cell(row=sub + 1, column=2)
         row = sub + 1
 
-        grand = [R.ZERO] * (2 * len(groups) + 1)
+        grand = [R.ZERO] * (2 * len(groups))
         for d in shown:
             sums = [R.ZERO] * (2 * len(groups))
             for b in bills_by.get(d['dealer_id'], []):
@@ -257,7 +256,6 @@ def build_outstanding_xlsx(*, as_of, dealers, bills, payments, cheques, bounced_
             if left > 0:                               # more than the Debit: a Credit, newest
                 sums[1] += left
                 sums[3] += left
-            sums.append(received)
             ws.cell(row=row, column=1, value=d['tally_ledger_name'])
             for k, v in enumerate(sums):
                 c = ws.cell(row=row, column=2 + k, value=_f(v) if v else None)
@@ -275,6 +273,21 @@ def build_outstanding_xlsx(*, as_of, dealers, bills, payments, cheques, bounced_
             c.number_format, c.font = AMT.replace(';""', ';0.00'), BOLD
         for col in range(1, ncol + 1):
             ws.cell(row=row, column=col).border = Border(top=Side(style='thin'), bottom=Side(style='double'))
+
+        # Sections easy to tell apart: a thick line before each (Pending Bills, each age) and
+        # after the last, from the heading to the Grand Total; every other one lightly shaded.
+        starts = [2 + 2 * g for g in range(len(groups))]
+        thick = Side(style='medium')
+        for r in range(top, row + 1):
+            for g, col in enumerate(starts):
+                for k in range(2):
+                    c = ws.cell(row=r, column=col + k)
+                    b0 = c.border
+                    c.border = Border(left=thick if k == 0 else b0.left,
+                                      right=thick if col + k == last else b0.right,
+                                      top=b0.top, bottom=b0.bottom)
+                    if r > sub and g % 2 == 1:
+                        c.fill = SECTION_FILL
 
     wb = Workbook()
     specs = sheets or [{'title': 'Outstanding', 'only_ids': only_ids, 'heading': heading,
