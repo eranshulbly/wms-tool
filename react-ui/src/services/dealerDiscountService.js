@@ -42,3 +42,13 @@ export const ALL_PRODUCTS = '*';
 export const getSchemeGroups = () => data(api.get('dealer-discounts/scheme-groups'));
 export const getSchemeGroupProducts = (schemeNo) =>
   data(api.get(`dealer-discounts/scheme-groups/${encodeURIComponent(schemeNo)}/products`));
+
+// SD % per product for every dealer on one Discount % (e.g. 44% dealers get 22%).
+export const getSdRules = () => data(api.get('dealer-discounts/sd-rules'));
+
+export const addSdRules = (productCodes, discountPct, sdPct) =>
+  data(api.post('dealer-discounts/sd-rules', { product_codes: productCodes, discount_pct: discountPct, sd_pct: sdPct }));
+
+// sdPct: a number, or null to remove it (those dealers get the scheme file's SD % again)
+export const setSdRule = (productCode, discountPct, sdPct) =>
+  data(api.put('dealer-discounts/sd-rules', { product_code: productCode, discount_pct: discountPct, sd_pct: sdPct }));

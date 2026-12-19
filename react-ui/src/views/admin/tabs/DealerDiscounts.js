@@ -5,7 +5,8 @@
 //                    upload — or typed here for that dealer, which then stays.
 //   Cash Discount %  typed here per dealer.
 //   SD %             per product: the Scheme Discount to give (the scheme file) —
-//                    or, for one dealer, an SD % set by hand per product (Dealer SD % tab).
+//                    or, for one dealer, an SD % set by hand per product (Dealer SD % tab),
+//                    or per product for every dealer on one Discount % (SD % by Discount tab).
 //
 // Dealers are the Active outlets of the Outlet Master. Its upload here is the same one as
 // on the Outstanding page — one copy, shared. Nothing here checks an order yet.
@@ -44,6 +45,7 @@ import {
   uploadSchemeDiscounts
 } from '../../../services/dealerDiscountService';
 import DealerSdTab from './DealerSdTab';
+import SdByDiscountTab from './SdByDiscountTab';
 
 const fmtWhen = (iso) => {
   if (!iso) return '—';
@@ -166,6 +168,7 @@ const DealerDiscounts = () => {
   const [uploading, setUploading] = useState(null); // 'outlets' | 'scheme'
   const [savingId, setSavingId] = useState(null);
   const [dealerSdCount, setDealerSdCount] = useState(null);
+  const [sdRuleCount, setSdRuleCount] = useState(null);
   const [result, setResult] = useState(null); // { severity, text, warnings }
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
 
@@ -335,6 +338,11 @@ const DealerDiscounts = () => {
           label={dealerSdCount == null ? 'Dealer SD %' : `Dealer SD % (${dealerSdCount})`}
           sx={{ textTransform: 'none' }}
         />
+        <Tab
+          value="sd-by-discount"
+          label={sdRuleCount == null ? 'SD % by Discount' : `SD % by Discount (${sdRuleCount})`}
+          sx={{ textTransform: 'none' }}
+        />
       </Tabs>
 
       {view === 'dealers' && (
@@ -480,6 +488,7 @@ const DealerDiscounts = () => {
       )}
 
       {view === 'dealer-sd' && <DealerSdTab dealers={dealers} notify={notify} onCount={setDealerSdCount} />}
+      {view === 'sd-by-discount' && <SdByDiscountTab dealers={dealers} notify={notify} onCount={setSdRuleCount} />}
 
       <Snackbar
         open={snackbar.open}

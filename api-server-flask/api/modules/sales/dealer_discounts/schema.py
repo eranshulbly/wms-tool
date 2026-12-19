@@ -12,6 +12,9 @@
                            used instead of the product's SD % (product_scheme_discount)
                            on that dealer's invoices. Keyed by Outlet Id, so it survives
                            Outlet Master and scheme file uploads.
+  product_sd_by_discount   per product and dealer Discount %: the SD % for dealers on that
+                           Discount % (e.g. 44% dealers 22%), used instead of the scheme
+                           file's on their invoices. A dealer's own SD % comes first.
 """
 
 from api.shared.schema_registry import register_table
@@ -70,3 +73,17 @@ CREATE TABLE IF NOT EXISTS dealer_product_sd (
     UNIQUE KEY uq_dealer_product_sd (company_id, outlet_id, product_code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 """, order=120)
+
+register_table("product_sd_by_discount", """
+CREATE TABLE IF NOT EXISTS product_sd_by_discount (
+    id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    company_id    INT          NOT NULL,
+    product_code  VARCHAR(100) NOT NULL,
+    discount_pct  DECIMAL(5,2) NOT NULL,
+    sd_pct        DECIMAL(5,2) NOT NULL,
+    updated_by    VARCHAR(100) NOT NULL DEFAULT '',
+    updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_product_sd_by_discount (company_id, product_code, discount_pct)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+""", order=121)

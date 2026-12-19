@@ -8,8 +8,9 @@ its picklist can be printed.
                    its Outlet Category's). A dealer with none set is refused: the admin
                    has to set it first.
   SD %             every line must be exactly the SD % set by hand for this dealer and
-                   product, else its all-products SD %, else the product's SD % (the
-                   scheme file); a product in none of them must have none (0).
+                   product, else its all-products SD %, else the product's SD % for
+                   dealers on this dealer's Discount % (SD % by Discount %), else the
+                   product's SD % (the scheme file); a product in none must have none (0).
   Cash Discount %  the invoice's Cash Discount, as a % of its Total, must be the dealer's
                    Cash Discount % — none set means none may be given.
 
@@ -137,6 +138,8 @@ def check_invoice_discounts(df, company_id):
     codes = sorted({_s(c).upper() for c in inv['Part #'] if _s(c)})
     sd_limits = _sd_limits(cid, codes)
     dealer_sd = _dealer_sd(cid, dealer['outlet_id'], codes)
+    by_disc = dd.sd_by_discount(cid, codes)
+    disc_key = round(expected_disc, 2)
 
     issues = []
     for _, r in inv.iterrows():
@@ -152,6 +155,9 @@ def check_invoice_discounts(df, company_id):
             limit, why = dealer_sd[key], f'must be {_pct_txt(dealer_sd[key])} (set for this dealer)'
         elif '*' in dealer_sd:
             limit, why = dealer_sd['*'], f'must be {_pct_txt(dealer_sd["*"])} (set for this dealer, all products)'
+        elif disc_key in by_disc.get(key, {}):
+            v = by_disc[key][disc_key]
+            limit, why = v, f'must be {_pct_txt(v)} (for {_pct_txt(expected_disc)} Discount dealers)'
         elif key in sd_limits:
             limit, why = sd_limits[key], f'must be {_pct_txt(sd_limits[key])}'
         else:

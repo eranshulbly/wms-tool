@@ -17,6 +17,10 @@ one copy shared by every page that reads it). Its discounts:
                    it has no row of its own for, products added later included.
                    Products can be added a scheme group at a time (PO Builder's
                    SKU-to-scheme map, SG1, SG2, ...); each becomes a row of its own.
+                   Per product, an SD % can also be set for every dealer on one Discount
+                   % (product_sd_by_discount: e.g. 44% dealers 22%, 42% dealers 24%). It
+                   follows the dealer's Discount % as that changes, and is used instead
+                   of the scheme file's; a dealer's own SD % (above) still comes first.
 
 Upload Orders checks every Tax Invoice against these (check.py), hand-set values first.
 """
@@ -362,6 +366,95 @@ def set_dealer_sd(outlet_id, product_code, sd_pct, user):
             (cid, str(outlet_id), (product_code or '').strip()), fetch=False)
         return
     add_dealer_sd(outlet_id, [product_code], pct, user)
+
+
+# ── SD % by the dealer's Discount % (per product) ────────────────────────────
+
+def sd_rules(cid=None, codes=None):
+    """Every SD % set by Discount %: product, its name, the scheme file's SD % beside it,
+    the Discount % and the SD % for dealers on it, who set it and when. `codes` limits it
+    to those products. Ordered by product, then Discount %."""
+    cid = cid or company_id()
+    sql = """SELECT r.product_code, r.discount_pct, r.sd_pct, r.updated_by, r.updated_at,
+                    p.sd_pct AS product_sd_pct, p.description AS scheme_description
+               FROM product_sd_by_discount r
+               LEFT JOIN product_scheme_discount p
+                      ON p.company_id = r.company_id AND p.product_code = r.product_code
+              WHERE r.company_id = %s"""
+    args = [cid]
+    if codes is not None:
+        if not codes:
+            return []
+        sql += f" AND r.product_code IN ({','.join(['%s'] * len(codes))})"
+        args += list(codes)
+    rows = mysql_manager.execute_query(sql + ' ORDER BY r.product_code, r.discount_pct DESC', tuple(args)) or []
+    names = {}
+    found = sorted({r['product_code'] for r in rows})
+    for k in range(0, len(found), 500):
+        chunk = found[k:k + 500]
+        names.update({r['sku_code'].upper(): r['description'] or '' for r in _master_items(
+            cid, f"i.sku_code IN ({','.join(['%s'] * len(chunk))})", (*chunk, ''), 5000)})
+    return [{
+        'product_code': r['product_code'],
+        'description': names.get(r['product_code'].upper()) or r['scheme_description'] or '',
+        'discount_pct': float(r['discount_pct']),
+        'sd_pct': float(r['sd_pct']),
+        'product_sd_pct': _num(r['product_sd_pct']),
+        'updated_by': r['updated_by'] or '',
+        'updated_at': r['updated_at'].isoformat() + 'Z' if r['updated_at'] else None,
+    } for r in rows]
+
+
+def add_sd_rules(product_codes, discount_pct, sd_pct, user):
+    """For dealers on `discount_pct`, give `sd_pct` SD on each of these products (adding
+    them, or changing those already set). All or nothing: one unknown product and
+    nothing is saved."""
+    cid = company_id()
+    if not isinstance(product_codes, list) or not product_codes:
+        raise DealerDiscountError('Choose at least one product.')
+    disc = _pct(discount_pct, 'Dealer Discount %')
+    if disc is None:
+        raise DealerDiscountError('Enter the dealer Discount % (e.g. 44).')
+    pct = _pct(sd_pct, 'SD %')
+    if pct is None:
+        raise DealerDiscountError('Enter the SD %.')
+    codes = [c for c in _product_codes(cid, product_codes) if c != ALL_PRODUCTS]
+    if not codes:
+        raise DealerDiscountError('Choose at least one product.')
+    now, who = datetime.utcnow(), (user or '')[:100]
+    with mysql_manager.get_cursor() as cur:
+        cur.executemany(
+            """INSERT INTO product_sd_by_discount (company_id, product_code, discount_pct, sd_pct, updated_by, updated_at)
+               VALUES (%s, %s, %s, %s, %s, %s)
+               ON DUPLICATE KEY UPDATE sd_pct = VALUES(sd_pct), updated_by = VALUES(updated_by),
+                                       updated_at = VALUES(updated_at)""",
+            [(cid, code[:100], disc, pct, who, now) for code in codes])
+    return len(codes)
+
+
+def set_sd_rule(product_code, discount_pct, sd_pct, user):
+    """Change one product's SD % for dealers on one Discount %, or remove it (sd_pct None
+    / '') so those dealers get the scheme file's SD % again."""
+    cid = company_id()
+    disc = _pct(discount_pct, 'Dealer Discount %')
+    if disc is None:
+        raise DealerDiscountError('Which dealer Discount %?')
+    pct = _pct(sd_pct, 'SD %')
+    if pct is None:
+        mysql_manager.execute_query(
+            """DELETE FROM product_sd_by_discount
+                WHERE company_id = %s AND product_code = %s AND discount_pct = %s""",
+            (cid, (product_code or '').strip(), disc), fetch=False)
+        return
+    add_sd_rules([product_code], disc, pct, user)
+
+
+def sd_by_discount(cid, codes):
+    """{CODE: {Discount %: SD %}} for these products — what check.py and the bot read."""
+    out = {}
+    for r in sd_rules(cid, codes):
+        out.setdefault(r['product_code'].strip().upper(), {})[round(r['discount_pct'], 2)] = r['sd_pct']
+    return out
 
 
 # ── scheme discounts (SD % per product) ──────────────────────────────────────

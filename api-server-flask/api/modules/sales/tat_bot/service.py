@@ -16,7 +16,9 @@ Which messages get a reply — decided by the SKU master, not by how a word look
   a digit and 5+ characters: 'PLBF-9999'), which gets "No product with code ...".
 
 What the reply says (Stock Link's answer, without the bin location)
-  Per code: the product's name, its TAT status, its SD % (the scheme file's; 0 when it is not there) and the quantity in stock, in transit (with
+  Per code: the product's name, its TAT status, its SD % (the scheme file's; 0 when it is
+  not there; and, where Dealer Discounts sets another for dealers on a Discount %, that
+  too: 'SD: 24% · 44% dealers: 22%') and the quantity in stock, in transit (with
   the expected arrival) and in PO — no bin location, PO numbers, plants or the supplier's
   invoice numbers. A code with no exact product gets close matches
   instead (the same code with the hyphens left out counts as exact), or "not found".
@@ -36,13 +38,16 @@ Config (api-server-flask/.env):
 """
 
 import json
+import logging
 import os
 import re
 from datetime import date, datetime, timedelta
 
 from api.shared.db_manager import mysql_manager
 
-MAX_CODES = 5
+logger = logging.getLogger(__name__)
+
+MAX_CODES = 10
 MAX_CHOICES = 12             # longest numbered list of close matches
 _CODE = re.compile(r'^[A-Za-z0-9](?:[A-Za-z0-9\-/.]*[A-Za-z0-9])?$')
 _STRIP = '.,;:!?()[]{}"\'*_~`'
@@ -182,12 +187,22 @@ def _when(iso_utc):
     return f"{t.day} {t:%b}, {t.strftime('%I').lstrip('0')}:{t:%M} {t.strftime('%p').lower()}"
 
 
-def _block(r):
+def _sd_line(sd, rules):
+    """'SD: *24%*', plus the SD % for dealers on a Discount % where it differs
+    ('SD: *24%* · 44% dealers: *22%*')."""
+    base = float(sd) if sd is not None else 0.0              # not in the scheme file: 0
+    line = f'SD: *{_q(base)}%*'
+    for disc, pct in sorted((rules or {}).items(), reverse=True):
+        if abs(float(pct) - base) > 0.005:
+            line += f' · {_q(disc)}% dealers: *{_q(pct)}%*'
+    return line
+
+
+def _block(r, rules=None):
     lines = [f"*{r['sku_code']}*" + (f" — {r['sku_name']}" if r.get('sku_name') else '')]
     eta = _day(r.get('eta'))
     lines.append(f"Status: *{r['status']}*" + (f' (expected {eta})' if eta and r['status'] == 'In transit' else ''))
-    sd = r.get('sd_pct')
-    lines.append(f'SD: *{_q(sd) if sd is not None else 0}%*')          # not in the scheme file: 0
+    lines.append(_sd_line(r.get('sd_pct'), rules))
     for b in r.get('buckets') or []:
         text = f"{b['label']}: {_q(b['qty'])}"
         if b['key'] == 'transit' and float(b['qty'] or 0) > 0 and b.get('eta'):
@@ -218,6 +233,18 @@ def _too_many(code, close, total):
     return text
 
 
+def _sd_by_discount(company_id, codes):
+    """{CODE: {Discount %: SD %}} from Dealer Discounts' SD % by Discount %; {} if unreadable."""
+    if not codes:
+        return {}
+    try:
+        from api.modules.sales.dealer_discounts import service as dd
+        return dd.sd_by_discount(company_id, codes)
+    except Exception:
+        logger.warning('tat_bot: SD %% by Discount %% not read', exc_info=True)
+        return {}
+
+
 def answer(company_id, codes):
     """(reply text, choices) for these codes: one text block per code in the order asked,
     and a numbered list [{text, options}] for each unknown code with close matches."""
@@ -236,6 +263,8 @@ def answer(company_id, codes):
     results = ({r['sku_code']: r for r in tat.summaries(company_id, {c: names.get(c, '') for c in exact})}
                if exact else {})
 
+    by_disc = _sd_by_discount(company_id, exact)
+
     blocks, choices, shown = [], [], set()
     for code, hit, close, total in resolved:
         if not hit:
@@ -248,7 +277,7 @@ def answer(company_id, codes):
             blocks.append(f'No product with code *{code.upper()}*.')
         elif hit not in shown and hit in results:
             shown.add(hit)
-            blocks.append(_block(results[hit]))
+            blocks.append(_block(results[hit], by_disc.get(hit.upper())))
     if shown:
         inv = next((s for s in tat.sources(company_id) if s['key'] == 'inventory'), None)
         when = _when(((inv or {}).get('last_upload') or {}).get('uploaded_on'))
