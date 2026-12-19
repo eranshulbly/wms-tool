@@ -46,6 +46,7 @@ import {
 } from '../../../services/dealerDiscountService';
 import DealerSdTab from './DealerSdTab';
 import SdByDiscountTab from './SdByDiscountTab';
+import ProductDiscountTab from './ProductDiscountTab';
 
 const fmtWhen = (iso) => {
   if (!iso) return '—';
@@ -169,6 +170,7 @@ const DealerDiscounts = () => {
   const [savingId, setSavingId] = useState(null);
   const [dealerSdCount, setDealerSdCount] = useState(null);
   const [sdRuleCount, setSdRuleCount] = useState(null);
+  const [productDiscCount, setProductDiscCount] = useState(null);
   const [result, setResult] = useState(null); // { severity, text, warnings }
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
 
@@ -343,6 +345,11 @@ const DealerDiscounts = () => {
           label={sdRuleCount == null ? 'SD % by Discount' : `SD % by Discount (${sdRuleCount})`}
           sx={{ textTransform: 'none' }}
         />
+        <Tab
+          value="product-discount"
+          label={productDiscCount == null ? 'Product Discount %' : `Product Discount % (${productDiscCount})`}
+          sx={{ textTransform: 'none' }}
+        />
       </Tabs>
 
       {view === 'dealers' && (
@@ -489,6 +496,7 @@ const DealerDiscounts = () => {
 
       {view === 'dealer-sd' && <DealerSdTab dealers={dealers} notify={notify} onCount={setDealerSdCount} />}
       {view === 'sd-by-discount' && <SdByDiscountTab dealers={dealers} notify={notify} onCount={setSdRuleCount} />}
+      {view === 'product-discount' && <ProductDiscountTab notify={notify} onCount={setProductDiscCount} />}
 
       <Snackbar
         open={snackbar.open}

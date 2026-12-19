@@ -17,6 +17,11 @@
                                                     dealers on that Discount %, on these products
   PUT  /api/dealer-discounts/sd-rules               {product_code, discount_pct, sd_pct} — a % or
                                                     null (removed: the scheme file's SD %)
+  GET  /api/dealer-discounts/product-discounts      every product with a Discount % of its own
+  POST /api/dealer-discounts/product-discounts      {product_codes[], discount_pct} — every
+                                                    dealer billed at that % on these products
+  PUT  /api/dealer-discounts/product-discounts      {product_code, discount_pct} — a % or null
+                                                    (removed: each dealer's own Discount %)
   GET  /api/dealer-discounts/products               ?search= — SKU master products, with
                                                     their own SD %
   GET  /api/dealer-discounts/scheme-groups          scheme groups (SG1, ...) of PO Builder's
@@ -120,6 +125,25 @@ class SdByDiscount(Resource):
         svc.set_sd_rule(body.get('product_code'), body.get('discount_pct'), body.get('sd_pct'),
                         _who(current_user))
         return {'success': True, 'rows': svc.sd_rules()}, 200
+
+
+@rest_api.route(f'{BASE}/product-discounts')
+class ProductDiscounts(Resource):
+    @_admin
+    def get(self, current_user):
+        return {'success': True, 'rows': svc.product_discounts()}, 200
+
+    @_admin
+    def post(self, current_user):
+        body = request.get_json(silent=True) or {}
+        n = svc.add_product_discounts(body.get('product_codes'), body.get('discount_pct'), _who(current_user))
+        return {'success': True, 'saved': n, 'rows': svc.product_discounts()}, 200
+
+    @_admin
+    def put(self, current_user):
+        body = request.get_json(silent=True) or {}
+        svc.set_product_discount(body.get('product_code'), body.get('discount_pct'), _who(current_user))
+        return {'success': True, 'rows': svc.product_discounts()}, 200
 
 
 @rest_api.route(f'{BASE}/products')

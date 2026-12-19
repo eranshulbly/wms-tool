@@ -52,3 +52,13 @@ export const addSdRules = (productCodes, discountPct, sdPct) =>
 // sdPct: a number, or null to remove it (those dealers get the scheme file's SD % again)
 export const setSdRule = (productCode, discountPct, sdPct) =>
   data(api.put('dealer-discounts/sd-rules', { product_code: productCode, discount_pct: discountPct, sd_pct: sdPct }));
+
+// Discount % per product for every dealer (e.g. 50.2%), instead of the dealer's own.
+export const getProductDiscounts = () => data(api.get('dealer-discounts/product-discounts'));
+
+export const addProductDiscounts = (productCodes, discountPct) =>
+  data(api.post('dealer-discounts/product-discounts', { product_codes: productCodes, discount_pct: discountPct }));
+
+// discountPct: a number, or null to remove it (each dealer's own Discount % again)
+export const setProductDiscount = (productCode, discountPct) =>
+  data(api.put('dealer-discounts/product-discounts', { product_code: productCode, discount_pct: discountPct }));

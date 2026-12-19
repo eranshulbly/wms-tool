@@ -15,6 +15,9 @@
   product_sd_by_discount   per product and dealer Discount %: the SD % for dealers on that
                            Discount % (e.g. 44% dealers 22%), used instead of the scheme
                            file's on their invoices. A dealer's own SD % comes first.
+  product_discount         per product: a Discount % for every dealer on that product
+                           (e.g. 50.2%), used instead of the dealer's own Discount % on
+                           those invoice lines.
 """
 
 from api.shared.schema_registry import register_table
@@ -87,3 +90,16 @@ CREATE TABLE IF NOT EXISTS product_sd_by_discount (
     UNIQUE KEY uq_product_sd_by_discount (company_id, product_code, discount_pct)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 """, order=121)
+
+register_table("product_discount", """
+CREATE TABLE IF NOT EXISTS product_discount (
+    id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    company_id    INT          NOT NULL,
+    product_code  VARCHAR(100) NOT NULL,
+    discount_pct  DECIMAL(5,2) NOT NULL,
+    updated_by    VARCHAR(100) NOT NULL DEFAULT '',
+    updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_product_discount (company_id, product_code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+""", order=122)

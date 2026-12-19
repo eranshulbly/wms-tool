@@ -4,9 +4,11 @@ Checked before anything is written (OrderUploadService.before_processing); a wro
 invoice is refused whole, so the operator fixes it in the DMS and uploads it again before
 its picklist can be printed.
 
-  Discount %       every line must be exactly the dealer's Discount % (set by hand, else
-                   its Outlet Category's). A dealer with none set is refused: the admin
-                   has to set it first.
+  Discount %       every line must be exactly the product's own Discount % where one is
+                   set (Product Discount %, e.g. 50.2% for every dealer), else the
+                   dealer's Discount % (set by hand, else its Outlet Category's). A
+                   dealer with none set is refused when a line needs it: the admin has
+                   to set it first.
   SD %             every line must be exactly the SD % set by hand for this dealer and
                    product, else its all-products SD %, else the product's SD % for
                    dealers on this dealer's Discount % (SD % by Discount %), else the
@@ -122,24 +124,26 @@ def check_invoice_discounts(df, company_id):
             f'discounts cannot be checked. Upload the latest Outlet Master in Dealer Discounts '
             f'and try again — nothing was uploaded.')
 
+    codes = sorted({_s(c).upper() for c in inv['Part #'] if _s(c)})
+    product_disc = dd.product_discount_map(cid, codes)
+
     setting = dd._settings(cid).get(dealer['outlet_id']) or {}
     override = setting.get('discount_pct')
     expected_disc = (float(override) if override is not None
                      else dd.category_pct(dealer['outlet_category']))
-    if expected_disc is None:
+    if expected_disc is None and any(c not in product_disc for c in codes):
         return _refuse(
             f'Invoice {invoice_no}: no Discount % is set for {dealer["outlet_name"]} in Dealer '
             f'Discounts, so the invoice cannot be checked. Ask the admin to set the correct '
             f'Discount % for this dealer, then upload again — nothing was uploaded.')
-    expected_disc = float(expected_disc)
+    expected_disc = float(expected_disc) if expected_disc is not None else None
     cd_set = setting.get('cash_discount_pct')
     expected_cd = float(cd_set) if cd_set is not None else 0.0
 
-    codes = sorted({_s(c).upper() for c in inv['Part #'] if _s(c)})
     sd_limits = _sd_limits(cid, codes)
     dealer_sd = _dealer_sd(cid, dealer['outlet_id'], codes)
     by_disc = dd.sd_by_discount(cid, codes)
-    disc_key = round(expected_disc, 2)
+    disc_key = round(expected_disc, 2) if expected_disc is not None else None
 
     issues = []
     for _, r in inv.iterrows():
@@ -147,10 +151,14 @@ def check_invoice_discounts(df, company_id):
         desc = _s(r.get('Part Description'))
         disc = _f(r.get('Discount %'))
         sd = _f(r.get('SD %'))
-        if abs(disc - expected_disc) > _PCT_TOL:
-            issues.append({'item_code': code, 'item_name': desc, 'check': 'Discount %',
-                           'applied': round(disc, 2), 'allowed': f'must be {_pct_txt(expected_disc)}'})
         key = code.upper()
+        if key in product_disc:
+            want, why_disc = product_disc[key], f'must be {_pct_txt(product_disc[key])} (set for this product)'
+        else:
+            want, why_disc = expected_disc, f'must be {_pct_txt(expected_disc)}'
+        if want is None or abs(disc - want) > _PCT_TOL:
+            issues.append({'item_code': code, 'item_name': desc, 'check': 'Discount %',
+                           'applied': round(disc, 2), 'allowed': why_disc})
         if key in dealer_sd:
             limit, why = dealer_sd[key], f'must be {_pct_txt(dealer_sd[key])} (set for this dealer)'
         elif '*' in dealer_sd:

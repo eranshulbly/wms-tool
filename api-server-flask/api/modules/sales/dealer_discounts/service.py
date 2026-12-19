@@ -7,7 +7,9 @@ one copy shared by every page that reads it). Its discounts:
   Discount %       from its Outlet Category: Special Discount 44, General Discount 42,
                    any other category none. Every Outlet Master upload refreshes the
                    category, so the % follows it — unless a % has been set by hand for
-                   that dealer, which then stays until it is cleared.
+                   that dealer, which then stays until it is cleared. A product with a
+                   Discount % of its own (product_discount, e.g. 50.2%) is billed at that
+                   for every dealer instead.
   Cash Discount %  set by hand per dealer; none until set.
   SD %             per product: the Scheme Discount to give on that product (the
                    scheme file, product_scheme_discount) — unless an SD % has been set
@@ -455,6 +457,77 @@ def sd_by_discount(cid, codes):
     for r in sd_rules(cid, codes):
         out.setdefault(r['product_code'].strip().upper(), {})[round(r['discount_pct'], 2)] = r['sd_pct']
     return out
+
+
+# ── Discount % per product (for every dealer) ───────────────────────────────
+
+def product_discounts(cid=None, codes=None):
+    """Every product with a Discount % of its own: product, its name, the %, who set it
+    and when. `codes` limits it to those products. Ordered by product."""
+    cid = cid or company_id()
+    sql = """SELECT product_code, discount_pct, updated_by, updated_at
+               FROM product_discount WHERE company_id = %s"""
+    args = [cid]
+    if codes is not None:
+        if not codes:
+            return []
+        sql += f" AND product_code IN ({','.join(['%s'] * len(codes))})"
+        args += list(codes)
+    rows = mysql_manager.execute_query(sql + ' ORDER BY product_code', tuple(args)) or []
+    names = {}
+    found = sorted({r['product_code'] for r in rows})
+    for k in range(0, len(found), 500):
+        chunk = found[k:k + 500]
+        names.update({r['sku_code'].upper(): r['description'] or '' for r in _master_items(
+            cid, f"i.sku_code IN ({','.join(['%s'] * len(chunk))})", (*chunk, ''), 5000)})
+    return [{
+        'product_code': r['product_code'],
+        'description': names.get(r['product_code'].upper(), ''),
+        'discount_pct': float(r['discount_pct']),
+        'updated_by': r['updated_by'] or '',
+        'updated_at': r['updated_at'].isoformat() + 'Z' if r['updated_at'] else None,
+    } for r in rows]
+
+
+def add_product_discounts(product_codes, discount_pct, user):
+    """Bill these products at `discount_pct` for every dealer (adding them, or changing
+    those already set). All or nothing: one unknown product and nothing is saved."""
+    cid = company_id()
+    if not isinstance(product_codes, list) or not product_codes:
+        raise DealerDiscountError('Choose at least one product.')
+    disc = _pct(discount_pct, 'Discount %')
+    if disc is None:
+        raise DealerDiscountError('Enter the Discount %.')
+    codes = [c for c in _product_codes(cid, product_codes) if c != ALL_PRODUCTS]
+    if not codes:
+        raise DealerDiscountError('Choose at least one product.')
+    now, who = datetime.utcnow(), (user or '')[:100]
+    with mysql_manager.get_cursor() as cur:
+        cur.executemany(
+            """INSERT INTO product_discount (company_id, product_code, discount_pct, updated_by, updated_at)
+               VALUES (%s, %s, %s, %s, %s)
+               ON DUPLICATE KEY UPDATE discount_pct = VALUES(discount_pct), updated_by = VALUES(updated_by),
+                                       updated_at = VALUES(updated_at)""",
+            [(cid, code[:100], disc, who, now) for code in codes])
+    return len(codes)
+
+
+def set_product_discount(product_code, discount_pct, user):
+    """Change one product's Discount %, or remove it (None / '') so each dealer's own
+    Discount % applies to it again."""
+    cid = company_id()
+    disc = _pct(discount_pct, 'Discount %')
+    if disc is None:
+        mysql_manager.execute_query(
+            'DELETE FROM product_discount WHERE company_id = %s AND product_code = %s',
+            (cid, (product_code or '').strip()), fetch=False)
+        return
+    add_product_discounts([product_code], disc, user)
+
+
+def product_discount_map(cid, codes):
+    """{CODE: Discount %} for these products — what check.py reads."""
+    return {r['product_code'].strip().upper(): r['discount_pct'] for r in product_discounts(cid, codes)}
 
 
 # ── scheme discounts (SD % per product) ──────────────────────────────────────
