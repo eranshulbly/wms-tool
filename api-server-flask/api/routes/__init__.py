@@ -37,6 +37,7 @@ def register_all_routes():
     from ..modules.fulfillment.assignment import router as _assignment_router      # noqa: F401
     from ..modules.sales.uploads import router as _monthly_uploads  # noqa: F401
     from ..modules.procurement.po_builder import router as _po_builder_router  # noqa: F401
+    from ..modules.procurement.po_check import router as _po_check_router  # noqa: F401
     from ..modules.sales.tat_check import router as _tat_check_router  # noqa: F401
     from ..modules.sales.beat_outstanding import router as _beat_outstanding_router  # noqa: F401
     from ..modules.sales.dealer_payments import router as _dealer_payments  # noqa: F401

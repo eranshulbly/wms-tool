@@ -14,8 +14,8 @@ report was last uploaded and upload it (on Order Fulfilment, which reads it).
   GET  /api/dealer-sales/executive-monthly   ?month=2026-12 — Sales Executive Monthly: per
                                    executive, each dealer's pre-GST Ordered and Net Fulfilled
                                    (Fulfilled − Returns) in the month; and the months with data
-  GET  /api/dealer-sales/executive-monthly/export  ?month= — the same, as an .xlsx (a sheet
-                                   per executive, and Unassigned)
+  GET  /api/dealer-sales/executive-monthly/export  ?month=&se= — the same, as an .xlsx (a sheet
+                                   per executive, and Unassigned; se: that executive's only)
 """
 
 import io
@@ -134,7 +134,14 @@ class DealerSalesExecutiveMonthlyExport(Resource):
         rep = out['report']
         if not rep:
             return {'success': False, 'msg': 'No orders or returns uploaded yet.'}, 400
-        name = f"Sales_Executive_{rep['month_label'].replace(' ', '_')}.xlsx"
+        se = (request.args.get('se') or '').strip()
+        if se:
+            sheets = [s for s in rep['sheets'] if s['name'] == se]
+            if not sheets:
+                return {'success': False, 'msg': f'No sales executive {se} in {rep["month_label"]}.'}, 400
+            rep = {**rep, 'sheets': sheets}
+        who = f"{se.replace(' ', '_')}_" if se else ''
+        name = f"Sales_Executive_{who}{rep['month_label'].replace(' ', '_')}.xlsx"
         return send_file(io.BytesIO(exports.executive_monthly_workbook(rep)), as_attachment=True,
                          download_name=name,
                          mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')

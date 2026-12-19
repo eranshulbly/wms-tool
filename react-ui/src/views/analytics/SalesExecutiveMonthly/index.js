@@ -50,6 +50,7 @@ const Amount = ({ value, bold }) => (
 const SalesExecutiveMonthly = () => {
   const [data, setData] = useState(null);
   const [month, setMonth] = useState('');
+  const [se, setSe] = useState(''); // '' = every executive
   const [feeds, setFeeds] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -77,13 +78,17 @@ const SalesExecutiveMonthly = () => {
   const doExport = () => {
     setExporting(true);
     setError('');
-    exportExecutiveMonthly(month)
+    exportExecutiveMonthly(month, (data?.report?.sheets || []).some((s) => s.name === se) ? se : '')
       .catch(() => setError('Could not download the Excel.'))
       .finally(() => setExporting(false));
   };
 
   const rep = data?.report;
-  const sheets = rep?.sheets || [];
+  const allSheets = rep?.sheets || [];
+  // The chosen executive (kept across months while they have a sheet), else all.
+  const seOn = allSheets.some((s) => s.name === se) ? se : '';
+  const sheets = seOn ? allSheets.filter((s) => s.name === seOn) : allSheets;
+  const totals = seOn ? sheets[0].totals : rep?.totals;
   const at = Math.min(tab, Math.max(sheets.length - 1, 0));
   const sheet = sheets[at];
   const dealers = useMemo(() => {
@@ -139,6 +144,27 @@ const SalesExecutiveMonthly = () => {
                 </MenuItem>
               ))}
             </TextField>
+            <TextField
+              select
+              size="small"
+              label="Sales executive"
+              value={seOn}
+              onChange={(e) => {
+                setTab(0);
+                setSearch('');
+                setSe(e.target.value);
+              }}
+              sx={{ minWidth: 200 }}
+              SelectProps={{ displayEmpty: true }}
+              InputLabelProps={{ shrink: true }}
+            >
+              <MenuItem value="">All</MenuItem>
+              {allSheets.map((s) => (
+                <MenuItem key={s.name} value={s.name}>
+                  {s.name}
+                </MenuItem>
+              ))}
+            </TextField>
             <Typography variant="body2" color="textSecondary">
               Orders up to {dateLabel(rep.orders_through)} · invoices up to {dateLabel(rep.fulfilled_through)} · returns up to{' '}
               {dateLabel(rep.returns_through)}
@@ -150,7 +176,7 @@ const SalesExecutiveMonthly = () => {
               onClick={doExport}
               disabled={exporting}
               startIcon={exporting ? <CircularProgress size={14} /> : <IconDownload size={14} />}
-              title="A sheet per executive (and Unassigned)"
+              title={seOn ? `${seOn}'s sheet only` : 'A sheet per executive (and Unassigned)'}
             >
               Download Excel
             </Button>
@@ -184,15 +210,17 @@ const SalesExecutiveMonthly = () => {
                       ))}
                     </TableRow>
                   ))}
-                  <TableRow>
-                    <TableCell sx={{ fontWeight: 700 }}>Total</TableCell>
-                    <TableCell align="right" sx={{ fontWeight: 700 }}>
-                      {sheets.reduce((n, s) => n + s.count, 0)}
-                    </TableCell>
-                    {AMOUNTS.map((a) => (
-                      <Amount key={a.key} value={rep.totals[a.key]} bold />
-                    ))}
-                  </TableRow>
+                  {sheets.length > 1 && (
+                    <TableRow>
+                      <TableCell sx={{ fontWeight: 700 }}>Total</TableCell>
+                      <TableCell align="right" sx={{ fontWeight: 700 }}>
+                        {sheets.reduce((n, s) => n + s.count, 0)}
+                      </TableCell>
+                      {AMOUNTS.map((a) => (
+                        <Amount key={a.key} value={totals[a.key]} bold />
+                      ))}
+                    </TableRow>
+                  )}
                 </TableBody>
               </Table>
             </TableContainer>

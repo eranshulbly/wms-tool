@@ -18,7 +18,8 @@ import {
     IconArrowRight,
     IconShoppingCart,
     IconClock,
-    IconCurrencyRupee
+    IconCurrencyRupee,
+    IconFileInvoice
 } from '@tabler/icons';
 
 import { scopeForRole } from '../../utils/roleScope';
@@ -127,6 +128,17 @@ const Launcher = () => {
             path: '/dealer-payments/outstanding',
             // Same access as the backend (sales/dealer_payments/router.py): admin only —
             // and the Ebco ops manager, whose tiles come from utils/roleScope.js.
+            show: isAdmin
+        },
+        {
+            key: 'po-check',
+            title: 'PO Check',
+            description: "Upload Ebco's SAP tax invoices; see every line's base and trade discount and value.",
+            icon: IconFileInvoice,
+            color: theme.palette.secondary.dark,
+            tint: theme.palette.secondary.light,
+            path: '/po-check',
+            // Same access as the backend (procurement/po_check/router.py): admin only.
             show: isAdmin
         }
     ];

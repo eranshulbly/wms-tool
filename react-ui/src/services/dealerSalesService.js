@@ -51,9 +51,15 @@ export const getDealerSalesProducts = () => data(api.get('dealer-sales/products'
 export const getExecutiveMonthly = (month) =>
   data(api.get('dealer-sales/executive-monthly', { params: month ? { month } : {} }));
 
-// The same as an .xlsx (a sheet per executive, and Unassigned), saved in the browser.
-export const exportExecutiveMonthly = (month) =>
-  api.get('dealer-sales/executive-monthly/export', { params: month ? { month } : {}, responseType: 'blob' }).then((res) => {
+// The same as an .xlsx (a sheet per executive, and Unassigned; `se`: that executive's
+// sheet only), saved in the browser.
+export const exportExecutiveMonthly = (month, se) =>
+  api
+    .get('dealer-sales/executive-monthly/export', {
+      params: { ...(month ? { month } : {}), ...(se ? { se } : {}) },
+      responseType: 'blob'
+    })
+    .then((res) => {
     const disposition = res.headers['content-disposition'] || '';
     const match = /filename[^;=\n]*=(?:"?)([^";\n]*)/.exec(disposition);
     const href = window.URL.createObjectURL(res.data);

@@ -42,6 +42,7 @@ const DealerDiscountsPage = Loadable(lazy(() => import('../views/admin/DealerDis
 const BuildPo = Loadable(lazy(() => import('../views/po-builder/BuildPo')));
 const PoBuilderMasters = Loadable(lazy(() => import('../views/po-builder/PoBuilderMasters')));
 const TatCheck = Loadable(lazy(() => import('../views/tat-check/TatCheck')));
+const PoCheck = Loadable(lazy(() => import('../views/po-check/PoCheck')));
 
 // dealer payment tracker — Tally outstanding + receipts, payments logged here, PDCs
 const DealerPayments = Loadable(lazy(() => import('../views/dealer-payments/DealerPayments')));
@@ -90,6 +91,7 @@ const MainRoutes = () => {
                 '/dealer-payments/warning-dealers',
                 '/po-builder',
                 '/tat-check',
+                '/po-check',
             ]}
         >
             <MainLayout>
@@ -306,6 +308,16 @@ const MainRoutes = () => {
                     {/* TAT Check — stock / in transit / in PO for a SKU. Any logged-in user
                         can check; the files it reads are uploaded from the Admin menu. */}
                     <Route path="/tat-check" render={() => <AuthGuard><TatCheck /></AuthGuard>} />
+                    <Route
+                        path="/po-check"
+                        render={() => (
+                            <AuthGuard>
+                                <AdminGuard>
+                                    <PoCheck />
+                                </AdminGuard>
+                            </AuthGuard>
+                        )}
+                    />
                 </Switch>
             </MainLayout>
         </Route>
