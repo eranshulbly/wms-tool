@@ -73,11 +73,13 @@ const Launcher = () => {
         {
             key: 'analytics',
             title: 'Analytics',
-            description: 'Target Tracker — sales against target by executive, dealer and part.',
+            description: isAdmin
+                ? "Sales Executive Monthly — each executive's dealers' orders and net fulfilment by month."
+                : 'Inventory Report — stock by category.',
             icon: IconChartBar,
             color: theme.palette.error.dark,
             tint: theme.palette.error.light,
-            path: '/analytics/target-tracker',
+            path: isAdmin ? '/analytics/sales-executive-monthly' : '/analytics/inventory-report',
             // Visible to everyone for now; gate with a permission when analytics grow.
             show: true
         },

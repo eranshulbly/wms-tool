@@ -11,6 +11,11 @@ report was last uploaded and upload it (on Order Fulfilment, which reads it).
   GET  /api/dealer-sales/slab      Dealer Slab Tracker: each dealer's pre-GST order value in
                                    the scheme months against the slabs, per salesperson
   GET  /api/dealer-sales/slab/export  the same, as an .xlsx (a sheet per salesperson, Unmapped)
+  GET  /api/dealer-sales/executive-monthly   ?month=2026-12 — Sales Executive Monthly: per
+                                   executive, each dealer's pre-GST Ordered and Net Fulfilled
+                                   (Fulfilled − Returns) in the month; and the months with data
+  GET  /api/dealer-sales/executive-monthly/export  ?month= — the same, as an .xlsx (a sheet
+                                   per executive, and Unassigned)
 """
 
 import io
@@ -111,4 +116,25 @@ class DealerSalesSlabExport(Resource):
         rep = svc.slab_report(svc.ebco_company_id())
         name = f"Dealer_Slab_Tracker_{rep['latest_order_date'] or 'empty'}.xlsx"
         return send_file(io.BytesIO(exports.slab_workbook(rep)), as_attachment=True, download_name=name,
+                         mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+
+@rest_api.route(f'{BASE}/executive-monthly')
+class DealerSalesExecutiveMonthly(Resource):
+    @_guard
+    def get(self, current_user):
+        return {'success': True, **svc.executive_monthly(svc.ebco_company_id(), request.args.get('month') or None)}, 200
+
+
+@rest_api.route(f'{BASE}/executive-monthly/export')
+class DealerSalesExecutiveMonthlyExport(Resource):
+    @_guard
+    def get(self, current_user):
+        out = svc.executive_monthly(svc.ebco_company_id(), request.args.get('month') or None)
+        rep = out['report']
+        if not rep:
+            return {'success': False, 'msg': 'No orders or returns uploaded yet.'}, 400
+        name = f"Sales_Executive_{rep['month_label'].replace(' ', '_')}.xlsx"
+        return send_file(io.BytesIO(exports.executive_monthly_workbook(rep)), as_attachment=True,
+                         download_name=name,
                          mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')

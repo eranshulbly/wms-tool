@@ -45,3 +45,23 @@ export const exportSlabReport = () =>
 
 // Each product's orders by month, order state and dealer (Dealer Monthly Sales → By product).
 export const getDealerSalesProducts = () => data(api.get('dealer-sales/products'));
+
+// Sales Executive Monthly: per executive, each dealer's pre-GST Ordered and Net Fulfilled
+// (Fulfilled − Returns) in a month ('2026-12'; none: the latest), and the months with data.
+export const getExecutiveMonthly = (month) =>
+  data(api.get('dealer-sales/executive-monthly', { params: month ? { month } : {} }));
+
+// The same as an .xlsx (a sheet per executive, and Unassigned), saved in the browser.
+export const exportExecutiveMonthly = (month) =>
+  api.get('dealer-sales/executive-monthly/export', { params: month ? { month } : {}, responseType: 'blob' }).then((res) => {
+    const disposition = res.headers['content-disposition'] || '';
+    const match = /filename[^;=\n]*=(?:"?)([^";\n]*)/.exec(disposition);
+    const href = window.URL.createObjectURL(res.data);
+    const a = document.createElement('a');
+    a.href = href;
+    a.download = match ? match[1].trim() : 'Sales_Executive.xlsx';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(href);
+  });

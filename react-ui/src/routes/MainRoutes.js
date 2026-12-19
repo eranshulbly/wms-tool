@@ -29,7 +29,7 @@ const InvoiceUpload = Loadable(lazy(() => import('../views/warehouse/InvoiceUplo
 const ProductUpload = Loadable(lazy(() => import('../views/warehouse/ProductUpload')));
 
 // analytics routing
-const TargetTracker = Loadable(lazy(() => import('../views/analytics/TargetTracker')));
+const SalesExecutiveMonthly = Loadable(lazy(() => import('../views/analytics/SalesExecutiveMonthly')));
 const InventoryReport = Loadable(lazy(() => import('../views/analytics/InventoryReport')));
 const DealerMonthlySales = Loadable(lazy(() => import('../views/analytics/DealerMonthlySales')));
 const SchemeTracker = Loadable(lazy(() => import('../views/analytics/SchemeTracker')));
@@ -73,7 +73,7 @@ const MainRoutes = () => {
                 '/warehouse/upload-products',
                 '/warehouse/supply-sheet',
                 '/analytics',
-                '/analytics/target-tracker',
+                '/analytics/sales-executive-monthly',
                 '/analytics/inventory-report',
                 '/analytics/dealer-monthly-sales',
                 '/analytics/scheme-tracker',
@@ -137,8 +137,17 @@ const MainRoutes = () => {
                         )}
                     />
 
-                    {/* Analytics — /analytics lands on Target Tracker */}
-                    <Route path="/analytics/target-tracker" render={() => <AuthGuard><TargetTracker /></AuthGuard>} />
+                    {/* Analytics — /analytics lands on Inventory Report (open to everyone) */}
+                    <Route
+                        path="/analytics/sales-executive-monthly"
+                        render={() => (
+                            <AuthGuard>
+                                <AdminGuard>
+                                    <SalesExecutiveMonthly />
+                                </AdminGuard>
+                            </AuthGuard>
+                        )}
+                    />
                     <Route path="/analytics/inventory-report" render={() => <AuthGuard><InventoryReport /></AuthGuard>} />
                     <Route
                         path="/analytics/dealer-monthly-sales"
@@ -160,7 +169,7 @@ const MainRoutes = () => {
                             </AuthGuard>
                         )}
                     />
-                    <Route exact path="/analytics" render={() => <Redirect to="/analytics/target-tracker" />} />
+                    <Route exact path="/analytics" render={() => <Redirect to="/analytics/inventory-report" />} />
 
                     {/* Admin routes */}
                     <Route

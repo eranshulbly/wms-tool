@@ -267,3 +267,35 @@ def slab_report(company_id):
                   sku_name, order_amount, fulfilled_amount, fulfilled_ex_gst
            FROM ds_order_line WHERE company_id = %s""", (company_id,)) or []
     return SL.build(lines, bo.exec_beats(company_id))
+
+
+def executive_monthly(company_id, month=None):
+    """Sales Executive Monthly: per executive, each dealer's Ordered and Net Fulfilled
+    (Fulfilled − Returns) in `month` ('2026-12', default the latest with data), pre-GST —
+    sales/dealer_sales/executive_monthly.py. Also the months there is data for."""
+    from api.modules.sales.dealer_sales import executive_monthly as EM
+    from api.modules.sales.beat_outstanding import service as bo
+    ensure_tables()
+    q = mysql_manager.execute_query
+    lines = q("""SELECT order_id, order_date, order_state, outlet_id, outlet_name, beat, sku_id, sku_code,
+                        sku_name, order_amount, fulfilled_amount, fulfilled_ex_gst, fulfilled_date
+                   FROM ds_order_line WHERE company_id = %s""", (company_id,)) or []
+    returns = q("""SELECT outlet_id, outlet_name, return_date, return_state, taxable_value
+                     FROM ds_return_line WHERE company_id = %s""", (company_id,)) or []
+    months = EM.months_with_data(lines, returns)
+    if month and month not in months:
+        raise DealerSalesError(f'No orders, invoices or returns in {month}.')
+    month = month or (months[0] if months else None)
+    if not month:
+        return {'months': [], 'report': None}
+    outlet_beats = {}
+    for r in q("SELECT outlet_id, beat_name FROM bo_outlet WHERE company_id = %s AND outlet_id <> ''",
+               (company_id,)) or []:
+        if r['beat_name']:
+            outlet_beats.setdefault(str(r['outlet_id']), r['beat_name'])
+    rates = {r['sku_code'].strip().upper(): float(r['gst_pct']) for r in q(
+        """SELECT sku_code, gst_pct FROM dms_sku_master_item
+            WHERE master_id = (SELECT MAX(id) FROM dms_sku_master WHERE company_id = %s) AND gst_pct > 0""",
+        (company_id,)) or []}
+    return {'months': [{'month': m, 'label': EM.month_label(m)} for m in months],
+            'report': EM.build(lines, returns, bo.exec_beats(company_id), outlet_beats, rates, month)}

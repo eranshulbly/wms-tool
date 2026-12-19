@@ -1,8 +1,8 @@
 // Analytics menu group — dashboards and reports (built out over time).
 
-import { IconTargetArrow, IconReportAnalytics, IconCalendarStats, IconGift } from '@tabler/icons';
+import { IconUsers, IconReportAnalytics, IconCalendarStats, IconGift } from '@tabler/icons';
 
-const icons = { IconTargetArrow, IconReportAnalytics, IconCalendarStats, IconGift };
+const icons = { IconUsers, IconReportAnalytics, IconCalendarStats, IconGift };
 
 // ==============================|| ANALYTICS MENU ITEMS ||============================== //
 
@@ -12,11 +12,13 @@ const analytics = {
     type: 'group',
     children: [
         {
-            id: 'analytics-target-tracker',
-            title: 'Target Tracker',
+            // In Target Tracker's place. Admin only (the route and /api/dealer-sales):
+            // each executive's dealers' orders and net fulfilment by month.
+            id: 'analytics-sales-executive-monthly',
+            title: 'Sales Executive Monthly',
             type: 'item',
-            url: '/analytics/target-tracker',
-            icon: icons.IconTargetArrow,
+            url: '/analytics/sales-executive-monthly',
+            icon: icons.IconUsers,
             breadcrumbs: false
         },
         {

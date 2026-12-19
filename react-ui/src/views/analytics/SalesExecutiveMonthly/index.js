@@ -1,0 +1,267 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Alert,
+  Box,
+  Button,
+  CircularProgress,
+  MenuItem,
+  Paper,
+  Tab,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Tabs,
+  TextField,
+  Typography
+} from '@material-ui/core';
+import { IconDownload } from '@tabler/icons';
+import { exportExecutiveMonthly, getDealerSalesStatus, getExecutiveMonthly } from '../../../services/dealerSalesService';
+import { UploadRow } from '../../dms-uploads/DmsFeedUpload';
+import { FEED_DEF, RETURNS_FEED_DEF, feedStatuses } from '../DealerMonthlySales';
+
+// Analytics → Sales Executive Monthly (Ebco; in Target Tracker's place). Per sales
+// executive, each dealer's month before GST: Ordered (by order date, rejected left out)
+// and Net Fulfilled — invoiced in the month less approved returns dated in it. Dealers go
+// to the executive who owns their beat in Executive Beats. Rules:
+// api/modules/sales/dealer_sales/executive_monthly.py.
+
+const nf = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
+const money = (v) => (v === null || v === undefined ? '' : `₹${nf.format(v)}`);
+const dateLabel = (iso) =>
+  iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+const errMsg = (e, fallback) => e?.response?.data?.msg || fallback;
+
+const AMOUNTS = [
+  { key: 'ordered', label: 'Ordered' },
+  { key: 'fulfilled', label: 'Fulfilled' },
+  { key: 'returns', label: 'Returns' },
+  { key: 'net', label: 'Net Fulfilled' }
+];
+
+const Amount = ({ value, bold }) => (
+  <TableCell align="right" sx={{ whiteSpace: 'nowrap', fontWeight: bold ? 600 : 400, color: value < 0 ? 'error.main' : undefined }}>
+    {money(value)}
+  </TableCell>
+);
+
+const SalesExecutiveMonthly = () => {
+  const [data, setData] = useState(null);
+  const [month, setMonth] = useState('');
+  const [feeds, setFeeds] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [tab, setTab] = useState(0);
+  const [search, setSearch] = useState('');
+  const [exporting, setExporting] = useState(false);
+
+  const load = useCallback((m) => {
+    setLoading(true);
+    setError('');
+    Promise.all([getExecutiveMonthly(m), getDealerSalesStatus()])
+      .then(([r, s]) => {
+        setData(r);
+        setMonth(r.report?.month || '');
+        setFeeds(s.feeds || []);
+      })
+      .catch((e) => setError(errMsg(e, 'Could not load the report.')))
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const doExport = () => {
+    setExporting(true);
+    setError('');
+    exportExecutiveMonthly(month)
+      .catch(() => setError('Could not download the Excel.'))
+      .finally(() => setExporting(false));
+  };
+
+  const rep = data?.report;
+  const sheets = rep?.sheets || [];
+  const at = Math.min(tab, Math.max(sheets.length - 1, 0));
+  const sheet = sheets[at];
+  const dealers = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return (sheet?.dealers || []).filter((d) => !term || `${d.dealer} ${d.beat}`.toLowerCase().includes(term));
+  }, [sheet, search]);
+
+  return (
+    <Box>
+      <Typography variant="h3" gutterBottom>
+        Sales Executive Monthly
+      </Typography>
+      <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
+        Each sales executive&apos;s dealers for a month, all before GST. Ordered: orders placed in the month (rejected left
+        out), the full order value. Net Fulfilled: invoiced in the month, less approved sale returns dated in it. Dealers go
+        to the executive who owns their beat in Executive Beats.
+      </Typography>
+
+      <Paper variant="outlined" sx={{ px: 2, mb: 2, borderRadius: 2 }}>
+        <UploadRow def={FEED_DEF} statuses={feedStatuses(feeds, FEED_DEF)} onUploaded={() => load(month)} />
+        <UploadRow def={RETURNS_FEED_DEF} statuses={feedStatuses(feeds, RETURNS_FEED_DEF)} onUploaded={() => load(month)} />
+      </Paper>
+
+      {error && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          {error}
+        </Alert>
+      )}
+      {loading && (
+        <Box py={4} textAlign="center">
+          <CircularProgress size={24} />
+        </Box>
+      )}
+      {!loading && data && !rep && <Alert severity="info">No orders or returns uploaded yet — upload them above.</Alert>}
+
+      {rep && !loading && (
+        <>
+          <Box display="flex" alignItems="center" flexWrap="wrap" gap={1.5} sx={{ mb: 2 }}>
+            <TextField
+              select
+              size="small"
+              label="Month"
+              value={month}
+              onChange={(e) => {
+                setTab(0);
+                load(e.target.value);
+              }}
+              sx={{ minWidth: 180 }}
+            >
+              {(data.months || []).map((m) => (
+                <MenuItem key={m.month} value={m.month}>
+                  {m.label}
+                </MenuItem>
+              ))}
+            </TextField>
+            <Typography variant="body2" color="textSecondary">
+              Orders up to {dateLabel(rep.orders_through)} · invoices up to {dateLabel(rep.fulfilled_through)} · returns up to{' '}
+              {dateLabel(rep.returns_through)}
+            </Typography>
+            <Button
+              variant="outlined"
+              size="small"
+              sx={{ ml: 'auto' }}
+              onClick={doExport}
+              disabled={exporting}
+              startIcon={exporting ? <CircularProgress size={14} /> : <IconDownload size={14} />}
+              title="A sheet per executive (and Unassigned)"
+            >
+              Download Excel
+            </Button>
+          </Box>
+
+          <Paper variant="outlined" sx={{ borderRadius: 2, mb: 2 }}>
+            <TableContainer>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell sx={{ fontWeight: 600 }}>
+                      {rep.month_label} ({rep.period_label})
+                    </TableCell>
+                    <TableCell align="right" sx={{ fontWeight: 600 }}>
+                      Dealers
+                    </TableCell>
+                    {AMOUNTS.map((a) => (
+                      <TableCell key={a.key} align="right" sx={{ fontWeight: 600 }}>
+                        {a.label}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {sheets.map((s, i) => (
+                    <TableRow key={s.name} hover selected={i === at} onClick={() => setTab(i)} sx={{ cursor: 'pointer' }}>
+                      <TableCell sx={{ fontWeight: 600, color: s.unassigned ? 'warning.dark' : undefined }}>{s.name}</TableCell>
+                      <TableCell align="right">{s.count}</TableCell>
+                      {AMOUNTS.map((a) => (
+                        <Amount key={a.key} value={s.totals[a.key]} bold={a.key === 'net' || a.key === 'ordered'} />
+                      ))}
+                    </TableRow>
+                  ))}
+                  <TableRow>
+                    <TableCell sx={{ fontWeight: 700 }}>Total</TableCell>
+                    <TableCell align="right" sx={{ fontWeight: 700 }}>
+                      {sheets.reduce((n, s) => n + s.count, 0)}
+                    </TableCell>
+                    {AMOUNTS.map((a) => (
+                      <Amount key={a.key} value={rep.totals[a.key]} bold />
+                    ))}
+                  </TableRow>
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </Paper>
+
+          <Paper variant="outlined" sx={{ borderRadius: 2 }}>
+            <Tabs value={at} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons="auto">
+              {sheets.map((s) => (
+                <Tab key={s.name} label={`${s.name} (${s.count})`} sx={{ textTransform: 'none' }} />
+              ))}
+            </Tabs>
+            {sheet && (
+              <Box sx={{ p: 2 }}>
+                <Box display="flex" sx={{ mb: 1.5 }}>
+                  {sheet.unassigned && (
+                    <Typography variant="body2" color="textSecondary">
+                      These dealers&apos; beats are in nobody&apos;s Executive Beats (Dealer Payments → Executive Beats).
+                    </Typography>
+                  )}
+                  <TextField
+                    size="small"
+                    label="Search dealer"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    sx={{ ml: 'auto', minWidth: 260 }}
+                  />
+                </Box>
+                <TableContainer sx={{ maxHeight: '64vh' }}>
+                  <Table size="small" stickyHeader>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell sx={{ fontWeight: 600, bgcolor: '#fff' }}>Dealer</TableCell>
+                        <TableCell sx={{ fontWeight: 600, bgcolor: '#fff' }}>Beat</TableCell>
+                        {AMOUNTS.map((a) => (
+                          <TableCell key={a.key} align="right" sx={{ fontWeight: 600, bgcolor: '#fff' }}>
+                            {a.label}
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {dealers.map((d) => (
+                        <TableRow key={d.dealer} hover>
+                          <TableCell>{d.dealer}</TableCell>
+                          <TableCell>{d.beat || '—'}</TableCell>
+                          {AMOUNTS.map((a) => (
+                            <Amount key={a.key} value={d[a.key]} bold={a.key === 'net'} />
+                          ))}
+                        </TableRow>
+                      ))}
+                      {dealers.length === 0 && (
+                        <TableRow>
+                          <TableCell colSpan={2 + AMOUNTS.length}>
+                            <Typography variant="body2" color="textSecondary">
+                              {sheet.count ? 'No dealer matches the search.' : 'No orders, invoices or returns this month.'}
+                            </Typography>
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </Box>
+            )}
+          </Paper>
+        </>
+      )}
+    </Box>
+  );
+};
+
+export default SalesExecutiveMonthly;
