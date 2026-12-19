@@ -1,7 +1,8 @@
 # -*- encoding: utf-8 -*-
 """Sales Executive Monthly (Analytics, Ebco) — pure rules, no database.
 
-Per sales executive, each dealer's month, all values before GST:
+Per sales executive, each dealer's month — or several months, or all, added together —
+all values before GST:
 
   Ordered        orders placed in the month (Order_Date), rejected lines left out; the
                  full order value, lines not yet supplied included. GST is taken off at
@@ -12,6 +13,11 @@ Per sales executive, each dealer's month, all values before GST:
   Returns        approved sale returns dated in the month (Sale_Return_Date), pre-GST
                  (Total_Taxable_Value), whatever month the original invoice was.
   Net Fulfilled  Fulfilled − Returns.
+  Margin         on the items fulfilled in the months: Fulfilled − fulfilled qty × our cost
+                 per unit. The cost is the rate on the latest Ebco invoice uploaded in PO
+                 Check (its Net Amount ÷ Qty), else the standard price: MRP less PO
+                 Builder's base (DTR) and standard discounts. A product with neither has no
+                 margin, and its value is left out of Margin % (shown as uncosted).
 
 A dealer is its cleaned name (one dealer can have several DMS outlet ids, as on the Dealer
 Slab Tracker). It is placed on the latest beat its order lines carry, else on its beat in
@@ -51,8 +57,22 @@ def months_with_data(lines, returns):
     return sorted(out, reverse=True)
 
 
-def _in(d, month):
-    return bool(d) and month_key(d) == month
+def _in(d, months):
+    return bool(d) and month_key(d) in months
+
+
+def period_label(months):
+    """'December 2026'; 'October to December 2026' (months in a row); 'Oct 2026, Dec 2026'."""
+    ms = sorted(months)
+    if len(ms) == 1:
+        return month_label(ms[0])
+    keys = [int(m[:4]) * 12 + int(m[5:]) for m in ms]
+    if keys == list(range(keys[0], keys[0] + len(keys))):
+        first, last = month_label(ms[0]), month_label(ms[-1])
+        if ms[0][:4] == ms[-1][:4]:
+            first = first.split()[0]
+        return f'{first} to {last}'
+    return ', '.join(f"{calendar.month_abbr[int(m[5:])]} {m[:4]}" for m in ms)
 
 
 def _rate_factor(line, rates, factors):
@@ -63,8 +83,8 @@ def _rate_factor(line, rates, factors):
     return SL.gst_factor(line, factors)[0]
 
 
-def build(lines, returns, exec_beats, outlet_beats, rates, month):
-    """The report for `month` ('2026-12').
+def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None):
+    """The report for `months` (['2026-11', '2026-12'], or one), added together.
 
     lines    ds_order_line rows: order_id, order_date, order_state, outlet_id, outlet_name,
              beat, sku_id, sku_code, sku_name, order_amount, fulfilled_amount,
@@ -74,13 +94,18 @@ def build(lines, returns, exec_beats, outlet_beats, rates, month):
     exec_beats   [{se_name, beat_name}] (Executive Beats)
     outlet_beats {outlet_id: beat_name} (Outlet Master)
     rates        {SKU CODE: GST %} (SKU master)
+    costs        {SKU CODE: (cost per unit, 'invoice' | 'standard')} — our cost, for Margin
     """
+    costs = costs or {}
+    months = sorted(set([months] if isinstance(months, str) else months))
     factors = SL.gst_factors(lines)
     owners, clashes = SL.beat_owners(exec_beats)
 
     name_of, ids_of = {}, defaultdict(set)
     beat, seen_at = {}, {}
-    vals = defaultdict(lambda: {'ordered': 0.0, 'fulfilled': 0.0, 'returns': 0.0})
+    vals = defaultdict(lambda: {'ordered': 0.0, 'fulfilled': 0.0, 'returns': 0.0, 'margin': 0.0,
+                                'costed': 0.0, 'uncosted': 0.0})
+    cost_from = defaultdict(float)                # 'invoice' / 'standard' / 'none' -> fulfilled value
     orders_to = fulfilled_to = returns_to = None
     for l in lines:
         name = SL.clean_name(l['outlet_name'])
@@ -94,15 +119,24 @@ def build(lines, returns, exec_beats, outlet_beats, rates, month):
         at = (l['order_date'], SL._order_no(l['order_id']))
         if b and at >= seen_at.get(name, (date.min, -1)):
             seen_at[name], beat[name] = at, SL.clean_beat(b)
-        if _in(l['order_date'], month):
+        if _in(l['order_date'], months):
             orders_to = max(orders_to or l['order_date'], l['order_date'])
             if str(l.get('order_state') or '').lower() != SL.REJECTED:
                 vals[name]['ordered'] += float(l.get('order_amount') or 0) / _rate_factor(l, rates, factors)
-        if _in(l.get('fulfilled_date'), month):
+        if _in(l.get('fulfilled_date'), months):
             fulfilled_to = max(fulfilled_to or l['fulfilled_date'], l['fulfilled_date'])
-            vals[name]['fulfilled'] += float(l.get('fulfilled_ex_gst') or 0)
+            ex = float(l.get('fulfilled_ex_gst') or 0)
+            vals[name]['fulfilled'] += ex
+            cost = costs.get(str(l.get('sku_code') or '').strip().upper())
+            if cost and ex:
+                vals[name]['margin'] += ex - float(l.get('fulfilled_qty') or 0) * cost[0]
+                vals[name]['costed'] += ex
+                cost_from[cost[1]] += ex
+            elif ex:
+                vals[name]['uncosted'] += ex
+                cost_from['none'] += ex
     for r in returns:
-        if not _in(r['return_date'], month) or str(r.get('return_state') or '').lower() != APPROVED:
+        if not _in(r['return_date'], months) or str(r.get('return_state') or '').lower() != APPROVED:
             continue
         returns_to = max(returns_to or r['return_date'], r['return_date'])
         oid = str(r.get('outlet_id') or '').strip()
@@ -117,6 +151,7 @@ def build(lines, returns, exec_beats, outlet_beats, rates, month):
     for name, v in vals.items():
         row = {k: round(x, 2) for k, x in v.items()}
         row['net'] = round(v['fulfilled'] - v['returns'], 2)
+        row['margin_pct'] = round(v['margin'] / v['costed'], 4) if v['costed'] else None
         if not row['ordered'] and not row['fulfilled'] and not row['returns']:
             continue
         b = beat.get(name) or next((SL.clean_beat(outlet_beats[i]) for i in sorted(ids_of[name])
@@ -127,26 +162,37 @@ def build(lines, returns, exec_beats, outlet_beats, rates, month):
     def total(rows, key):
         return round(sum(r[key] for r in rows), 2)
 
+    def totals(rows):
+        t = {k: total(rows, k) for k in ('ordered', 'fulfilled', 'returns', 'net', 'margin', 'costed', 'uncosted')}
+        t['margin_pct'] = round(t['margin'] / t['costed'], 4) if t['costed'] else None
+        return t
+
     sheets = []
     for se in sorted(set(owners.values()) | set(groups), key=lambda s: (s == UNASSIGNED, s.casefold())):
         rows = sorted(groups.get(se, []), key=lambda r: (-r['ordered'], -r['net'], r['dealer']))
         if se == UNASSIGNED and not rows:
             continue
         sheets.append({'name': se, 'unassigned': se == UNASSIGNED, 'dealers': rows, 'count': len(rows),
-                       'totals': {k: total(rows, k) for k in ('ordered', 'fulfilled', 'returns', 'net')}})
+                       'totals': totals(rows)})
 
-    y, m = (int(x) for x in month.split('-'))
-    last_day = calendar.monthrange(y, m)[1]
-    through = orders_to.day if orders_to else last_day
+    single = len(months) == 1
+    if single:
+        y, m = (int(x) for x in months[0].split('-'))
+        through = orders_to.day if orders_to else calendar.monthrange(y, m)[1]
+        period = f'1 to {through} {calendar.month_abbr[m]}'
+    else:
+        period = f'{len(months)} months'
     return {
-        'month': month,
-        'month_label': month_label(month),
-        'through_day': through,
-        'period_label': f'1 to {through} {calendar.month_abbr[m]}',
+        'month': months[0] if single else None,
+        'months': months,
+        'single': single,
+        'month_label': period_label(months),
+        'period_label': period,
         'orders_through': orders_to.isoformat() if orders_to else None,
         'fulfilled_through': fulfilled_to.isoformat() if fulfilled_to else None,
         'returns_through': returns_to.isoformat() if returns_to else None,
         'sheets': sheets,
-        'totals': {k: round(sum(s['totals'][k] for s in sheets), 2) for k in ('ordered', 'fulfilled', 'returns', 'net')},
+        'totals': totals([d for s in sheets for d in s['dealers']]),
+        'cost_from': {k: round(v, 2) for k, v in cost_from.items()},
         'beat_clashes': clashes,
     }

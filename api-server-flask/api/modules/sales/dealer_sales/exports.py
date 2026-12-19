@@ -111,15 +111,22 @@ def executive_monthly_workbook(rep):
     wb = Workbook()
     wb.remove(wb.active)
     taken = set()
-    mon = rep['month_label'].split()[0][:3]
-    ordered, net = f'{mon} Ordered', f'{mon} Net Fulfilled (Fulfilled − Returns)'
+    if rep.get('single', True):
+        word = rep['month_label'].split()[0]
+        mon, span = word[:3] + ' ', f'in {word}'
+    else:
+        mon, span = '', f"in {rep['month_label']}"
+    ordered, net = f'{mon}Ordered', f'{mon}Net Fulfilled (Fulfilled − Returns)'
     notes = [
         'Notes:',
-        f"{ordered}: orders placed in {rep['month_label'].split()[0]} (order date), excluding rejected orders; "
+        f"{ordered}: orders placed {span} (order date), excluding rejected orders; "
         "full order value incl. lines not yet supplied. GST removed at each product's rate from the SKU master.",
-        f"{mon} Net Fulfilled: amount invoiced in {rep['month_label'].split()[0]} (invoice date, pre-GST, whatever "
-        "month the order was placed in) minus approved sale returns dated in the month (pre-GST, whatever month "
-        "the original invoice was).",
+        f"{mon}Net Fulfilled: amount invoiced {span} (invoice date, pre-GST, whatever "
+        "month the order was placed in) minus approved sale returns dated in the same period (pre-GST, whatever "
+        "month the original invoice was).",
+        'Margin: on the items invoiced in the period — invoiced pre-GST less fulfilled qty × our cost per unit (the '
+        'latest Ebco invoice uploaded in PO Check, else MRP less the base and standard discounts). Margin % is of '
+        'the invoiced value of items with a cost (the Total Margin % is over the whole sheet).',
         'Dealers go to the executive who owns their beat in Executive Beats (the latest beat on their orders, '
         'else their Outlet Master beat).',
         'Source: Bizom Order vs Fulfilment and Secondary Sale Return reports (Dealer Monthly Sales uploads); '
@@ -130,7 +137,7 @@ def executive_monthly_workbook(rep):
         ws = wb.create_sheet(_sheet_name(sheet['name'], taken))
         unassigned = sheet['unassigned']
         cols = [('Dealer', 'dealer', 44)] + ([('Beat', 'beat', 22)] if unassigned else []) + \
-               [(ordered, 'ordered', 16), (net, 'net', 22)]
+               [(ordered, 'ordered', 16), (net, 'net', 22), ('Margin', 'margin', 14), ('Margin %', 'margin_pct', 11)]
         ws.cell(row=1, column=1, value=f"{sheet['name']} – {rep['month_label']} ({rep['period_label']}), "
                                        'all values pre-GST').font = Font(bold=True, size=12)
         first, last = 6, 5 + max(len(sheet['dealers']), 1)
@@ -139,18 +146,24 @@ def executive_monthly_workbook(rep):
             h = ws.cell(row=5, column=col, value=label)
             h.fill, h.font = HEAD_FILL, HEAD_FONT
             h.alignment = Alignment(wrap_text=True, vertical='center')
-            if key in ('ordered', 'net'):
+            if key in ('ordered', 'net', 'margin'):
                 ws.cell(row=2, column=col, value=label).font = Font(bold=True)
                 letter = h.column_letter
                 t = ws.cell(row=3, column=col, value=f'=SUBTOTAL(109,{letter}{first}:{letter}{last})')
                 t.number_format, t.font = AMT, Font(bold=True)
+            elif key == 'margin_pct':
+                ws.cell(row=2, column=col, value=label).font = Font(bold=True)
+                t = ws.cell(row=3, column=col, value=sheet['totals'].get('margin_pct'))
+                t.number_format, t.font = '0.00%', Font(bold=True)
         ws.cell(row=3, column=1, value='Total').font = Font(bold=True)
         ws.row_dimensions[5].height = 32
         for n, r in enumerate(sheet['dealers'], start=first):
             for col, (_label, key, _w) in enumerate(cols, start=1):
                 c = ws.cell(row=n, column=col)
-                if key in ('ordered', 'net'):
+                if key in ('ordered', 'net', 'margin'):
                     c.value, c.number_format = _num(r[key]) or 0, AMT
+                elif key == 'margin_pct':
+                    c.value, c.number_format = r.get(key), '0.00%'
                 else:
                     c.value = r[key] or None
                     if isinstance(c.value, str) and c.value.startswith('='):

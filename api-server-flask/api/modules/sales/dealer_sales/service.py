@@ -271,31 +271,63 @@ def slab_report(company_id):
 
 def executive_monthly(company_id, month=None):
     """Sales Executive Monthly: per executive, each dealer's Ordered and Net Fulfilled
-    (Fulfilled − Returns) in `month` ('2026-12', default the latest with data), pre-GST —
+    (Fulfilled − Returns) in `month` — '2026-12', several ('2026-11,2026-12'), 'all', or
+    none for the latest with data — pre-GST, months added together —
     sales/dealer_sales/executive_monthly.py. Also the months there is data for."""
     from api.modules.sales.dealer_sales import executive_monthly as EM
     from api.modules.sales.beat_outstanding import service as bo
     ensure_tables()
     q = mysql_manager.execute_query
     lines = q("""SELECT order_id, order_date, order_state, outlet_id, outlet_name, beat, sku_id, sku_code,
-                        sku_name, order_amount, fulfilled_amount, fulfilled_ex_gst, fulfilled_date
+                        sku_name, order_amount, fulfilled_qty, fulfilled_amount, fulfilled_ex_gst, fulfilled_date
                    FROM ds_order_line WHERE company_id = %s""", (company_id,)) or []
     returns = q("""SELECT outlet_id, outlet_name, return_date, return_state, taxable_value
                      FROM ds_return_line WHERE company_id = %s""", (company_id,)) or []
     months = EM.months_with_data(lines, returns)
-    if month and month not in months:
-        raise DealerSalesError(f'No orders, invoices or returns in {month}.')
-    month = month or (months[0] if months else None)
-    if not month:
+    if not months:
         return {'months': [], 'report': None}
+    want = (month or '').strip()
+    if want.lower() == 'all':
+        chosen = list(months)
+    elif want:
+        chosen = [m.strip() for m in want.split(',') if m.strip()]
+        missing = [m for m in chosen if m not in months]
+        if missing:
+            raise DealerSalesError(f"No orders, invoices or returns in {', '.join(missing)}.")
+    else:
+        chosen = [months[0]]
     outlet_beats = {}
     for r in q("SELECT outlet_id, beat_name FROM bo_outlet WHERE company_id = %s AND outlet_id <> ''",
                (company_id,)) or []:
         if r['beat_name']:
             outlet_beats.setdefault(str(r['outlet_id']), r['beat_name'])
-    rates = {r['sku_code'].strip().upper(): float(r['gst_pct']) for r in q(
-        """SELECT sku_code, gst_pct FROM dms_sku_master_item
-            WHERE master_id = (SELECT MAX(id) FROM dms_sku_master WHERE company_id = %s) AND gst_pct > 0""",
-        (company_id,)) or []}
+    master = q("""SELECT sku_code, gst_pct, mrp FROM dms_sku_master_item
+                   WHERE master_id = (SELECT MAX(id) FROM dms_sku_master WHERE company_id = %s)""",
+               (company_id,)) or []
+    rates = {r['sku_code'].strip().upper(): float(r['gst_pct']) for r in master if r['gst_pct'] and r['gst_pct'] > 0}
     return {'months': [{'month': m, 'label': EM.month_label(m)} for m in months],
-            'report': EM.build(lines, returns, bo.exec_beats(company_id), outlet_beats, rates, month)}
+            'report': EM.build(lines, returns, bo.exec_beats(company_id), outlet_beats, rates, chosen,
+                               _unit_costs(company_id, master))}
+
+
+def _unit_costs(company_id, master):
+    """{SKU CODE: (our cost per unit, source)}: the latest Ebco invoice uploaded in PO Check
+    (Net Amount ÷ Qty, source 'invoice'), else MRP × (1 − DTR %) × (1 − standard %) from PO
+    Builder's settings (source 'standard')."""
+    q = mysql_manager.execute_query
+    s = (q('SELECT dtr_discount_pct, std_discount_pct FROM pob_settings WHERE company_id = %s',
+           (company_id,)) or [{}])[0]
+    dtr, std = float(s.get('dtr_discount_pct') or 51.2), float(s.get('std_discount_pct') or 12.0)
+    out = {}
+    for r in master:
+        mrp = float(r['mrp'] or 0)
+        if mrp > 0:
+            out[r['sku_code'].strip().upper()] = (mrp * (1 - dtr / 100) * (1 - std / 100), 'standard')
+    from api.modules.procurement.po_check import service as po
+    po.ensure_tables()
+    for r in q("""SELECT l.sku_code, l.qty, l.net_amount
+                    FROM po_check_line l JOIN po_check_invoice i ON i.id = l.invoice_id
+                   WHERE i.company_id = %s AND l.qty > 0
+                   ORDER BY i.invoice_date, i.id, l.line_no""", (company_id,)) or []:
+        out[r['sku_code'].strip().upper()] = (float(r['net_amount']) / float(r['qty']), 'invoice')  # latest wins
+    return out

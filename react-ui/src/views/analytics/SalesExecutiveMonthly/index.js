@@ -3,7 +3,9 @@ import {
   Alert,
   Box,
   Button,
+  Checkbox,
   CircularProgress,
+  ListItemText,
   MenuItem,
   Paper,
   Tab,
@@ -23,7 +25,7 @@ import { UploadRow } from '../../dms-uploads/DmsFeedUpload';
 import { FEED_DEF, RETURNS_FEED_DEF, feedStatuses } from '../DealerMonthlySales';
 
 // Analytics → Sales Executive Monthly (Ebco; in Target Tracker's place). Per sales
-// executive, each dealer's month before GST: Ordered (by order date, rejected left out)
+// executive, each dealer's month (or several months, or all, added together) before GST: Ordered (by order date, rejected left out)
 // and Net Fulfilled — invoiced in the month less approved returns dated in it. Dealers go
 // to the executive who owns their beat in Executive Beats. Rules:
 // api/modules/sales/dealer_sales/executive_monthly.py.
@@ -34,22 +36,41 @@ const dateLabel = (iso) =>
   iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 const errMsg = (e, fallback) => e?.response?.data?.msg || fallback;
 
+// Margin: on the items fulfilled in the months, at our cost (PO Check invoice, else standard).
 const AMOUNTS = [
   { key: 'ordered', label: 'Ordered' },
-  { key: 'fulfilled', label: 'Fulfilled' },
-  { key: 'returns', label: 'Returns' },
-  { key: 'net', label: 'Net Fulfilled' }
+  { key: 'net', label: 'Net Fulfilled' },
+  { key: 'margin', label: 'Margin' },
+  { key: 'margin_pct', label: 'Margin %', pct: true }
 ];
 
-const Amount = ({ value, bold }) => (
+const pctText = (v) => (v === null || v === undefined ? '—' : `${(v * 100).toFixed(1)}%`);
+
+const Amount = ({ value, bold, pct }) => (
   <TableCell align="right" sx={{ whiteSpace: 'nowrap', fontWeight: bold ? 600 : 400, color: value < 0 ? 'error.main' : undefined }}>
-    {money(value)}
+    {pct ? pctText(value) : money(value)}
   </TableCell>
 );
 
+// Where the Margin's cost came from, by fulfilled value: PO Check invoices, standard
+// pricing, or none (left out of Margin %).
+const CostNote = ({ totals, from }) => {
+  const all = (from.invoice || 0) + (from.standard || 0) + (from.none || 0);
+  if (!all || !totals) return null;
+  const share = (v) => `${Math.round(((v || 0) / all) * 100)}%`;
+  return (
+    <Typography variant="caption" color="textSecondary" component="div" sx={{ px: 2, pt: 1 }}>
+      Margin cost: {share(from.invoice)} of fulfilled value at PO Check invoice rates, {share(from.standard)} at standard
+      pricing (MRP less base and standard discount)
+      {from.none ? `, ${share(from.none)} with no cost (not in Margin %)` : ''}.
+    </Typography>
+  );
+};
+
 const SalesExecutiveMonthly = () => {
   const [data, setData] = useState(null);
-  const [month, setMonth] = useState('');
+  const [month, setMonth] = useState(''); // what was loaded: '2026-12', '2026-11,2026-12' or 'all'
+  const [pick, setPick] = useState([]); // the months ticked in the box
   const [se, setSe] = useState(''); // '' = every executive
   const [feeds, setFeeds] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -64,7 +85,10 @@ const SalesExecutiveMonthly = () => {
     Promise.all([getExecutiveMonthly(m), getDealerSalesStatus()])
       .then(([r, s]) => {
         setData(r);
-        setMonth(r.report?.month || '');
+        const got = r.report?.months || [];
+        const all = (r.months || []).length > 1 && got.length === (r.months || []).length;
+        setMonth(all ? 'all' : got.join(','));
+        setPick(got);
         setFeeds(s.feeds || []);
       })
       .catch((e) => setError(errMsg(e, 'Could not load the report.')))
@@ -102,8 +126,10 @@ const SalesExecutiveMonthly = () => {
         Sales Executive Monthly
       </Typography>
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-        Each sales executive&apos;s dealers for a month, all before GST. Ordered: orders placed in the month (rejected left
-        out), the full order value. Net Fulfilled: invoiced in the month, less approved sale returns dated in it. Dealers go
+        Each sales executive&apos;s dealers for a month — or several months, or all, added together — all before GST.
+        Ordered: orders placed in the months (rejected left out), the full order value. Net Fulfilled: invoiced in them,
+        less approved sale returns dated in them. Margin: on the items fulfilled, less our cost — the latest PO Check invoice
+        rate, else MRP less the base and standard discounts. Dealers go
         to the executive who owns their beat in Executive Beats.
       </Typography>
 
@@ -130,17 +156,46 @@ const SalesExecutiveMonthly = () => {
             <TextField
               select
               size="small"
-              label="Month"
-              value={month}
-              onChange={(e) => {
-                setTab(0);
-                load(e.target.value);
+              label="Months"
+              value={pick}
+              SelectProps={{
+                multiple: true,
+                renderValue: (v) => {
+                  const avail = data.months || [];
+                  if (v.length > 1 && v.length === avail.length) return 'All months';
+                  if (v.length === 1) return (avail.find((m) => m.month === v[0]) || {}).label || v[0];
+                  return `${v.length} months`;
+                },
+                onClose: () => {
+                  const avail = (data.months || []).map((m) => m.month);
+                  const chosen = avail.filter((m) => pick.includes(m));
+                  if (!chosen.length) {
+                    setPick(rep.months);
+                    return;
+                  }
+                  const next = chosen.length > 1 && chosen.length === avail.length ? 'all' : chosen.join(',');
+                  if (next !== month) {
+                    setTab(0);
+                    load(next);
+                  }
+                }
               }}
-              sx={{ minWidth: 180 }}
+              onChange={(e) => {
+                const v = e.target.value;
+                const avail = (data.months || []).map((m) => m.month);
+                if (v.includes('__all')) setPick(pick.length === avail.length ? [] : avail);
+                else setPick(v);
+              }}
+              sx={{ minWidth: 200 }}
             >
+              <MenuItem value="__all">
+                <Checkbox size="small" checked={pick.length === (data.months || []).length} />
+                <ListItemText primary="All months" />
+              </MenuItem>
               {(data.months || []).map((m) => (
                 <MenuItem key={m.month} value={m.month}>
-                  {m.label}
+                  <Checkbox size="small" checked={pick.includes(m.month)} />
+                  <ListItemText primary={m.label} />
                 </MenuItem>
               ))}
             </TextField>
@@ -183,15 +238,13 @@ const SalesExecutiveMonthly = () => {
           </Box>
 
           <Paper variant="outlined" sx={{ borderRadius: 2, mb: 2 }}>
+            <CostNote totals={totals} from={rep.cost_from || {}} />
             <TableContainer>
               <Table size="small">
                 <TableHead>
                   <TableRow>
                     <TableCell sx={{ fontWeight: 600 }}>
                       {rep.month_label} ({rep.period_label})
-                    </TableCell>
-                    <TableCell align="right" sx={{ fontWeight: 600 }}>
-                      Dealers
                     </TableCell>
                     {AMOUNTS.map((a) => (
                       <TableCell key={a.key} align="right" sx={{ fontWeight: 600 }}>
@@ -204,20 +257,16 @@ const SalesExecutiveMonthly = () => {
                   {sheets.map((s, i) => (
                     <TableRow key={s.name} hover selected={i === at} onClick={() => setTab(i)} sx={{ cursor: 'pointer' }}>
                       <TableCell sx={{ fontWeight: 600, color: s.unassigned ? 'warning.dark' : undefined }}>{s.name}</TableCell>
-                      <TableCell align="right">{s.count}</TableCell>
                       {AMOUNTS.map((a) => (
-                        <Amount key={a.key} value={s.totals[a.key]} bold={a.key === 'net' || a.key === 'ordered'} />
+                        <Amount key={a.key} value={s.totals[a.key]} pct={a.pct} bold={a.key !== 'margin_pct'} />
                       ))}
                     </TableRow>
                   ))}
                   {sheets.length > 1 && (
                     <TableRow>
                       <TableCell sx={{ fontWeight: 700 }}>Total</TableCell>
-                      <TableCell align="right" sx={{ fontWeight: 700 }}>
-                        {sheets.reduce((n, s) => n + s.count, 0)}
-                      </TableCell>
                       {AMOUNTS.map((a) => (
-                        <Amount key={a.key} value={totals[a.key]} bold />
+                        <Amount key={a.key} value={totals[a.key]} pct={a.pct} bold />
                       ))}
                     </TableRow>
                   )}
@@ -267,7 +316,7 @@ const SalesExecutiveMonthly = () => {
                           <TableCell>{d.dealer}</TableCell>
                           <TableCell>{d.beat || '—'}</TableCell>
                           {AMOUNTS.map((a) => (
-                            <Amount key={a.key} value={d[a.key]} bold={a.key === 'net'} />
+                            <Amount key={a.key} value={d[a.key]} pct={a.pct} bold={a.key === 'net'} />
                           ))}
                         </TableRow>
                       ))}
@@ -275,7 +324,7 @@ const SalesExecutiveMonthly = () => {
                         <TableRow>
                           <TableCell colSpan={2 + AMOUNTS.length}>
                             <Typography variant="body2" color="textSecondary">
-                              {sheet.count ? 'No dealer matches the search.' : 'No orders, invoices or returns this month.'}
+                              {sheet.count ? 'No dealer matches the search.' : 'No orders, invoices or returns in these months.'}
                             </Typography>
                           </TableCell>
                         </TableRow>

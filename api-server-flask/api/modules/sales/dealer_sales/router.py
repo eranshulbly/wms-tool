@@ -11,7 +11,8 @@ report was last uploaded and upload it (on Order Fulfilment, which reads it).
   GET  /api/dealer-sales/slab      Dealer Slab Tracker: each dealer's pre-GST order value in
                                    the scheme months against the slabs, per salesperson
   GET  /api/dealer-sales/slab/export  the same, as an .xlsx (a sheet per salesperson, Unmapped)
-  GET  /api/dealer-sales/executive-monthly   ?month=2026-12 — Sales Executive Monthly: per
+  GET  /api/dealer-sales/executive-monthly   ?month=2026-12 (or 2026-11,2026-12, or all; the
+                                   months added together) — Sales Executive Monthly: per
                                    executive, each dealer's pre-GST Ordered and Net Fulfilled
                                    (Fulfilled − Returns) in the month; and the months with data
   GET  /api/dealer-sales/executive-monthly/export  ?month=&se= — the same, as an .xlsx (a sheet
@@ -141,7 +142,9 @@ class DealerSalesExecutiveMonthlyExport(Resource):
                 return {'success': False, 'msg': f'No sales executive {se} in {rep["month_label"]}.'}, 400
             rep = {**rep, 'sheets': sheets}
         who = f"{se.replace(' ', '_')}_" if se else ''
-        name = f"Sales_Executive_{who}{rep['month_label'].replace(' ', '_')}.xlsx"
+        span = rep['month_label'] if rep.get('single', True) or len(rep['months']) <= 3 else \
+            f"{rep['months'][0]}_to_{rep['months'][-1]}"
+        name = f"Sales_Executive_{who}{span.replace(', ', '_').replace(' ', '_')}.xlsx"
         return send_file(io.BytesIO(exports.executive_monthly_workbook(rep)), as_attachment=True,
                          download_name=name,
                          mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
