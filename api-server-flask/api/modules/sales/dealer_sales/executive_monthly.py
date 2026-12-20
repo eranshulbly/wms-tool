@@ -9,9 +9,11 @@ all values before GST:
                  returns of those orders (whatever month they were returned in). GST is
                  taken off at each product's rate in the SKU master (else the rate its
                  billed lines show in the report, else 5% for a plain dowel and 18% for
-                 the rest). A return finds its order by its Bill No and product, else by
-                 its Bill No alone (the bill's latest order); one whose bill is on no
-                 order line is not taken off Ordered (counted in unlinked_returns).
+                 the rest). A return line finds its order by its Bill No and product;
+                 else (DMS lets one return cite a bill that did not carry the product) by
+                 the dealer's latest invoice of that product on or before the return
+                 date; else it is taken off the month it was returned in (counted in
+                 unlinked_returns).
   Fulfilled      invoiced in the month (Fulfilled_Date), pre-GST (Amount_Without_GST),
                  whatever month the order was placed in.
   Returns        approved sale returns dated in the month (Sale_Return_Date), pre-GST
@@ -112,7 +114,8 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
     beat, seen_at = {}, {}
     vals = defaultdict(lambda: {'ordered': 0.0, 'fulfilled': 0.0, 'returns': 0.0, 'margin': 0.0,
                                 'costed': 0.0, 'uncosted': 0.0, 'ordered_returns': 0.0})
-    order_of_bill_sku, order_of_bill = {}, {}      # the order date a return's bill came from
+    order_of_bill_sku = {}                         # (bill, SKU) -> the order date it was billed from
+    billed_sku = defaultdict(list)                 # (dealer, SKU) -> [(invoice date, order date)]
     cost_from = defaultdict(float)                # 'invoice' / 'standard' / 'none' -> fulfilled value
     orders_to = fulfilled_to = returns_to = None
     for l in lines:
@@ -128,9 +131,12 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
         if b and at >= seen_at.get(name, (date.min, -1)):
             seen_at[name], beat[name] = at, SL.clean_beat(b)
         bill = str(l.get('bill_no') or '').strip().upper()
-        if bill:
-            order_of_bill_sku[(bill, str(l.get('sku_code') or '').strip().upper())] = l['order_date']
-            order_of_bill[bill] = max(order_of_bill.get(bill, l['order_date']), l['order_date'])
+        sku = str(l.get('sku_code') or '').strip().upper()
+        if bill and sku:
+            k = (bill, sku)
+            order_of_bill_sku[k] = max(order_of_bill_sku.get(k, l['order_date']), l['order_date'])
+        if l.get('fulfilled_date') and float(l.get('fulfilled_qty') or 0) > 0 and sku:
+            billed_sku[(name, sku)].append((l['fulfilled_date'], l['order_date']))
         if _in(l['order_date'], months):
             orders_to = max(orders_to or l['order_date'], l['order_date'])
             if str(l.get('order_state') or '').lower() != SL.REJECTED:
@@ -151,17 +157,22 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
     for r in returns:
         if str(r.get('return_state') or '').lower() != APPROVED:
             continue
-        bill = str(r.get('bill_no') or '').strip().upper()
-        ordered_on = (order_of_bill_sku.get((bill, str(r.get('sku_code') or '').strip().upper()))
-                      or order_of_bill.get(bill)) if bill else None
-        in_returns, in_orders = _in(r['return_date'], months), _in(ordered_on, months)
-        if not ordered_on and in_returns:
-            unlinked += float(r.get('taxable_value') or 0)
-        if not in_returns and not in_orders:
-            continue
         oid = str(r.get('outlet_id') or '').strip()
         name = name_of.get(oid) or SL.clean_name(r['outlet_name'])
         if not name:
+            continue
+        bill = str(r.get('bill_no') or '').strip().upper()
+        sku = str(r.get('sku_code') or '').strip().upper()
+        ordered_on = order_of_bill_sku.get((bill, sku)) if bill else None
+        if not ordered_on:
+            earlier = [fo for fo in billed_sku.get((name, sku), ()) if fo[0] <= r['return_date']]
+            ordered_on = max(earlier)[1] if earlier else None
+        if not ordered_on:
+            ordered_on = r['return_date']
+            if _in(ordered_on, months):
+                unlinked += float(r.get('taxable_value') or 0)
+        in_returns, in_orders = _in(r['return_date'], months), _in(ordered_on, months)
+        if not in_returns and not in_orders:
             continue
         if oid:
             ids_of[name].add(oid)
