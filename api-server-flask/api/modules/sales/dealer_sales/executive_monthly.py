@@ -4,8 +4,10 @@
 Per sales executive, each dealer's month — or several months, or all, added together —
 all values before GST:
 
-  Ordered        orders placed in the month (Order_Date), rejected lines left out; the
-                 full order value, lines not yet supplied included, less the approved
+  Ordered        orders placed in the month (Order_Date), rejected lines left out, and
+                 lines of a Fulfilled order that were not supplied at all (the order is
+                 closed, they never will be); the full order value, lines of open orders
+                 not yet supplied included, less the approved
                  returns of those orders (whatever month they were returned in). GST is
                  taken off at each product's rate in the SKU master (else the rate its
                  billed lines show in the report, else 5% for a plain dowel and 18% for
@@ -86,6 +88,17 @@ def period_label(months):
     return ', '.join(f"{calendar.month_abbr[int(m[5:])]} {m[:4]}" for m in ms)
 
 
+FULFILLED = 'fulfilled'
+
+
+def _left_out(line):
+    """Not in Ordered: a rejected line, or one of a Fulfilled (closed) order with nothing
+    supplied."""
+    state = str(line.get('order_state') or '').lower()
+    return state == SL.REJECTED or (state == FULFILLED and not float(line.get('fulfilled_qty') or 0)
+                                    and not float(line.get('fulfilled_amount') or 0))
+
+
 def _rate_factor(line, rates, factors):
     """(1 + GST) for the line's product: SKU master rate, else slab.gst_factor."""
     pct = rates.get(str(line.get('sku_code') or '').strip().upper())
@@ -144,7 +157,7 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
             order_of_bill_sku[k] = max(order_of_bill_sku.get(k, l['order_date']), l['order_date'])
         if _in(l['order_date'], months):
             orders_to = max(orders_to or l['order_date'], l['order_date'])
-            if str(l.get('order_state') or '').lower() != SL.REJECTED:
+            if not _left_out(l):
                 vals[name]['ordered'] += float(l.get('order_amount') or 0) / _rate_factor(l, rates, factors)
         if _in(l.get('fulfilled_date'), months):
             ex = float(l.get('fulfilled_ex_gst') or 0)

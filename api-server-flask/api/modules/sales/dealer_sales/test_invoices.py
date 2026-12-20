@@ -82,3 +82,12 @@ def test_sample_parses():
     with open(_SAMPLE, 'rb') as f:
         inv, warnings, _ = P.parse_invoices(f.read(), _SAMPLE)
     assert inv and not warnings
+
+
+def test_unsupplied_lines_of_a_fulfilled_order_are_not_ordered():
+    lines = [_line(), _line(sku_id='8', sku_code='Z', fulfilled_qty=0, fulfilled_amount=0, fulfilled_ex_gst=0,
+                        fulfilled_date=None, bill_no=''),
+             _line(order_id='2', order_state='placed', sku_code='Z', fulfilled_qty=0, fulfilled_amount=0,
+                   fulfilled_ex_gst=0, fulfilled_date=None, bill_no='')]
+    rep = EM.build(lines, [], [{'se_name': 'S', 'beat_name': 'B1'}], {}, {'X': 18, 'Z': 18}, '2026-11')
+    assert rep['sheets'][0]['dealers'][0]['ordered_gross'] == 200     # the open order's line stays

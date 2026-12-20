@@ -28,6 +28,7 @@ import {
 } from '../../../services/dealerSalesService';
 import { UploadRow } from '../../dms-uploads/DmsFeedUpload';
 import { FEED_DEF, RETURNS_FEED_DEF, feedStatuses } from '../DealerMonthlySales';
+import { DMS_REPORTS } from '../../../ui-component/DmsReportLink';
 import DealerMoves from './DealerMoves';
 
 // Every invoice, cancelled ones marked — Fulfilled comes from it (months without it: the
@@ -35,7 +36,7 @@ import DealerMoves from './DealerMoves';
 const GST_FEED_DEF = {
   feed: 'gst_invoices',
   label: 'GST Secondary Sales Tax Report',
-  hint: 'DMS → GST Secondary Sales Tax Report (GSTSECONDARYSALESTAXREPORT…csv) — invoices for the months to see',
+  report: DMS_REPORTS.gst_invoices,
   accept: '.csv,.xlsx',
   upload: uploadGstInvoices,
   replacedText: 'Invoices already here updated (a cancelled one marked so), new ones added; all others kept.'
@@ -126,7 +127,7 @@ const SalesExecutiveMonthly = () => {
       </Typography>
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
         Each sales executive&apos;s dealers for a month — or several months, or all, added together — all before GST.
-        Net Ordered: orders placed in the months (rejected left out), the full order value, less the approved returns of
+        Net Ordered: orders placed in the months (rejected lines, and unsupplied lines of Fulfilled orders, left out), the full order value, less the approved returns of
         those orders (matched by bill and product, whenever returned). Net Fulfilled: invoiced in them — the Active invoices of
         the GST Secondary Sales Tax Report — less approved sale returns dated in them. Dealers go to the executive who owns
         their beat in Executive Beats.

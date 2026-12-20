@@ -119,7 +119,8 @@ def executive_monthly_workbook(rep):
     ordered, net = f'{mon}Net Ordered (Ordered − Returns)', f'{mon}Net Fulfilled (Fulfilled − Returns)'
     notes = [
         'Notes:',
-        f"{ordered}: orders placed {span} (order date), excluding rejected orders; "
+        f"{ordered}: orders placed {span} (order date), excluding rejected lines and lines of Fulfilled orders "
+        "that were not supplied at all; "
         "full order value incl. lines not yet supplied, less the approved sale returns of those orders (matched by "
         "bill no and product, whatever month they were returned in; goods invoiced without an order are not taken "
         "off). GST removed at each product's rate from the SKU master.",

@@ -27,6 +27,13 @@ export const DMS_REPORTS = {
     url: 'https://reports.bizom.in/reports/view/21046',
     range: 'Last 30 Days',
   },
+  // Uploads merge (invoices in the file updated, a cancelled one marked so, others kept),
+  // so 30 days is enough.
+  gst_invoices: {
+    path: 'DMS → Analytics → GST Secondary Sales Tax Report',
+    url: 'https://reports.bizom.in/reports/view/3909',
+    range: 'Last 30 Days',
+  },
   // Uploads merge (orders in the file updated, others kept), so 30 days is enough.
   primary_orders: {
     path: 'DMS → Analytics → Primary Standard Order Report with SKU Details',
