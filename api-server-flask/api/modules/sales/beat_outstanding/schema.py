@@ -11,6 +11,9 @@ with the file's Active outlets).
   bo_upload_log    one row per upload, for "last uploaded"
   bo_exec_beat     every beat each executive owns, kept by hand on the page (not an
                    upload) — the dealers on the executive's cash-discount sheet
+  bo_dealer_exec   a dealer (Outlet Id) given to another executive than its beat's owner,
+                   set by hand; kept through Outlet Master and User Beats uploads. Read
+                   by Sales Executive Monthly and Dealer Payments.
 
 A Tally party is placed on a beat by name: `name_key` (see parser.name_key) on both
 sides. The Outlet Master's Beat_ID is the same id the beat plan carries, so beat_id is
@@ -140,3 +143,18 @@ def ensure_outlet_gstin():
             "ALTER TABLE bo_outlet ADD COLUMN outlet_category VARCHAR(64) NOT NULL DEFAULT '' "
             "AFTER gstin", fetch=False)
     _GSTIN_READY = True
+
+
+register_table("bo_dealer_exec", """
+CREATE TABLE IF NOT EXISTS bo_dealer_exec (
+    id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    company_id    INT NOT NULL,
+    outlet_id     VARCHAR(64)  NOT NULL,
+    outlet_name   VARCHAR(255) NOT NULL DEFAULT '',
+    se_name       VARCHAR(255) NOT NULL,
+    updated_by    VARCHAR(100) NOT NULL DEFAULT '',
+    updated_on    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_bo_dealer_exec (company_id, outlet_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+""", order=114)

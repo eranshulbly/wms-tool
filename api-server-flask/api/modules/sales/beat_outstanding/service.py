@@ -206,6 +206,57 @@ def save_exec_beats(company_id, rows, user):
                          for b in unknown]}
 
 
+# ── a dealer moved to another executive (kept by hand) ───────────────────────
+
+def dealer_execs(company_id):
+    """Every dealer given by hand to an executive other than its beat's owner: outlet_id,
+    its name and beat now (Outlet Master), se_name, who set it and when."""
+    rows = mysql_manager.execute_query(
+        'SELECT outlet_id, outlet_name, se_name, updated_by, updated_on FROM bo_dealer_exec '
+        'WHERE company_id = %s ORDER BY outlet_name', (company_id,)) or []
+    now = {str(r['outlet_id']): r for r in mysql_manager.execute_query(
+        "SELECT outlet_id, outlet_name, beat_name FROM bo_outlet WHERE company_id = %s AND outlet_id <> ''",
+        (company_id,)) or []}
+    return [{'outlet_id': str(r['outlet_id']),
+             'outlet_name': (now.get(str(r['outlet_id'])) or {}).get('outlet_name') or r['outlet_name'],
+             'beat_name': (now.get(str(r['outlet_id'])) or {}).get('beat_name') or '',
+             'se_name': r['se_name'], 'updated_by': r['updated_by'] or '',
+             'updated_on': r['updated_on'].isoformat() + 'Z' if r['updated_on'] else None} for r in rows]
+
+
+def dealer_exec_map(company_id):
+    """{outlet_id: se_name} — what the reports read."""
+    return {r['outlet_id']: r['se_name'] for r in dealer_execs(company_id)}
+
+
+def set_dealer_exec(company_id, outlet_id, se_name, user):
+    """Give the dealer (an Outlet Master Outlet Id) to `se_name`, one of Executive Beats'
+    executives; None / '' removes it, so its beat's owner has it again."""
+    oid = str(outlet_id or '').strip()
+    if not oid:
+        raise BeatOutstandingError('Choose the dealer.')
+    se = ' '.join(str(se_name or '').split())
+    if not se:
+        mysql_manager.execute_query('DELETE FROM bo_dealer_exec WHERE company_id = %s AND outlet_id = %s',
+                                    (company_id, oid), fetch=False)
+        return
+    outlet = (mysql_manager.execute_query(
+        'SELECT outlet_name FROM bo_outlet WHERE company_id = %s AND outlet_id = %s LIMIT 1',
+        (company_id, oid)) or [None])[0]
+    if not outlet:
+        raise BeatOutstandingError(f'Outlet {oid} is not in the Outlet Master.')
+    known = {r['se_name'] for r in exec_beats(company_id)}
+    match = next((k for k in known if k.casefold() == se.casefold()), None)
+    if not match:
+        raise BeatOutstandingError(f'{se} is not in Executive Beats.')
+    mysql_manager.execute_query(
+        """INSERT INTO bo_dealer_exec (company_id, outlet_id, outlet_name, se_name, updated_by, updated_on)
+           VALUES (%s, %s, %s, %s, %s, %s)
+           ON DUPLICATE KEY UPDATE outlet_name = VALUES(outlet_name), se_name = VALUES(se_name),
+                                   updated_by = VALUES(updated_by), updated_on = VALUES(updated_on)""",
+        (company_id, oid, outlet['outlet_name'][:255], match, (user or '')[:100], datetime.utcnow()), fetch=False)
+
+
 # ── report ───────────────────────────────────────────────────────────────────
 
 def _load(company_id):

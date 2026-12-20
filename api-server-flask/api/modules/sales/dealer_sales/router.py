@@ -17,6 +17,10 @@ report was last uploaded and upload it (on Order Fulfilment, which reads it).
                                    (Fulfilled − Returns) in the month; and the months with data
   GET  /api/dealer-sales/executive-monthly/export  ?month=&se= — the same, as an .xlsx (a sheet
                                    per executive, and Unassigned; se: that executive's only)
+  GET  /api/dealer-sales/dealer-executives  dealers given by hand to another executive than their
+                                   beat's owner; the executives; the Outlet Master's dealers
+  PUT  /api/dealer-sales/dealer-executives  {outlet_id, se_name} — se_name null/'' removes it.
+                                   Read by Sales Executive Monthly and Dealer Payments.
 """
 
 import io
@@ -125,6 +129,37 @@ class DealerSalesExecutiveMonthly(Resource):
     @_guard
     def get(self, current_user):
         return {'success': True, **svc.executive_monthly(svc.ebco_company_id(), request.args.get('month') or None)}, 200
+
+
+def _dealer_execs_page(cid):
+    from api.modules.sales.beat_outstanding import service as bo
+    from api.shared.db_manager import mysql_manager
+    outlets = mysql_manager.execute_query(
+        "SELECT outlet_id, outlet_name, beat_name FROM bo_outlet WHERE company_id = %s AND outlet_id <> '' "
+        'ORDER BY outlet_name', (cid,)) or []
+    return {'rows': bo.dealer_execs(cid),
+            'executives': sorted({r['se_name'] for r in bo.exec_beats(cid)}, key=str.casefold),
+            'outlets': [{'outlet_id': str(o['outlet_id']), 'outlet_name': o['outlet_name'],
+                         'beat_name': o['beat_name'] or ''} for o in outlets]}
+
+
+@rest_api.route(f'{BASE}/dealer-executives')
+class DealerSalesDealerExecutives(Resource):
+    @_guard
+    def get(self, current_user):
+        return {'success': True, **_dealer_execs_page(svc.ebco_company_id())}, 200
+
+    @_guard
+    def put(self, current_user):
+        from api.modules.sales.beat_outstanding import service as bo
+        body = request.get_json(silent=True) or {}
+        cid = svc.ebco_company_id()
+        try:
+            bo.set_dealer_exec(cid, body.get('outlet_id'), body.get('se_name'),
+                               getattr(current_user, 'email', '') or '')
+        except bo.BeatOutstandingError as e:
+            return {'success': False, 'msg': str(e)}, 400
+        return {'success': True, **_dealer_execs_page(cid)}, 200
 
 
 @rest_api.route(f'{BASE}/executive-monthly/export')

@@ -23,6 +23,7 @@ import { IconDownload } from '@tabler/icons';
 import { exportExecutiveMonthly, getDealerSalesStatus, getExecutiveMonthly } from '../../../services/dealerSalesService';
 import { UploadRow } from '../../dms-uploads/DmsFeedUpload';
 import { FEED_DEF, RETURNS_FEED_DEF, feedStatuses } from '../DealerMonthlySales';
+import DealerMoves from './DealerMoves';
 
 // Analytics → Sales Executive Monthly (Ebco; in Target Tracker's place). Per sales
 // executive, each dealer's month (or several months, or all, added together) before GST: Net Ordered (by order date,
@@ -315,7 +316,14 @@ const SalesExecutiveMonthly = () => {
                     <TableBody>
                       {dealers.map((d) => (
                         <TableRow key={d.dealer} hover>
-                          <TableCell>{d.dealer}</TableCell>
+                          <TableCell>
+                            {d.dealer}
+                            {d.moved && (
+                              <Typography component="span" variant="caption" color="primary" sx={{ ml: 1 }}>
+                                moved
+                              </Typography>
+                            )}
+                          </TableCell>
                           <TableCell>{d.beat || '—'}</TableCell>
                           {AMOUNTS.map((a) => (
                             <Amount key={a.key} value={d[a.key]} pct={a.pct} bold={a.key === 'net'} />
@@ -337,6 +345,7 @@ const SalesExecutiveMonthly = () => {
               </Box>
             )}
           </Paper>
+          <DealerMoves onChanged={() => load(month)} />
         </>
       )}
     </Box>

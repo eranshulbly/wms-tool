@@ -308,7 +308,7 @@ def executive_monthly(company_id, month=None):
     rates = {r['sku_code'].strip().upper(): float(r['gst_pct']) for r in master if r['gst_pct'] and r['gst_pct'] > 0}
     return {'months': [{'month': m, 'label': EM.month_label(m)} for m in months],
             'report': EM.build(lines, returns, bo.exec_beats(company_id), outlet_beats, rates, chosen,
-                               _unit_costs(company_id, master))}
+                               _unit_costs(company_id, master), bo.dealer_exec_map(company_id))}
 
 
 def _unit_costs(company_id, master):

@@ -11,6 +11,9 @@ list, edited from either tab). A dealer is placed on a beat, then handed to whoe
   2. by town — otherwise, when every outlet in the dealer's town is on beats one executive
      owns, the dealer is that executive's. A town split between executives is not guessed.
 
+A dealer found by name on an outlet given by hand to another executive (Beat Outstanding's
+bo_dealer_exec) goes to that executive instead of its beat's owner.
+
 Everything else is unassigned, with the reason. No fuzzy matching: a near miss would send
 one dealer's dues to another executive.
 """
@@ -37,13 +40,15 @@ def _names(dealer):
     return out
 
 
-def assign(dealers, outlets, exec_beats):
+def assign(dealers, outlets, exec_beats, dealer_execs=None):
     """({dealer_id: placement}, {dealer_id: reason}).
 
     placement = {'executives': [se_name, …], 'beat_name', 'how': BY_NAME | BY_TOWN}. A beat
     two executives own puts the dealer in both their files. `outlets` rows carry outlet_name,
-    beat_id, beat_name and city; `exec_beats` rows se_name and beat_name.
+    beat_id, beat_name and city (and outlet_id); `exec_beats` rows se_name and beat_name;
+    `dealer_execs` {outlet_id: se_name}, outlets given by hand to another executive.
     """
+    dealer_execs = dealer_execs or {}
     owners = defaultdict(list)                    # beat name key -> executives, in list order
     for e in exec_beats:
         k = name_key(e['beat_name'])
@@ -73,8 +78,10 @@ def assign(dealers, outlets, exec_beats):
             in_town = {i: o for i, o in found.items() if town and name_key(o.get('city')) == town}
             found = in_town if len(in_town) == 1 else found
         if len(found) == 1:
-            beat = next(iter(found.values()))['beat_name']
-            execs = owners.get(name_key(beat))
+            o = next(iter(found.values()))
+            beat = o['beat_name']
+            moved = dealer_execs.get(str(o.get('outlet_id') or ''))
+            execs = [moved] if moved else owners.get(name_key(beat))
             if execs:
                 placed[d['dealer_id']] = {'executives': list(execs), 'beat_name': beat, 'how': BY_NAME}
             else:

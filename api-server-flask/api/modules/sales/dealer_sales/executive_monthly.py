@@ -25,8 +25,9 @@ all values before GST:
 
 A dealer is its cleaned name (one dealer can have several DMS outlet ids, as on the Dealer
 Slab Tracker). It is placed on the latest beat its order lines carry, else on its beat in
-the Outlet Master, and goes to the executive who owns that beat in Executive Beats. A
-dealer on no owned beat goes to Unassigned. A return finds its dealer by outlet id, else
+the Outlet Master, and goes to the executive who owns that beat in Executive Beats —
+unless one of its outlet ids has been given by hand to another executive (dealer_execs),
+who then has it. A dealer on no owned beat goes to Unassigned. A return finds its dealer by outlet id, else
 by name.
 """
 
@@ -87,7 +88,7 @@ def _rate_factor(line, rates, factors):
     return SL.gst_factor(line, factors)[0]
 
 
-def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None):
+def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, dealer_execs=None):
     """The report for `months` (['2026-11', '2026-12'], or one), added together.
 
     lines    ds_order_line rows: order_id, order_date, order_state, outlet_id, outlet_name,
@@ -99,8 +100,10 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None):
     outlet_beats {outlet_id: beat_name} (Outlet Master)
     rates        {SKU CODE: GST %} (SKU master)
     costs        {SKU CODE: (cost per unit, 'invoice' | 'standard')} — our cost, for Margin
+    dealer_execs {outlet_id: se_name} — dealers given by hand to another executive
     """
     costs = costs or {}
+    dealer_execs = dealer_execs or {}
     months = sorted(set([months] if isinstance(months, str) else months))
     factors = SL.gst_factors(lines)
     owners, clashes = SL.beat_owners(exec_beats)
@@ -180,8 +183,9 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None):
             continue
         b = beat.get(name) or next((SL.clean_beat(outlet_beats[i]) for i in sorted(ids_of[name])
                                     if outlet_beats.get(i)), '')
-        se = owners.get(b.casefold()) if b else None
-        groups[se or UNASSIGNED].append({'dealer': name, 'beat': b, **row})
+        moved = next((dealer_execs[i] for i in sorted(ids_of[name]) if i in dealer_execs), None)
+        se = moved or (owners.get(b.casefold()) if b else None)
+        groups[se or UNASSIGNED].append({'dealer': name, 'beat': b, 'moved': bool(moved), **row})
 
     def total(rows, key):
         return round(sum(r[key] for r in rows), 2)

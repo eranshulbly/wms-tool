@@ -699,7 +699,7 @@ def exec_beats(company_id):
 def _outlets(company_id):
     """The DMS Outlet Master, as Beat Outstanding stores it (read only)."""
     return mysql_manager.execute_query(
-        'SELECT outlet_name, beat_id, beat_name, city FROM bo_outlet WHERE company_id = %s',
+        'SELECT outlet_id, outlet_name, beat_id, beat_name, city FROM bo_outlet WHERE company_id = %s',
         (company_id,)) or []
 
 
@@ -752,7 +752,8 @@ def _beats(company_id, inputs):
         raise DealerPaymentsError('No DMS Outlet Master yet — it is uploaded under Beat Outstanding.')
     ids = dealers_in_file(**{k: inputs[k] for k in ('dealers', 'bills', 'payments', 'cheques', 'cleared')})
     shown = [d for d in inputs['dealers'] if d['dealer_id'] in ids]
-    placed, unassigned = B.assign(shown, outlets, rows)
+    from api.modules.sales.beat_outstanding import service as bo
+    placed, unassigned = B.assign(shown, outlets, rows, bo.dealer_exec_map(company_id))
     execs = B.executives(rows)
     todays, _latest = _todays_beats(company_id, inputs['today'])
     day = {se: todays.get(' '.join(se.split()).casefold(), []) for se in execs}
@@ -778,7 +779,9 @@ def warning_dealers(company_id, today=None, read_cheques=False):
     placed, unassigned, note = {}, {}, ''
     rows, outlets = exec_beats(company_id), _outlets(company_id)
     if rows and outlets:
-        placed, unassigned = B.assign([by_id[w['dealer_id']] for w in found], outlets, rows)
+        from api.modules.sales.beat_outstanding import service as bo
+        placed, unassigned = B.assign([by_id[w['dealer_id']] for w in found], outlets, rows,
+                                      bo.dealer_exec_map(company_id))
     else:
         note = ('No executive has beats yet (Dealer Payments → Executive Beats).' if not rows
                 else 'No DMS Outlet Master yet (uploaded under Beat Outstanding).')

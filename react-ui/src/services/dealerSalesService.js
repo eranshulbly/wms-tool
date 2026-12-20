@@ -71,3 +71,11 @@ export const exportExecutiveMonthly = (month, se) =>
     a.remove();
     window.URL.revokeObjectURL(href);
   });
+
+// Dealers given by hand to another executive than their beat's owner (Sales Executive
+// Monthly and Dealer Payments read them), the executives, and the Outlet Master's dealers.
+export const getDealerExecutives = () => data(api.get('dealer-sales/dealer-executives'));
+
+// seName: an executive, or null to remove it (the beat's owner has the dealer again)
+export const setDealerExecutive = (outletId, seName) =>
+  data(api.put('dealer-sales/dealer-executives', { outlet_id: outletId, se_name: seName }));
