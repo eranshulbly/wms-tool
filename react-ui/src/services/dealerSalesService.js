@@ -32,11 +32,12 @@ export const uploadSaleReturns = (feed, file) => {
 
 // Dealer Slab Tracker: each dealer's pre-GST order value in the scheme months against the
 // slabs, one sheet per salesperson (Executive Beats) and Unmapped, with the run report.
-export const getSlabReport = () => data(api.get('dealer-sales/slab'));
+// asOf: a scheme month ('2026-11') to see where dealers stood at its end; none for the latest.
+export const getSlabReport = (asOf) => data(api.get('dealer-sales/slab', { params: asOf ? { as_of: asOf } : {} }));
 
 // The same as an .xlsx (a sheet per salesperson, and Unmapped), saved in the browser.
-export const exportSlabReport = () =>
-  api.get('dealer-sales/slab/export', { responseType: 'blob' }).then((res) => {
+export const exportSlabReport = (asOf) =>
+  api.get('dealer-sales/slab/export', { responseType: 'blob', params: asOf ? { as_of: asOf } : {} }).then((res) => {
     const disposition = res.headers['content-disposition'] || '';
     const match = /filename[^;=\n]*=(?:"?)([^";\n]*)/.exec(disposition);
     const href = window.URL.createObjectURL(res.data);

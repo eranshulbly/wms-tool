@@ -9,6 +9,7 @@ import {
   Chip,
   CircularProgress,
   Grid,
+  MenuItem,
   Paper,
   Tab,
   Table,
@@ -31,6 +32,12 @@ import { FEED_DEF, RETURNS_FEED_DEF, feedStatuses } from '../dealerSalesFeeds';
 // out) against the slab scheme, one tab per salesperson — the beats they own in Executive
 // Beats — and one for Unmapped. Rules: api/modules/sales/dealer_sales/slab.py.
 
+const AS_OF = [
+  { value: '', label: 'Latest' },
+  { value: '2026-11', label: 'End of November' },
+  { value: '2026-12', label: 'End of December' },
+  { value: '2027-01', label: 'End of January' },
+];
 const STATUS_COLOR = { Achieved: 'success', 'On track': 'info', Missed: 'error' };
 const SLAB_KEYS = ['5L', '7.5L', '10L', '25L'];
 
@@ -186,18 +193,19 @@ const SlabTracker = () => {
   const [tab, setTab] = useState(0);
   const [search, setSearch] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [asOf, setAsOf] = useState('');
 
   const load = useCallback(() => {
     setLoading(true);
     setError('');
-    Promise.all([getSlabReport(), getDealerSalesStatus()])
+    Promise.all([getSlabReport(asOf), getDealerSalesStatus()])
       .then(([r, s]) => {
         setRep(r);
         setFeeds(s.feeds || []);
       })
       .catch((e) => setError(errMsg(e, 'Could not load the tracker.')))
       .finally(() => setLoading(false));
-  }, []);
+  }, [asOf]);
 
   useEffect(() => {
     load();
@@ -206,7 +214,7 @@ const SlabTracker = () => {
   const doExport = () => {
     setExporting(true);
     setError('');
-    exportSlabReport()
+    exportSlabReport(asOf)
       .catch(() => setError('Could not download the Excel.'))
       .finally(() => setExporting(false));
   };
@@ -227,13 +235,16 @@ const SlabTracker = () => {
     ...(sheet?.unmapped ? ['District', 'Employee Name'] : []),
     'Nov Order Value',
     ...SLAB_KEYS.map((k) => `Nov Shortfall to ${k}`),
-    'Qualified Slab',
+    'Slab',
+    'Qualified In',
     'Dec Order Value',
-    'Dec Target (30%)',
-    'Dec Shortfall',
+    'Nov + Dec Value',
+    'Target by Dec (60%)',
+    'Shortfall by Dec',
     'Jan Order Value',
-    'Jan Target (40%)',
-    'Jan Shortfall',
+    'Nov to Jan Value',
+    'Target by Jan (100%)',
+    'Shortfall by Jan',
     'Scheme Status',
   ];
 
@@ -244,8 +255,10 @@ const SlabTracker = () => {
       </Typography>
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
         Each dealer&apos;s order value before GST, by order date (rejected orders left out), against the slabs of ₹5L, ₹7.5L,
-        ₹10L and ₹25L. November orders of 30% of a slab qualify the dealer for it (the highest one reached); December must
-        then reach 30% of that slab and January 40%. Dealers are on their latest beat, and each beat on the salesperson who
+        ₹10L and ₹25L: 30% of a slab ordered by the end of November, 60% by the end of December and 100% by the end of
+        January, on the orders so far — what a dealer orders over one month&apos;s share counts towards the next. A dealer
+        qualifies at whichever of these it first reaches, and is tracked at the highest slab it is on course for; one that
+        falls short at a checkpoint drops to the slab it did reach there, and may still qualify later. Dealers are on their latest beat, and each beat on the salesperson who
         owns it in Executive Beats.
       </Typography>
 
@@ -268,6 +281,20 @@ const SlabTracker = () => {
       {rep && !loading && (
         <>
           <Box display="flex" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 2 }}>
+            <TextField
+              select
+              size="small"
+              label="As at"
+              value={asOf}
+              onChange={(e) => setAsOf(e.target.value)}
+              sx={{ minWidth: 180, mr: 1 }}
+            >
+              {AS_OF.map((o) => (
+                <MenuItem key={o.value} value={o.value}>
+                  {o.label}
+                </MenuItem>
+              ))}
+            </TextField>
             <Typography variant="body2" color="textSecondary">
               Orders up to {dateLabel(rep.latest_order_date)} ·{' '}
               {months.map((m) => `${m.label} ${Math.round(m.share * 100)}%${m.finished ? ' (over)' : ''}`).join(' · ')}
@@ -317,7 +344,7 @@ const SlabTracker = () => {
                         {head.map((h, i) => (
                           <TableCell
                             key={h}
-                            align={i < (sheet.unmapped ? 4 : 2) || h === 'Qualified Slab' || h === 'Scheme Status' ? 'left' : 'right'}
+                            align={i < (sheet.unmapped ? 4 : 2) || ['Slab', 'Qualified In', 'Scheme Status'].includes(h) ? 'left' : 'right'}
                             sx={{ fontWeight: 600, bgcolor: '#fff', whiteSpace: 'nowrap' }}
                           >
                             {h}
@@ -347,18 +374,21 @@ const SlabTracker = () => {
                           <TableCell sx={{ fontWeight: d.slab ? 600 : 400, color: d.slab ? undefined : 'text.secondary' }}>
                             {d.slab_label}
                           </TableCell>
+                          <TableCell>{d.qualified_in || '—'}</TableCell>
                           <TableCell align="right">{money(d.dec)}</TableCell>
+                          <TableCell align="right">{money(d.to_dec)}</TableCell>
                           <TableCell align="right">{money(d.dec_target)}</TableCell>
                           <TableCell align="right" sx={{ color: d.dec_short ? 'error.main' : undefined }}>
                             {money(d.dec_short)}
                           </TableCell>
                           <TableCell align="right">{money(d.jan)}</TableCell>
+                          <TableCell align="right">{money(d.to_jan)}</TableCell>
                           <TableCell align="right">{money(d.jan_target)}</TableCell>
                           <TableCell align="right" sx={{ color: d.jan_short ? 'error.main' : undefined }}>
                             {money(d.jan_short)}
                           </TableCell>
                           <TableCell>
-                            {d.status && <Chip size="small" label={d.status} color={STATUS_COLOR[d.status] || 'default'} />}
+                            {d.status && <Chip size="small" label={d.status} color={STATUS_COLOR[d.status.split(' (')[0]] || 'default'} />}
                           </TableCell>
                         </TableRow>
                       ))}

@@ -39,11 +39,11 @@ def _columns(unmapped):
     cols += [('Nov Order Value', lambda r: r['nov'], 14)]
     cols += [(f'Nov Shortfall to {lbl}', (lambda k: lambda r: r['nov_short'][k])(lbl), 13)
              for lbl in (SL.SLAB_LABELS[s] for s in SL.SLABS)]
-    cols += [('Qualified Slab', lambda r: r['slab_label'], 13),
-             ('Dec Order Value', lambda r: r['dec'], 14), ('Dec Target (30%)', lambda r: r['dec_target'], 14),
-             ('Dec Shortfall', lambda r: r['dec_short'], 13),
-             ('Jan Order Value', lambda r: r['jan'], 14), ('Jan Target (40%)', lambda r: r['jan_target'], 14),
-             ('Jan Shortfall', lambda r: r['jan_short'], 13), ('Scheme Status', lambda r: r['status'], 13)]
+    cols += [('Slab', lambda r: r['slab_label'], 13), ('Qualified In', lambda r: r['qualified_in'], 11),
+             ('Dec Order Value', lambda r: r['dec'], 14), ('Nov + Dec Value', lambda r: r['to_dec'], 14),
+             ('Target by Dec (60%)', lambda r: r['dec_target'], 14), ('Shortfall by Dec', lambda r: r['dec_short'], 13),
+             ('Jan Order Value', lambda r: r['jan'], 14), ('Nov to Jan Value', lambda r: r['to_jan'], 14),
+             ('Target by Jan (100%)', lambda r: r['jan_target'], 14), ('Shortfall by Jan', lambda r: r['jan_short'], 13), ('Scheme Status', lambda r: r['status'], 13)]
     return cols
 
 

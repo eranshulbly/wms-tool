@@ -107,15 +107,16 @@ class DealerSalesInvoicesUpload(Resource):
 class DealerSalesSlab(Resource):
     @_guard
     def get(self, current_user):
-        return {'success': True, **svc.slab_report(svc.ebco_company_id())}, 200
+        return {'success': True, **svc.slab_report(svc.ebco_company_id(), request.args.get('as_of'))}, 200
 
 
 @rest_api.route(f'{BASE}/slab/export')
 class DealerSalesSlabExport(Resource):
     @_guard
     def get(self, current_user):
-        rep = svc.slab_report(svc.ebco_company_id())
-        name = f"Dealer_Slab_Tracker_{rep['latest_order_date'] or 'empty'}.xlsx"
+        rep = svc.slab_report(svc.ebco_company_id(), request.args.get('as_of'))
+        upto = f"end_{rep['as_of']}" if rep['as_of'] else rep['latest_order_date'] or 'empty'
+        name = f"Dealer_Slab_Tracker_{upto}.xlsx"
         return send_file(io.BytesIO(exports.slab_workbook(rep)), as_attachment=True, download_name=name,
                          mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 

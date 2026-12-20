@@ -165,7 +165,7 @@ def feed_status(company_id):
 
 # ── Dealer Slab Tracker ──────────────────────────────────────────────────────
 
-def slab_report(company_id):
+def slab_report(company_id, as_of=None):
     """Every dealer's pre-GST order value in the scheme months against the slabs, one
     sheet per salesperson (Executive Beats) and one for Unmapped — sales/dealer_sales/slab.py."""
     from api.modules.sales.dealer_sales import slab as SL
@@ -175,7 +175,9 @@ def slab_report(company_id):
         """SELECT order_id, order_date, order_state, outlet_name, beat, district, employee, sku_id,
                   sku_name, order_amount, fulfilled_amount, fulfilled_ex_gst
            FROM ds_order_line WHERE company_id = %s""", (company_id,)) or []
-    return SL.build(lines, bo.exec_beats(company_id))
+    if as_of not in {m for m, _ in SL.MONTHS}:
+        as_of = None
+    return SL.build(lines, bo.exec_beats(company_id), as_of=as_of)
 
 
 def executive_monthly(company_id, month=None):

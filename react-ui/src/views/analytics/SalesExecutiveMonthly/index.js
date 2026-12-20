@@ -52,8 +52,6 @@ const GST_FEED_DEF = {
 
 const nf = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
 const money = (v) => (v === null || v === undefined ? '' : `₹${nf.format(v)}`);
-const dateLabel = (iso) =>
-  iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 const errMsg = (e, fallback) => e?.response?.data?.msg || fallback;
 
 const AMOUNTS = [
@@ -258,10 +256,6 @@ const SalesExecutiveMonthly = () => {
                 <TextField {...params} label="Dealer" placeholder="All dealers" InputLabelProps={{ shrink: true }} />
               )}
             />
-            <Typography variant="body2" color="textSecondary">
-              Orders up to {dateLabel(rep.orders_through)} · invoices up to {dateLabel(rep.fulfilled_through)} · returns up to{' '}
-              {dateLabel(rep.returns_through)}
-            </Typography>
             <Button
               variant="outlined"
               size="small"

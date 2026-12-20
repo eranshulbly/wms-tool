@@ -41,19 +41,35 @@ def test_gst_factor_is_the_skus_billed_median_else_dowel_5_else_18():
     assert S.gst_factor({'sku_id': '9', 'sku_name': 'Hinge'}, f) == (1.18, True)
 
 
-def test_qualified_slab_is_the_highest_reached():
-    assert S.qualified_slab(149999) is None
-    assert S.qualified_slab(150000) == 500000
-    assert S.qualified_slab(300000) == 1000000
-    assert S.qualified_slab(800000) == 2500000
+def test_slab_reached_is_the_highest_share_reached():
+    assert S.slab_reached(149999, 0.30) is None
+    assert S.slab_reached(150000, 0.30) == 500000
+    assert S.slab_reached(300000, 0.30) == 1000000
+    assert S.slab_reached(450000, 0.60) == 750000
+    assert S.slab_reached(800000, 0.30) == 2500000
 
 
-def test_status_by_months_finished():
-    assert S.status(500000, 0, 0, date(2026, 12, 15)) == S.ON_TRACK
-    assert S.status(500000, 10, 0, date(2027, 1, 5)) == S.MISSED          # December over, short
-    assert S.status(500000, 0, 50, date(2027, 1, 20)) == S.ON_TRACK       # January still running
-    assert S.status(500000, 0, 0, date(2027, 2, 1)) == S.ACHIEVED
-    assert S.status(None, 0, 0, date(2027, 2, 1)) == ''
+def _row(nov, dec, jan, latest):
+    return S.dealer_row('X', {S.NOV: nov, S.DEC: dec, S.JAN: jan}, {}, latest)
+
+
+def test_a_dealer_short_in_november_qualifies_in_december_or_january():
+    r = _row(100000, 0, 0, date(2026, 12, 5))                  # Nov over, 20% of 5L: not yet
+    assert (r['slab_label'], r['status']) == (S.NOT_QUALIFIED, '')
+    r = _row(100000, 200000, 0, date(2026, 12, 20))            # 300,000 by Dec = 60% of 5L
+    assert (r['slab_label'], r['qualified_in'], r['status']) == ('5L', 'Dec', S.ON_TRACK)
+    r = _row(100000, 100000, 300000, date(2027, 2, 1))         # 500,000 by Jan = 100% of 5L
+    assert (r['slab_label'], r['qualified_in'], r['status']) == ('5L', 'Jan', S.ACHIEVED)
+
+
+def test_a_dealer_short_at_a_checkpoint_drops_to_the_slab_it_reached():
+    r = _row(300000, 0, 0, date(2026, 12, 20))                 # Nov: 10L, December still running
+    assert (r['slab_label'], r['qualified_in'], r['status']) == ('10L', 'Nov', S.ON_TRACK)
+    r = _row(300000, 160000, 0, date(2027, 1, 5))              # 460,000 by Dec: 60% of 7.5L, not 10L
+    assert (r['slab_label'], r['was_slab'], r['status']) == ('7.5L', '10L', 'On track (was 10L)')
+    assert (r['dec_target'], r['dec_short'], r['jan_target']) == (450000.0, 0.0, 750000.0)
+    r = _row(300000, 0, 0, date(2027, 2, 1))                   # reached nothing by Jan
+    assert (r['slab_label'], r['status']) == (S.NOT_QUALIFIED, 'Missed (was 10L)')
 
 
 def test_build_counts_orders_pre_gst_by_order_month_and_maps_by_latest_beat():
@@ -77,7 +93,8 @@ def test_build_counts_orders_pre_gst_by_order_month_and_maps_by_latest_beat():
     g = sheets['Kamlesh Kumar']['dealers'][0]
     assert (g['dealer'], g['beat'], g['district']) == ('GANPATI PLYWOOD', 'Bareilly', 'BAREILLY')
     assert (g['nov'], g['dec'], g['slab_label']) == (150000.0, 50000.0, '5L')
-    assert (g['dec_target'], g['dec_short'], g['jan_target']) == (150000.0, 100000.0, 200000.0)
+    # cumulative: Nov + Dec 200,000 against 60% of 5L
+    assert (g['to_dec'], g['dec_target'], g['dec_short'], g['jan_target']) == (200000.0, 300000.0, 100000.0, 500000.0)
     assert g['status'] == S.ON_TRACK                     # December still running on 2 Dec
     assert sheets['Arun Dixit']['count'] == 0
     assert [d['dealer'] for d in sheets[S.UNMAPPED]['dealers']] == ['K R M']
@@ -96,6 +113,21 @@ def test_a_dealer_with_only_rejected_lines_is_reported():
     assert all(s['count'] == 0 for s in r['sheets'])
 
 
+def test_as_of_a_month_shows_where_dealers_stood_at_its_end():
+    lines = [_l('10', date(2026, 11, 3), 'Ganpati Plywood', 118000),     # 100,000 pre-GST in Nov
+             _l('11', date(2026, 12, 3), 'Ganpati Plywood', 236000),     # 200,000 in Dec
+             _l('12', date(2026, 12, 20), 'K R M', 11800)]
+    nov = S.build(lines, EB, as_of=S.NOV)
+    (g,) = [d for s in nov['sheets'] for d in s['dealers'] if d['dealer'] == 'GANPATI PLYWOOD']
+    assert (g['nov'], g['dec'], g['slab_label']) == (100000, 0, S.NOT_QUALIFIED)
+    assert nov['latest_order_date'] == '2026-11-03' and nov['as_of'] == S.NOV
+    assert [m['finished'] for m in nov['months']] == [True, False, False]
+    assert not any(d['dealer'] == 'K R M' for s in nov['sheets'] for d in s['dealers'])
+    now = S.build(lines, EB)
+    (g,) = [d for s in now['sheets'] for d in s['dealers'] if d['dealer'] == 'GANPATI PLYWOOD']
+    assert (g['slab_label'], g['qualified_in'], now['as_of']) == ('5L', 'Dec', None)
+
+
 def test_workbook_layout():
     from openpyxl import load_workbook
     from api.modules.sales.dealer_sales import exports as X
@@ -107,13 +139,13 @@ def test_workbook_layout():
     assert [ws.cell(row=i, column=1).value for i in range(1, 6)] == [
         'User', 'Nov order value (₹, pre-GST)', 'Dec order value (₹, pre-GST)', 'Jan order value (₹, pre-GST)', 'Dealers']
     assert [ws['B1'].value, ws['B2'].value, ws['B5'].value] == ['Arun Dixit', 150000, 1]
-    assert [c.value for c in ws[7]][:9] == ['Dealer', 'Beat', 'Nov Order Value', 'Nov Shortfall to 5L',
+    assert [c.value for c in ws[7]][:10] == ['Dealer', 'Beat', 'Nov Order Value', 'Nov Shortfall to 5L',
                                            'Nov Shortfall to 7.5L', 'Nov Shortfall to 10L', 'Nov Shortfall to 25L',
-                                           'Qualified Slab', 'Dec Order Value']
+                                           'Slab', 'Qualified In', 'Dec Order Value']
     assert [c.value for c in ws[8]][:3] == ['GANPATI PLYWOOD', 'Agra', 150000]
     un = wb['Unmapped']
     assert [c.value for c in un[7]][:5] == ['Dealer', 'Beat', 'District', 'Employee Name', 'Nov Order Value']
-    assert un['J8'].value == 'Not qualified' and un['L8'].value is None   # no December target
+    assert un['J8'].value == 'Not qualified' and un['M8'].value == 10000 and un['N8'].value is None  # no December target
 
 
 _SAMPLE = os.environ.get('SLAB_SAMPLE', '')
@@ -129,3 +161,10 @@ def test_sample_report_passes_the_checks():
     names = [d['dealer'] for s in r['sheets'] for d in s['dealers']]
     assert len(names) == len(set(names))                           # no dealer on two sheets
     assert r['report']['billed_spot_check']['off_by_more_than_1'] == 0
+
+
+def test_orders_over_a_months_share_count_towards_the_next():
+    # November 200,000 (5L: 30% is 150,000), December 100,000: 300,000 = 60% by December
+    row = _row(200000, 100000, 150000, date(2027, 1, 20))
+    assert row['slab_label'] == '5L' and row['dec_short'] == 0.0
+    assert (row['to_jan'], row['jan_short']) == (450000.0, 50000.0)

@@ -4,10 +4,18 @@
 From the DMS Order vs Fulfilment report: each dealer's ORDER value before GST in each
 scheme month (by order date, rejected lines left out), tracked against the slab scheme:
 
-  November  a dealer qualifies for a slab when its November orders reach 30% of it; it
-            is tracked at the highest slab it reaches.
-  December  the same dealer must order 30% of that slab in December,
-  January   and 40% of it in January.
+  November  30% of a slab ordered by the end of November,
+  December  60% of it by the end of December (November + December),
+  January   100% of it by the end of January (November to January). The targets add up:
+            what a dealer orders over one month's share counts towards the next.
+
+A dealer qualifies at whichever checkpoint it first reaches, so one short in November can
+still qualify in December or January. It is tracked at the highest slab it is on course
+for: reached at the last checkpoint that is over, or already at the one still running.
+One that falls short of its slab at a checkpoint is not out: it drops to the highest slab
+it did reach there (shown as "was" the higher one), or, reaching none, is not qualified
+but may still qualify later. When January is over, a dealer that reached a slab has
+Achieved it; one that had qualified but reached none has Missed.
 
 Dealers are grouped by cleaned name (one dealer can have several DMS outlet ids), placed
 on their latest beat, and each beat on the salesperson who owns it in Executive Beats
@@ -26,7 +34,7 @@ from statistics import median
 SLABS = (500000, 750000, 1000000, 2500000)
 SLAB_LABELS = {500000: '5L', 750000: '7.5L', 1000000: '10L', 2500000: '25L'}
 NOV, DEC, JAN = '2026-11', '2026-12', '2027-01'
-MONTHS = ((NOV, 0.30), (DEC, 0.30), (JAN, 0.40))
+MONTHS = ((NOV, 0.30), (DEC, 0.60), (JAN, 1.00))      # share of the slab ordered by the month's end
 MONTH_LABELS = {NOV: 'Nov', DEC: 'Dec', JAN: 'Jan'}
 # Left out of every sheet and every total; their values are reported on their own.
 EXCLUDED_DEALERS = ('TALAN MODULARS',)
@@ -83,40 +91,63 @@ def month_end(month):
     return (date(y + (m == 12), m % 12 + 1, 1)) - timedelta(days=1)
 
 
-def qualified_slab(nov_value):
-    """The highest slab whose 30% November share is reached, else None."""
-    hit = [s for s in SLABS if nov_value >= 0.30 * s]
+def slab_reached(value, share):
+    """The highest slab whose `share` (0.30, 0.60, 1.00) `value` reaches, else None."""
+    hit = [x for x in SLABS if value >= share * x]
     return max(hit) if hit else None
 
 
-def status(slab, dec_short, jan_short, latest):
-    """Achieved / On track / Missed, for a qualified dealer, by the months finished by
-    `latest` (the report's last order date)."""
-    if slab is None:
-        return ''
-    finished = [(m, short) for m, short in ((DEC, dec_short), (JAN, jan_short)) if latest > month_end(m)]
-    if any(short > 0 for _m, short in finished):
-        return MISSED
-    if len(finished) == 2:
-        return ACHIEVED
-    return ON_TRACK
+def _month_start(month):
+    return date(int(month[:4]), int(month[5:7]), 1)
 
 
-def dealer_row(name, values, info):
-    """One dealer's row: the month values, the November shortfalls, the slab and the
-    December / January targets. `values` is {month: pre-GST value}."""
+def track(cum, latest):
+    """(slab, qualified at, highest slab ever reached) for a dealer's orders so far `cum`
+    {month: cumulative pre-GST} on `latest` (the report's last order date; None: every
+    checkpoint counts). The slab is the highest one reached at the last checkpoint that
+    is over or already at the one still running."""
+    started = [m for m, _ in MONTHS if latest is None or latest >= _month_start(m)]
+    over = [m for m in started if latest is None or latest > month_end(m)]
+    running = [m for m in started if m not in over]
+    look = ([over[-1]] if over else []) + running[:1]
+    share = dict(MONTHS)
+    slab = max((x for m in look for x in [slab_reached(cum[m], share[m])] if x), default=None)
+    first = next((m for m in started if slab and cum[m] >= share[m] * slab), None)
+    ever = max((x for m in started for x in [slab_reached(cum[m], share[m])] if x), default=None)
+    return slab, first, ever
+
+
+def status(slab, ever, latest):
+    """Achieved / On track / Missed: Achieved or Missed once January is over."""
+    done = latest is not None and latest > month_end(JAN)
+    if slab:
+        return ACHIEVED if done else ON_TRACK
+    return MISSED if done and ever else ''
+
+
+def dealer_row(name, values, info, latest=None):
+    """One dealer's row: the month values and orders so far, the November shortfalls, the
+    slab it is tracked at, when it qualified, and the December / January targets and
+    shortfalls on its orders so far. `values` is {month: pre-GST value}."""
     nov, dec, jan = (round(values.get(m, 0.0), 2) for m in (NOV, DEC, JAN))
-    slab = qualified_slab(nov)
+    to_dec, to_jan = round(nov + dec, 2), round(nov + dec + jan, 2)
+    share = dict(MONTHS)
+    slab, first, ever = track({NOV: nov, DEC: to_dec, JAN: to_jan}, latest)
     row = {'dealer': name, 'beat': info.get('beat', ''), 'district': info.get('district', ''),
            'employee': info.get('employee', ''),
-           'nov': nov, 'dec': dec, 'jan': jan,
-           'nov_short': {SLAB_LABELS[s]: round(max(0.30 * s - nov, 0), 2) for s in SLABS},
+           'nov': nov, 'dec': dec, 'jan': jan, 'to_dec': to_dec, 'to_jan': to_jan,
+           'nov_short': {SLAB_LABELS[x]: round(max(share[NOV] * x - nov, 0), 2) for x in SLABS},
            'slab': slab, 'slab_label': SLAB_LABELS[slab] if slab else NOT_QUALIFIED,
-           'dec_target': None, 'dec_short': None, 'jan_target': None, 'jan_short': None, 'status': ''}
+           'qualified_in': MONTH_LABELS[first] if first else '',
+           'was_slab': SLAB_LABELS[ever] if ever and ever != slab else '',
+           'dec_target': None, 'dec_short': None, 'jan_target': None, 'jan_short': None,
+           'status': status(slab, ever, latest)}
+    if row['was_slab'] and row['status']:
+        row['status'] = f"{row['status']} (was {row['was_slab']})"
     if slab:
-        row['dec_target'], row['jan_target'] = round(0.30 * slab, 2), round(0.40 * slab, 2)
-        row['dec_short'] = round(max(row['dec_target'] - dec, 0), 2)
-        row['jan_short'] = round(max(row['jan_target'] - jan, 0), 2)
+        row['dec_target'], row['jan_target'] = round(share[DEC] * slab, 2), round(share[JAN] * slab, 2)
+        row['dec_short'] = round(max(row['dec_target'] - to_dec, 0), 2)
+        row['jan_short'] = round(max(row['jan_target'] - to_jan, 0), 2)
     return row
 
 
@@ -142,14 +173,22 @@ def beat_owners(exec_beats):
     return owners, clashes
 
 
-def build(lines, exec_beats, excluded=EXCLUDED_DEALERS):
+def build(lines, exec_beats, excluded=EXCLUDED_DEALERS, as_of=None):
     """The tracker from every stored report line ([{order_id, order_date, order_state,
     outlet_name, beat, district, employee, sku_id, sku_name, order_amount,
-    fulfilled_amount, fulfilled_ex_gst}]) and the Executive Beats rows."""
+    fulfilled_amount, fulfilled_ex_gst}]) and the Executive Beats rows. `as_of` (a scheme
+    month, e.g. '2026-11'): where dealers stood at that month's end — only orders up to it
+    count, and its checkpoint is over once the orders go past it."""
     excluded = {clean_name(x) for x in excluded}
     months = [m for m, _ in MONTHS]
     factors = gst_factors(lines)
     latest = max((l['order_date'] for l in lines), default=None)
+    if as_of:
+        end = month_end(as_of)
+        lines = [l for l in lines if l['order_date'] <= end]
+        if latest and latest > end:
+            latest = end + timedelta(days=1)    # the checkpoint is over
+    last_order = max((l['order_date'] for l in lines), default=None)
 
     values = defaultdict(lambda: defaultdict(float))       # dealer -> month -> pre-GST
     with_gst = defaultdict(float)                         # month -> incl. GST (counted lines)
@@ -194,8 +233,7 @@ def build(lines, exec_beats, excluded=EXCLUDED_DEALERS):
             continue
         if not any(round(values[name].get(m, 0.0), 2) for m in months):
             continue
-        row = dealer_row(name, values[name], info.get(name, {}))
-        row['status'] = status(row['slab'], row['dec_short'], row['jan_short'], latest) if latest else ''
+        row = dealer_row(name, values[name], info.get(name, {}), latest)
         se = owners.get(row['beat'].casefold()) if row['beat'] else None
         sheets[se or UNMAPPED].append(row)
     out_sheets = []
@@ -221,7 +259,8 @@ def build(lines, exec_beats, excluded=EXCLUDED_DEALERS):
         'months': [{'month': m, 'label': MONTH_LABELS[m], 'share': s, 'finished': bool(latest and latest > month_end(m))}
                    for m, s in MONTHS],
         'slabs': [{'amount': s, 'label': SLAB_LABELS[s]} for s in SLABS],
-        'latest_order_date': latest.isoformat() if latest else None,
+        'latest_order_date': last_order.isoformat() if last_order else None,
+        'as_of': as_of,
         'sheets': out_sheets,
         'report': {
             'totals_pre_gst': sheet_total,
