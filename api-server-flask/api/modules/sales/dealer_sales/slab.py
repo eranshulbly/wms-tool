@@ -173,12 +173,17 @@ def beat_owners(exec_beats):
     return owners, clashes
 
 
-def build(lines, exec_beats, excluded=EXCLUDED_DEALERS, as_of=None):
+def build(lines, exec_beats, excluded=EXCLUDED_DEALERS, as_of=None, net=None, placement=None):
     """The tracker from every stored report line ([{order_id, order_date, order_state,
     outlet_name, beat, district, employee, sku_id, sku_name, order_amount,
     fulfilled_amount, fulfilled_ex_gst}]) and the Executive Beats rows. `as_of` (a scheme
     month, e.g. '2026-11'): where dealers stood at that month's end — only orders up to it
-    count, and its checkpoint is over once the orders go past it."""
+    count, and its checkpoint is over once the orders go past it.
+
+    net        {dealer: {month: pre-GST}} — the values to track (DSR Sale Summary's Net
+               Ordered), in place of the order value worked out here from `lines`
+    placement  {dealer: (executive or None, beat)} — DSR Sale Summary's executive and
+               beat for each dealer, in place of the latest beat's owner here"""
     excluded = {clean_name(x) for x in excluded}
     months = [m for m, _ in MONTHS]
     factors = gst_factors(lines)
@@ -222,8 +227,13 @@ def build(lines, exec_beats, excluded=EXCLUDED_DEALERS, as_of=None):
             with_gst[month] += float(l.get('order_amount') or 0)
         assumed += guessed
 
+    if net is not None:
+        values = defaultdict(lambda: defaultdict(float),
+                             {n: defaultdict(float, {m: v for m, v in mv.items() if m in months})
+                              for n, mv in net.items()})
     owners, clashes = beat_owners(exec_beats)
-    salespeople = sorted(set(owners.values()), key=str.casefold)
+    placement = placement or {}
+    salespeople = sorted(set(owners.values()) | {se for se, _ in placement.values() if se}, key=str.casefold)
     sheets = {se: [] for se in salespeople}
     sheets[UNMAPPED] = []
     excluded_values = {}
@@ -234,7 +244,10 @@ def build(lines, exec_beats, excluded=EXCLUDED_DEALERS, as_of=None):
         if not any(round(values[name].get(m, 0.0), 2) for m in months):
             continue
         row = dealer_row(name, values[name], info.get(name, {}), latest)
-        se = owners.get(row['beat'].casefold()) if row['beat'] else None
+        if name in placement:
+            se, row['beat'] = placement[name][0], placement[name][1] or row['beat']
+        else:
+            se = owners.get(row['beat'].casefold()) if row['beat'] else None
         sheets[se or UNMAPPED].append(row)
     out_sheets = []
     for se in salespeople + [UNMAPPED]:
@@ -264,7 +277,8 @@ def build(lines, exec_beats, excluded=EXCLUDED_DEALERS, as_of=None):
         'sheets': out_sheets,
         'report': {
             'totals_pre_gst': sheet_total,
-            'totals_with_gst': {m: round(with_gst[m], 2) for m in months},
+            'totals_with_gst': None if net is not None else {m: round(with_gst[m], 2) for m in months},
+            'net_ordered': net is not None,
             'excluded': [{'dealer': n, **v} for n, v in sorted(excluded_values.items())],
             'slab_counts': slab_counts,
             'all_rejected': all_rejected,

@@ -128,6 +128,18 @@ def test_as_of_a_month_shows_where_dealers_stood_at_its_end():
     assert (g['slab_label'], g['qualified_in'], now['as_of']) == ('5L', 'Dec', None)
 
 
+def test_net_ordered_and_placement_replace_order_value_and_beat_owner():
+    lines = [_l('10', date(2026, 11, 3), 'Ganpati Plywood', 177000),       # 150,000 pre-GST ordered
+             _l('11', date(2026, 11, 5), 'K R M', 11800, beat='')]
+    r = S.build(lines, EB, net={'GANPATI PLYWOOD': {S.NOV: 140000}, 'K R M': {S.NOV: 10000}},
+                placement={'GANPATI PLYWOOD': ('Shadab Alam', 'Agra'), 'K R M': (None, '')})
+    assert [s['name'] for s in r['sheets']] == ['Arun Dixit', 'Kamlesh Kumar', 'Shadab Alam', 'Unmapped']
+    (g,) = [s for s in r['sheets'] if s['name'] == 'Shadab Alam'][0]['dealers']
+    assert (g['nov'], g['slab_label'], g['beat']) == (140000, S.NOT_QUALIFIED, 'Agra')
+    assert r['report']['totals_with_gst'] is None and r['report']['net_ordered']
+    assert all(c['ok'] for c in r['report']['checks'])
+
+
 def test_workbook_layout():
     from openpyxl import load_workbook
     from api.modules.sales.dealer_sales import exports as X
@@ -137,14 +149,14 @@ def test_workbook_layout():
     assert wb.sheetnames == ['Arun Dixit', 'Kamlesh Kumar', 'Unmapped']
     ws = wb['Arun Dixit']
     assert [ws.cell(row=i, column=1).value for i in range(1, 6)] == [
-        'User', 'Nov order value (₹, pre-GST)', 'Dec order value (₹, pre-GST)', 'Jan order value (₹, pre-GST)', 'Dealers']
+        'User', 'Nov Net Ordered (₹, pre-GST)', 'Dec Net Ordered (₹, pre-GST)', 'Jan Net Ordered (₹, pre-GST)', 'Dealers']
     assert [ws['B1'].value, ws['B2'].value, ws['B5'].value] == ['Arun Dixit', 150000, 1]
-    assert [c.value for c in ws[7]][:10] == ['Dealer', 'Beat', 'Nov Order Value', 'Nov Shortfall to 5L',
+    assert [c.value for c in ws[7]][:10] == ['Dealer', 'Beat', 'Nov Net Ordered', 'Nov Shortfall to 5L',
                                            'Nov Shortfall to 7.5L', 'Nov Shortfall to 10L', 'Nov Shortfall to 25L',
-                                           'Slab', 'Qualified In', 'Dec Order Value']
+                                           'Slab', 'Qualified In', 'Dec Net Ordered']
     assert [c.value for c in ws[8]][:3] == ['GANPATI PLYWOOD', 'Agra', 150000]
     un = wb['Unmapped']
-    assert [c.value for c in un[7]][:5] == ['Dealer', 'Beat', 'District', 'Employee Name', 'Nov Order Value']
+    assert [c.value for c in un[7]][:5] == ['Dealer', 'Beat', 'District', 'Employee Name', 'Nov Net Ordered']
     assert un['J8'].value == 'Not qualified' and un['M8'].value == 10000 and un['N8'].value is None  # no December target
 
 

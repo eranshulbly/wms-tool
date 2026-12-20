@@ -110,13 +110,15 @@ const ReportPanel = ({ rep, months }) => {
                 </TableCell>
               ))}
             </TableRow>
-            <TableRow>
-              <TableCell>Total, including GST</TableCell>
-              <TableCell />
-              {months.map((m) => (
-                <React.Fragment key={m.month}>{cell(r.totals_with_gst[m.month])}</React.Fragment>
-              ))}
-            </TableRow>
+            {r.totals_with_gst && (
+              <TableRow>
+                <TableCell>Total, including GST</TableCell>
+                <TableCell />
+                {months.map((m) => (
+                  <React.Fragment key={m.month}>{cell(r.totals_with_gst[m.month])}</React.Fragment>
+                ))}
+              </TableRow>
+            )}
             {r.excluded.map((x) => (
               <TableRow key={x.dealer}>
                 <TableCell sx={{ color: 'text.secondary' }}>Excluded: {x.dealer} (in no total)</TableCell>
@@ -147,7 +149,7 @@ const ReportPanel = ({ rep, months }) => {
             {r.checks.map((c) => (
               <Typography key={c.month} variant="body2" color={c.ok ? 'textPrimary' : 'error'}>
                 {months.find((m) => m.month === c.month)?.label}: sheets {money(c.sheets)} + excluded {money(c.excluded)} = all
-                non-rejected lines {money(c.all_lines)} {c.ok ? '✓' : '✗'}
+                {r.net_ordered ? 'dealers' : 'non-rejected lines'} {money(c.all_lines)} {c.ok ? '✓' : '✗'}
               </Typography>
             ))}
             <Typography variant="body2">
@@ -233,16 +235,16 @@ const SlabTracker = () => {
     'Dealer',
     'Beat',
     ...(sheet?.unmapped ? ['District', 'Employee Name'] : []),
-    'Nov Order Value',
+    'Nov Net Ordered',
     ...SLAB_KEYS.map((k) => `Nov Shortfall to ${k}`),
     'Slab',
     'Qualified In',
-    'Dec Order Value',
-    'Nov + Dec Value',
+    'Dec Net Ordered',
+    'Nov + Dec Net Ordered',
     'Target by Dec (60%)',
     'Shortfall by Dec',
-    'Jan Order Value',
-    'Nov to Jan Value',
+    'Jan Net Ordered',
+    'Nov to Jan Net Ordered',
     'Target by Jan (100%)',
     'Shortfall by Jan',
     'Scheme Status',
@@ -254,12 +256,13 @@ const SlabTracker = () => {
         Dealer Slab Tracker
       </Typography>
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-        Each dealer&apos;s order value before GST, by order date (rejected orders left out), against the slabs of ₹5L, ₹7.5L,
+        Each dealer&apos;s Net Ordered before GST, by order month, worked out as on DSR Sale Summary — orders less
+        rejected lines and the unsupplied lines of Fulfilled orders, less the returns of those orders — against the slabs of ₹5L, ₹7.5L,
         ₹10L and ₹25L: 30% of a slab ordered by the end of November, 60% by the end of December and 100% by the end of
         January, on the orders so far — what a dealer orders over one month&apos;s share counts towards the next. A dealer
         qualifies at whichever of these it first reaches, and is tracked at the highest slab it is on course for; one that
-        falls short at a checkpoint drops to the slab it did reach there, and may still qualify later. Dealers are on their latest beat, and each beat on the salesperson who
-        owns it in Executive Beats.
+        falls short at a checkpoint drops to the slab it did reach there, and may still qualify later. Dealers are under the same executive as on DSR Sale Summary: the owner of their
+        latest beat in Executive Beats, unless moved to another executive there.
       </Typography>
 
       <Paper variant="outlined" sx={{ px: 2, mb: 2, borderRadius: 2 }}>
@@ -324,7 +327,7 @@ const SlabTracker = () => {
               <Box sx={{ p: 2 }}>
                 <Grid container spacing={1.5} sx={{ mb: 2 }}>
                   {months.map((m) => (
-                    <Stat key={m.month} label={`${m.label} order value (pre-GST)`} value={money(sheet.totals[m.month]) || '₹0'} />
+                    <Stat key={m.month} label={`${m.label} Net Ordered (pre-GST)`} value={money(sheet.totals[m.month]) || '₹0'} />
                   ))}
                   <Stat label="Dealers" value={sheet.count} />
                 </Grid>

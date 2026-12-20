@@ -166,18 +166,61 @@ def feed_status(company_id):
 # ── Dealer Slab Tracker ──────────────────────────────────────────────────────
 
 def slab_report(company_id, as_of=None):
-    """Every dealer's pre-GST order value in the scheme months against the slabs, one
-    sheet per salesperson (Executive Beats) and one for Unmapped — sales/dealer_sales/slab.py."""
-    from api.modules.sales.dealer_sales import slab as SL
+    """Every dealer's Net Ordered in the scheme months — worked out as on DSR Sale Summary
+    (sales/dealer_sales/executive_monthly.py), placed on the same executive — against the
+    slabs, one sheet per salesperson and one for Unmapped — sales/dealer_sales/slab.py.
+    `as_of` (a scheme month): only orders and returns up to its end count."""
+    from api.modules.sales.dealer_sales import slab as SL, executive_monthly as EM
     from api.modules.sales.beat_outstanding import service as bo
     ensure_tables()
-    lines = mysql_manager.execute_query(
-        """SELECT order_id, order_date, order_state, outlet_name, beat, district, employee, sku_id,
-                  sku_name, order_amount, fulfilled_amount, fulfilled_ex_gst
-           FROM ds_order_line WHERE company_id = %s""", (company_id,)) or []
+    q = mysql_manager.execute_query
+    lines = q("""SELECT order_id, order_date, order_state, outlet_id, outlet_name, beat, district, employee,
+                        sku_id, sku_code, sku_name, order_amount, order_qty, fulfilled_qty, fulfilled_amount,
+                        fulfilled_ex_gst, fulfilled_date, bill_no
+                   FROM ds_order_line WHERE company_id = %s""", (company_id,)) or []
+    returns = q("""SELECT return_no, line_id, outlet_id, outlet_name, return_date, return_state, return_qty,
+                          taxable_value, bill_no, sku_code
+                     FROM ds_return_line WHERE company_id = %s""", (company_id,)) or []
     if as_of not in {m for m, _ in SL.MONTHS}:
         as_of = None
-    return SL.build(lines, bo.exec_beats(company_id), as_of=as_of)
+    upto_lines, upto_returns = lines, returns
+    if as_of:
+        end = SL.month_end(as_of)
+        upto_lines = [l for l in lines if l['order_date'] <= end]
+        upto_returns = [r for r in returns if r['return_date'] <= end]
+    exec_beats, dealer_execs = bo.exec_beats(company_id), bo.dealer_exec_map(company_id)
+    outlet_beats, rates = _outlet_beats(company_id), _gst_rates(_sku_master(company_id))
+    net, placement = {}, {}
+    for m, _share in SL.MONTHS:
+        rep = EM.build(upto_lines, upto_returns, exec_beats, outlet_beats, rates, [m], dealer_execs=dealer_execs)
+        for s in rep['sheets']:
+            for d in s['dealers']:
+                net.setdefault(d['dealer'], {})[m] = d['ordered']
+                placement[d['dealer']] = (None if s['unassigned'] else s['name'], d['beat'])
+    return SL.build(lines, exec_beats, as_of=as_of, net=net, placement=placement)
+
+
+def _outlet_beats(company_id):
+    """{outlet_id: beat} from the Outlet Master."""
+    out = {}
+    for r in mysql_manager.execute_query(
+            "SELECT outlet_id, beat_name FROM bo_outlet WHERE company_id = %s AND outlet_id <> ''",
+            (company_id,)) or []:
+        if r['beat_name']:
+            out.setdefault(str(r['outlet_id']), r['beat_name'])
+    return out
+
+
+def _sku_master(company_id):
+    return mysql_manager.execute_query(
+        """SELECT sku_code, gst_pct, mrp FROM dms_sku_master_item
+            WHERE master_id = (SELECT MAX(id) FROM dms_sku_master WHERE company_id = %s)""",
+        (company_id,)) or []
+
+
+def _gst_rates(master):
+    """{SKU CODE: GST %} from the SKU master rows."""
+    return {r['sku_code'].strip().upper(): float(r['gst_pct']) for r in master if r['gst_pct'] and r['gst_pct'] > 0}
 
 
 def executive_monthly(company_id, month=None):
@@ -211,15 +254,9 @@ def executive_monthly(company_id, month=None):
             raise DealerSalesError(f"No orders, invoices or returns in {', '.join(missing)}.")
     else:
         chosen = [months[0]]
-    outlet_beats = {}
-    for r in q("SELECT outlet_id, beat_name FROM bo_outlet WHERE company_id = %s AND outlet_id <> ''",
-               (company_id,)) or []:
-        if r['beat_name']:
-            outlet_beats.setdefault(str(r['outlet_id']), r['beat_name'])
-    master = q("""SELECT sku_code, gst_pct, mrp FROM dms_sku_master_item
-                   WHERE master_id = (SELECT MAX(id) FROM dms_sku_master WHERE company_id = %s)""",
-               (company_id,)) or []
-    rates = {r['sku_code'].strip().upper(): float(r['gst_pct']) for r in master if r['gst_pct'] and r['gst_pct'] > 0}
+    outlet_beats = _outlet_beats(company_id)
+    master = _sku_master(company_id)
+    rates = _gst_rates(master)
     return {'months': [{'month': m, 'label': EM.month_label(m)} for m in months],
             'report': EM.build(lines, returns, bo.exec_beats(company_id), outlet_beats, rates, chosen,
                                _unit_costs(company_id, master), bo.dealer_exec_map(company_id), invoices)}

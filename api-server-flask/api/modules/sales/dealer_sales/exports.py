@@ -2,9 +2,9 @@
 """Dealer Slab Tracker export (Analytics → Dealer Slab Tracker → Download Excel): one sheet
 per salesperson and one for Unmapped, laid out as the tracker's spec asks.
 
-  Rows 1-5   User | name; Nov / Dec / Jan order value (₹, pre-GST); Dealers
+  Rows 1-5   User | name; Nov / Dec / Jan Net Ordered (₹, pre-GST); Dealers
   Row 7      the column headers (Unmapped adds District and Employee Name after Beat)
-  Row 8 on   a dealer each, highest November order value first
+  Row 8 on   a dealer each, highest November Net Ordered first
 
 Every value is a number, not a formula. Dealer names are as cleaned (upper case)."""
 
@@ -36,13 +36,13 @@ def _columns(unmapped):
     cols = [('Dealer', lambda r: r['dealer'], 38), ('Beat', lambda r: r['beat'], 22)]
     if unmapped:
         cols += [('District', lambda r: r['district'], 18), ('Employee Name', lambda r: r['employee'], 20)]
-    cols += [('Nov Order Value', lambda r: r['nov'], 14)]
+    cols += [('Nov Net Ordered', lambda r: r['nov'], 14)]
     cols += [(f'Nov Shortfall to {lbl}', (lambda k: lambda r: r['nov_short'][k])(lbl), 13)
              for lbl in (SL.SLAB_LABELS[s] for s in SL.SLABS)]
     cols += [('Slab', lambda r: r['slab_label'], 13), ('Qualified In', lambda r: r['qualified_in'], 11),
-             ('Dec Order Value', lambda r: r['dec'], 14), ('Nov + Dec Value', lambda r: r['to_dec'], 14),
+             ('Dec Net Ordered', lambda r: r['dec'], 14), ('Nov + Dec Net Ordered', lambda r: r['to_dec'], 14),
              ('Target by Dec (60%)', lambda r: r['dec_target'], 14), ('Shortfall by Dec', lambda r: r['dec_short'], 13),
-             ('Jan Order Value', lambda r: r['jan'], 14), ('Nov to Jan Value', lambda r: r['to_jan'], 14),
+             ('Jan Net Ordered', lambda r: r['jan'], 14), ('Nov to Jan Net Ordered', lambda r: r['to_jan'], 14),
              ('Target by Jan (100%)', lambda r: r['jan_target'], 14), ('Shortfall by Jan', lambda r: r['jan_short'], 13), ('Scheme Status', lambda r: r['status'], 13)]
     return cols
 
@@ -63,9 +63,9 @@ def slab_workbook(rep):
         ws = wb.create_sheet(_sheet_name(sheet['name'], taken))
         totals = sheet['totals']
         top = [('User', sheet['name']),
-               ('Nov order value (₹, pre-GST)', _num(totals[SL.NOV])),
-               ('Dec order value (₹, pre-GST)', _num(totals[SL.DEC])),
-               ('Jan order value (₹, pre-GST)', _num(totals[SL.JAN])),
+               ('Nov Net Ordered (₹, pre-GST)', _num(totals[SL.NOV])),
+               ('Dec Net Ordered (₹, pre-GST)', _num(totals[SL.DEC])),
+               ('Jan Net Ordered (₹, pre-GST)', _num(totals[SL.JAN])),
                ('Dealers', sheet['count'])]
         for i, (label, value) in enumerate(top, start=1):
             ws.cell(row=i, column=1, value=label).font = Font(bold=True)
