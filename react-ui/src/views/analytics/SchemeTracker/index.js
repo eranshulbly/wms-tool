@@ -87,7 +87,6 @@ const tableColumns = (unmapped, asOf) => {
   const dim = () => ({ color: 'text.secondary' });
   const cols = [
     { h: 'Dealer', left: true, cell: (d) => d.dealer, sx: () => ({ fontWeight: 500 }) },
-    { h: 'Beat', left: true, cell: (d) => d.beat || '—', sx: dim },
     ...(unmapped
       ? [
           { h: 'District', left: true, cell: (d) => d.district || '—', sx: dim },
@@ -253,7 +252,7 @@ const SlabTracker = () => {
                 <Box display="flex" sx={{ mb: 1.5 }}>
                   <TextField
                     size="small"
-                    label={sheet.unmapped ? 'Search dealer, district or employee' : 'Search dealer or beat'}
+                    label={sheet.unmapped ? 'Search dealer, district or employee' : 'Search dealer'}
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     sx={{ ml: 'auto', minWidth: 260 }}
