@@ -121,13 +121,11 @@ def executive_monthly_workbook(rep):
         'Notes:',
         f"{ordered}: orders placed {span} (order date), excluding rejected orders; "
         "full order value incl. lines not yet supplied, less the approved sale returns of those orders (matched by "
-        "bill no, whatever month they were returned in). GST removed at each product's rate from the SKU master.",
+        "bill no and product, else the dealer's latest earlier invoice of the product, whatever month they were "
+        "returned in). GST removed at each product's rate from the SKU master.",
         f"{mon}Net Fulfilled: amount invoiced {span} (invoice date, pre-GST, whatever "
         "month the order was placed in) minus approved sale returns dated in the same period (pre-GST, whatever "
         "month the original invoice was).",
-        'Margin: on the items invoiced in the period — invoiced pre-GST less fulfilled qty × our cost per unit (the '
-        'latest Ebco invoice uploaded in PO Check, else MRP less the base and standard discounts). Margin % is of '
-        'the invoiced value of items with a cost (the Total Margin % is over the whole sheet).',
         'Dealers go to the executive who owns their beat in Executive Beats (the latest beat on their orders, '
         'else their Outlet Master beat).',
         'Source: Bizom Order vs Fulfilment and Secondary Sale Return reports (Dealer Monthly Sales uploads); '
@@ -138,7 +136,7 @@ def executive_monthly_workbook(rep):
         ws = wb.create_sheet(_sheet_name(sheet['name'], taken))
         unassigned = sheet['unassigned']
         cols = [('Dealer', 'dealer', 44)] + ([('Beat', 'beat', 22)] if unassigned else []) + \
-               [(ordered, 'ordered', 16), (net, 'net', 22), ('Margin', 'margin', 14), ('Margin %', 'margin_pct', 11)]
+               [(ordered, 'ordered', 18), (net, 'net', 22)]
         ws.cell(row=1, column=1, value=f"{sheet['name']} – {rep['month_label']} ({rep['period_label']}), "
                                        'all values pre-GST').font = Font(bold=True, size=12)
         first, last = 6, 5 + max(len(sheet['dealers']), 1)

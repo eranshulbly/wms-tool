@@ -38,36 +38,16 @@ const dateLabel = (iso) =>
   iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 const errMsg = (e, fallback) => e?.response?.data?.msg || fallback;
 
-// Margin: on the items fulfilled in the months, at our cost (PO Check invoice, else standard).
 const AMOUNTS = [
   { key: 'ordered', label: 'Net Ordered' },
-  { key: 'net', label: 'Net Fulfilled' },
-  { key: 'margin', label: 'Margin' },
-  { key: 'margin_pct', label: 'Margin %', pct: true }
+  { key: 'net', label: 'Net Fulfilled' }
 ];
 
-const pctText = (v) => (v === null || v === undefined ? '—' : `${(v * 100).toFixed(1)}%`);
-
-const Amount = ({ value, bold, pct }) => (
+const Amount = ({ value, bold }) => (
   <TableCell align="right" sx={{ whiteSpace: 'nowrap', fontWeight: bold ? 600 : 400, color: value < 0 ? 'error.main' : undefined }}>
-    {pct ? pctText(value) : money(value)}
+    {money(value)}
   </TableCell>
 );
-
-// Where the Margin's cost came from, by fulfilled value: PO Check invoices, standard
-// pricing, or none (left out of Margin %).
-const CostNote = ({ totals, from }) => {
-  const all = (from.invoice || 0) + (from.standard || 0) + (from.none || 0);
-  if (!all || !totals) return null;
-  const share = (v) => `${Math.round(((v || 0) / all) * 100)}%`;
-  return (
-    <Typography variant="caption" color="textSecondary" component="div" sx={{ px: 2, pt: 1 }}>
-      Margin cost: {share(from.invoice)} of fulfilled value at PO Check invoice rates, {share(from.standard)} at standard
-      pricing (MRP less base and standard discount)
-      {from.none ? `, ${share(from.none)} with no cost (not in Margin %)` : ''}.
-    </Typography>
-  );
-};
 
 const SalesExecutiveMonthly = () => {
   const [data, setData] = useState(null);
@@ -130,10 +110,8 @@ const SalesExecutiveMonthly = () => {
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
         Each sales executive&apos;s dealers for a month — or several months, or all, added together — all before GST.
         Net Ordered: orders placed in the months (rejected left out), the full order value, less the approved returns of
-        those orders (matched by bill, whenever returned). Net Fulfilled: invoiced in them,
-        less approved sale returns dated in them. Margin: on the items fulfilled, less our cost — the latest PO Check invoice
-        rate, else MRP less the base and standard discounts. Dealers go
-        to the executive who owns their beat in Executive Beats.
+        those orders (matched by bill and product, whenever returned). Net Fulfilled: invoiced in them, less approved sale
+        returns dated in them. Dealers go to the executive who owns their beat in Executive Beats.
       </Typography>
 
       <Paper variant="outlined" sx={{ px: 2, mb: 2, borderRadius: 2 }}>
@@ -241,7 +219,6 @@ const SalesExecutiveMonthly = () => {
           </Box>
 
           <Paper variant="outlined" sx={{ borderRadius: 2, mb: 2 }}>
-            <CostNote totals={totals} from={rep.cost_from || {}} />
             <TableContainer>
               <Table size="small">
                 <TableHead>
@@ -261,7 +238,7 @@ const SalesExecutiveMonthly = () => {
                     <TableRow key={s.name} hover selected={i === at} onClick={() => setTab(i)} sx={{ cursor: 'pointer' }}>
                       <TableCell sx={{ fontWeight: 600, color: s.unassigned ? 'warning.dark' : undefined }}>{s.name}</TableCell>
                       {AMOUNTS.map((a) => (
-                        <Amount key={a.key} value={s.totals[a.key]} pct={a.pct} bold={a.key !== 'margin_pct'} />
+                        <Amount key={a.key} value={s.totals[a.key]} bold />
                       ))}
                     </TableRow>
                   ))}
@@ -269,7 +246,7 @@ const SalesExecutiveMonthly = () => {
                     <TableRow>
                       <TableCell sx={{ fontWeight: 700 }}>Total</TableCell>
                       {AMOUNTS.map((a) => (
-                        <Amount key={a.key} value={totals[a.key]} pct={a.pct} bold />
+                        <Amount key={a.key} value={totals[a.key]} bold />
                       ))}
                     </TableRow>
                   )}
@@ -326,7 +303,7 @@ const SalesExecutiveMonthly = () => {
                           </TableCell>
                           <TableCell>{d.beat || '—'}</TableCell>
                           {AMOUNTS.map((a) => (
-                            <Amount key={a.key} value={d[a.key]} pct={a.pct} bold={a.key === 'net'} />
+                            <Amount key={a.key} value={d[a.key]} bold={a.key === 'net'} />
                           ))}
                         </TableRow>
                       ))}
