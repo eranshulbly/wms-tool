@@ -75,7 +75,7 @@ const Launcher = () => {
             key: 'analytics',
             title: 'Analytics',
             description: isAdmin
-                ? "Sales Executive Monthly — each executive's dealers' orders and net fulfilment by month."
+                ? "DSR Sale Summary — each executive's dealers' orders and net fulfilment by month."
                 : 'Inventory Report — stock by category.',
             icon: IconChartBar,
             color: theme.palette.error.dark,

@@ -22,11 +22,11 @@ import { readBlobError } from '../../services/orderService';
 import { getDealerSalesStatus } from '../../services/dealerSalesService';
 import { getFeedStatus } from '../../services/tatCheckService';
 import { FEEDS, UploadRow } from '../dms-uploads/DmsFeedUpload';
-import { FEED_DEF as ORDERS_FEED, feedStatuses } from '../analytics/DealerMonthlySales';
+import { FEED_DEF as ORDERS_FEED, feedStatuses } from '../analytics/dealerSalesFeeds';
 
 // Order Tracking → Order Fulfilment (Ebco): which open DMS orders the stock can fill, dealer
 // by dealer. Open orders come from the DMS Order vs Fulfilment report, stock from the DMS
-// Inventory Report — both uploaded here (the same uploads as Dealer Monthly Sales and TAT
+// Inventory Report — both uploaded here (the same uploads as Sales Executive Monthly and TAT
 // Check). Oldest order first: an order the stock can fill completely takes its stock, the
 // next order sees what is left (api/modules/sales/order_fulfilment/rules.py). An order put
 // on hold takes no stock, so what it would have taken goes to the others. An order marked

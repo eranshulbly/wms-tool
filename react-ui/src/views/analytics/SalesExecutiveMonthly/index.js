@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   Checkbox,
@@ -27,7 +28,7 @@ import {
   uploadGstInvoices
 } from '../../../services/dealerSalesService';
 import { UploadRow } from '../../dms-uploads/DmsFeedUpload';
-import { FEED_DEF, RETURNS_FEED_DEF, feedStatuses } from '../DealerMonthlySales';
+import { FEED_DEF, RETURNS_FEED_DEF, feedStatuses } from '../dealerSalesFeeds';
 import { DMS_REPORTS } from '../../../ui-component/DmsReportLink';
 import DealerMoves from './DealerMoves';
 
@@ -71,6 +72,7 @@ const SalesExecutiveMonthly = () => {
   const [month, setMonth] = useState(''); // what was loaded: '2026-12', '2026-11,2026-12' or 'all'
   const [pick, setPick] = useState([]); // the months ticked in the box
   const [se, setSe] = useState(''); // '' = every executive
+  const [dealer, setDealer] = useState(null); // null = every dealer
   const [feeds, setFeeds] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -110,8 +112,23 @@ const SalesExecutiveMonthly = () => {
   const allSheets = rep?.sheets || [];
   // The chosen executive (kept across months while they have a sheet), else all.
   const seOn = allSheets.some((s) => s.name === se) ? se : '';
-  const sheets = seOn ? allSheets.filter((s) => s.name === seOn) : allSheets;
-  const totals = seOn ? sheets[0].totals : rep?.totals;
+  const seSheets = seOn ? allSheets.filter((s) => s.name === seOn) : allSheets;
+  // The dealers to pick from (the executive's, when one is picked), and the chosen one
+  // while it is in these months.
+  const dealerNames = useMemo(
+    () => [...new Set(seSheets.flatMap((s) => s.dealers.map((d) => d.dealer)))].sort((a, b) => a.localeCompare(b)),
+    [seSheets]
+  );
+  const dealerOn = dealer && dealerNames.includes(dealer) ? dealer : null;
+  // One dealer: each sheet it is on, cut to that dealer's row (its totals are the row's).
+  const sheets = dealerOn
+    ? seSheets
+        .map((s) => ({ ...s, dealers: s.dealers.filter((d) => d.dealer === dealerOn) }))
+        .filter((s) => s.dealers.length)
+        .map((s) => ({ ...s, count: s.dealers.length, totals: { ordered: s.dealers[0].ordered, net: s.dealers[0].net } }))
+    : seSheets;
+  const sum = (key) => sheets.reduce((t, s) => t + (s.totals[key] || 0), 0);
+  const totals = dealerOn ? { ordered: sum('ordered'), net: sum('net') } : seOn ? seSheets[0].totals : rep?.totals;
   const at = Math.min(tab, Math.max(sheets.length - 1, 0));
   const noGst = (rep?.fulfilled_from?.orders || []).map((m) => (data?.months || []).find((x) => x.month === m)?.label || m);
   const sheet = sheets[at];
@@ -123,7 +140,7 @@ const SalesExecutiveMonthly = () => {
   return (
     <Box>
       <Typography variant="h3" gutterBottom>
-        Sales Executive Monthly
+        DSR Sale Summary
       </Typography>
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
         Each sales executive&apos;s dealers for a month — or several months, or all, added together — all before GST.
@@ -227,6 +244,20 @@ const SalesExecutiveMonthly = () => {
                 </MenuItem>
               ))}
             </TextField>
+            <Autocomplete
+              size="small"
+              sx={{ minWidth: 280 }}
+              options={dealerNames}
+              value={dealerOn}
+              onChange={(_, v) => {
+                setTab(0);
+                setSearch('');
+                setDealer(v);
+              }}
+              renderInput={(params) => (
+                <TextField {...params} label="Dealer" placeholder="All dealers" InputLabelProps={{ shrink: true }} />
+              )}
+            />
             <Typography variant="body2" color="textSecondary">
               Orders up to {dateLabel(rep.orders_through)} · invoices up to {dateLabel(rep.fulfilled_through)} · returns up to{' '}
               {dateLabel(rep.returns_through)}

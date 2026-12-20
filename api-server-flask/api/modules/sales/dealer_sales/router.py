@@ -1,11 +1,9 @@
 # -*- encoding: utf-8 -*-
-"""Dealer Monthly Sales API (Analytics, Ebco only — the server works out the company).
+"""Dealer sales API (Analytics, Ebco only — the server works out the company).
 Admin only: it is each dealer's sales — except that the Ebco ops manager may see when the
 report was last uploaded and upload it (on Order Fulfilment, which reads it).
 
   GET  /api/dealer-sales/status    when the Order vs Fulfilment and Sale Return reports were last uploaded
-  GET  /api/dealer-sales/report    each dealer's orders by month and order state
-  GET  /api/dealer-sales/products  each product's orders by month, order state and dealer
   POST /api/dealer-sales/upload    form field file (the DMS Order vs Fulfilment report)
   POST /api/dealer-sales/returns/upload  form field file (the DMS Secondary Sale Return report)
   POST /api/dealer-sales/invoices/upload  form field file (the DMS GST Secondary Sales Tax Report)
@@ -70,20 +68,6 @@ class DealerSalesStatus(Resource):
     @_guard(roles=UPLOAD_ROLES)
     def get(self, current_user):
         return {'success': True, 'feeds': svc.feed_status(svc.ebco_company_id())}, 200
-
-
-@rest_api.route(f'{BASE}/report')
-class DealerSalesReport(Resource):
-    @_guard
-    def get(self, current_user):
-        return {'success': True, **svc.report(svc.ebco_company_id())}, 200
-
-
-@rest_api.route(f'{BASE}/products')
-class DealerSalesProducts(Resource):
-    @_guard
-    def get(self, current_user):
-        return {'success': True, **svc.products(svc.ebco_company_id())}, 200
 
 
 @rest_api.route(f'{BASE}/upload')
@@ -191,7 +175,7 @@ class DealerSalesExecutiveMonthlyExport(Resource):
         who = f"{se.replace(' ', '_')}_" if se else ''
         span = rep['month_label'] if rep.get('single', True) or len(rep['months']) <= 3 else \
             f"{rep['months'][0]}_to_{rep['months'][-1]}"
-        name = f"Sales_Executive_{who}{span.replace(', ', '_').replace(' ', '_')}.xlsx"
+        name = f"DSR_Sale_Summary_{who}{span.replace(', ', '_').replace(' ', '_')}.xlsx"
         return send_file(io.BytesIO(exports.executive_monthly_workbook(rep)), as_attachment=True,
                          download_name=name,
                          mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')

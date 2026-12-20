@@ -1,6 +1,7 @@
 # -*- encoding: utf-8 -*-
-"""sales.dealer_sales service — Analytics → Dealer Monthly Sales (Ebco): each dealer's
-orders by month and order state, from the DMS Order vs Fulfilment report.
+"""sales.dealer_sales service (Ebco): the DMS Order vs Fulfilment, Secondary Sale Return and
+GST Secondary Sales Tax report uploads, and the reports built on them (Sales Executive
+Monthly, Dealer Slab Tracker).
 
 Uploads are incremental (the last 30 days' report, uploaded regularly): each order in the
 file replaces that order's stored lines — so a later report brings it up to its latest
@@ -8,7 +9,7 @@ state — and every other stored order is kept, in one transaction. Nothing is d
 because it is missing from a file. A month is the order's month (Order_Date), whatever
 its state or when it was fulfilled."""
 
-from datetime import date, datetime
+from datetime import datetime
 
 from api.shared.db_manager import mysql_manager
 from api.modules.sales.dealer_sales import parser as P
@@ -160,134 +161,6 @@ def feed_status(company_id):
     return [_last_upload(company_id, FEED, 'ds_upload_log', 'orders'),
             _last_upload(company_id, FEED_RETURNS, 'ds_return_upload_log', 'returns'),
             _last_upload(company_id, FEED_INVOICES, 'ds_invoice_upload_log', 'invoices')]
-
-
-# Amounts are shown BEFORE GST. Fulfilled: DMS's own Amount_Without_GST. Ordered: DMS gives
-# it only with GST, so it is divided by the line's GST rate. DMS prints the rate only on a
-# line that was billed (0 on a rejected, open or unfilled line), so such a line takes the
-# rate of the same SKU on its billed lines, else the product master's, else 18% (Ebco's
-# usual rate).
-DEFAULT_GST_PCT = 18
-_RATE_JOIN = """
-           LEFT JOIN (SELECT sku_id, MAX(gst_pct) AS g FROM ds_order_line
-                      WHERE company_id = %s AND gst_pct > 0 GROUP BY sku_id) sr ON sr.sku_id = l.sku_id
-           LEFT JOIN (SELECT product_string, MAX(gst_percent) AS g FROM product
-                      WHERE company_id = %s AND gst_percent > 0 GROUP BY product_string) pr
-                  ON pr.product_string COLLATE utf8mb4_unicode_ci = l.sku_code"""
-_ORDERED_EX_GST = (f"SUM(l.order_amount / (1 + COALESCE(NULLIF(l.gst_pct, 0), sr.g, pr.g, "
-                   f"{DEFAULT_GST_PCT}) / 100))")
-
-
-def report(company_id):
-    """Every dealer (DMS outlet) with, for each month and order state, the Order amount,
-    the Fulfilled amount (both before GST) and how many orders; the months and states there
-    are."""
-    ensure_tables()
-    rows = mysql_manager.execute_query(
-        f"""SELECT l.outlet_id, DATE_FORMAT(l.order_date, '%%Y-%%m') AS month, l.order_state,
-                  {_ORDERED_EX_GST} AS ordered, SUM(l.fulfilled_ex_gst) AS fulfilled,
-                  COUNT(DISTINCT l.order_id) AS orders
-           FROM ds_order_line l {_RATE_JOIN}
-           WHERE l.company_id = %s
-           GROUP BY l.outlet_id, month, l.order_state""", (company_id, company_id, company_id)) or []
-    # The outlet's name and district as on its latest order.
-    names = mysql_manager.execute_query(
-        """SELECT l.outlet_id, l.outlet_name, l.district FROM ds_order_line l
-           JOIN (SELECT outlet_id, MAX(order_date) AS d FROM ds_order_line WHERE company_id = %s
-                 GROUP BY outlet_id) x ON x.outlet_id = l.outlet_id AND x.d = l.order_date
-           WHERE l.company_id = %s""", (company_id, company_id)) or []
-    span = mysql_manager.execute_query(
-        'SELECT MIN(order_date) AS a, MAX(order_date) AS b FROM ds_order_line WHERE company_id = %s',
-        (company_id,))
-    return build(rows, names, span[0] if span else {})
-
-
-def build(rows, names, span):
-    """The report from the grouped rows (kept apart from the queries, so it is testable)."""
-    who = {}
-    for n in names:
-        who.setdefault(n['outlet_id'], n)
-    dealers = {}
-    for r in rows:
-        d = dealers.setdefault(r['outlet_id'], {
-            'outlet_id': r['outlet_id'],
-            'outlet_name': (who.get(r['outlet_id']) or {}).get('outlet_name') or r['outlet_id'],
-            'district': (who.get(r['outlet_id']) or {}).get('district') or '',
-            'cells': []})
-        d['cells'].append({'month': r['month'], 'state': r['order_state'],
-                           'ordered': round(float(r['ordered'] or 0), 2),
-                           'fulfilled': round(float(r['fulfilled'] or 0), 2),
-                           'orders': int(r['orders'] or 0)})
-    seen = {r['order_state'] for r in rows}
-    states = [s for s in P.STATES if s in seen] + sorted(seen - set(P.STATES))
-    return {
-        'months': sorted({r['month'] for r in rows}),
-        'states': [{'key': s, 'label': P.STATES.get(s, s)} for s in states],
-        'dealers': sorted(dealers.values(), key=lambda d: d['outlet_name'].lower()),
-        'date_from': span.get('a').isoformat() if isinstance(span.get('a'), date) else None,
-        'date_to': span.get('b').isoformat() if isinstance(span.get('b'), date) else None,
-    }
-
-
-def products(company_id):
-    """Every product (DMS SKU) with, for each month, order state and dealer, the Order and
-    Fulfilled amounts (before GST) and quantities and how many orders — so the page can show products
-    by month, one dealer's products, or the dealers that ordered one product."""
-    ensure_tables()
-    rows = mysql_manager.execute_query(
-        f"""SELECT l.sku_id, MAX(l.sku_code) AS sku_code, MAX(l.sku_name) AS sku_name,
-                  MAX(l.category) AS category,
-                  l.outlet_id, DATE_FORMAT(l.order_date, '%%Y-%%m') AS month, l.order_state,
-                  {_ORDERED_EX_GST} AS ordered, SUM(l.fulfilled_ex_gst) AS fulfilled,
-                  SUM(l.order_qty) AS ordered_qty, SUM(l.fulfilled_qty) AS fulfilled_qty,
-                  COUNT(DISTINCT l.order_id) AS orders
-           FROM ds_order_line l {_RATE_JOIN}
-           WHERE l.company_id = %s
-           GROUP BY l.sku_id, l.outlet_id, month, l.order_state""", (company_id, company_id, company_id)) or []
-    span = mysql_manager.execute_query(
-        'SELECT MIN(order_date) AS a, MAX(order_date) AS b FROM ds_order_line WHERE company_id = %s',
-        (company_id,))
-    return build_products(rows, _names(company_id), span[0] if span else {})
-
-
-def build_products(rows, names, span):
-    """The product report from the grouped rows (kept apart from the query)."""
-    out = {}
-    for r in rows:
-        p = out.setdefault(r['sku_id'], {
-            'sku_id': r['sku_id'], 'sku_code': r['sku_code'] or r['sku_id'],
-            'sku_name': r['sku_name'] or '', 'category': r['category'] or '', 'cells': []})
-        p['cells'].append({'month': r['month'], 'state': r['order_state'], 'outlet_id': r['outlet_id'],
-                           'ordered': round(float(r['ordered'] or 0), 2),
-                           'fulfilled': round(float(r['fulfilled'] or 0), 2),
-                           'ordered_qty': round(float(r['ordered_qty'] or 0), 2),
-                           'fulfilled_qty': round(float(r['fulfilled_qty'] or 0), 2),
-                           'orders': int(r['orders'] or 0)})
-    seen = {r['order_state'] for r in rows}
-    states = [s for s in P.STATES if s in seen] + sorted(seen - set(P.STATES))
-    iso = lambda v: v.isoformat() if isinstance(v, date) else None  # noqa: E731
-    return {
-        'months': sorted({r['month'] for r in rows}),
-        'states': [{'key': s, 'label': P.STATES.get(s, s)} for s in states],
-        'products': sorted(out.values(), key=lambda p: p['sku_code'].lower()),
-        'dealers': {oid: {'outlet_name': (names.get(oid) or {}).get('outlet_name') or oid,
-                          'district': (names.get(oid) or {}).get('district') or ''}
-                    for oid in sorted({r['outlet_id'] for r in rows})},
-        'date_from': iso(span.get('a')), 'date_to': iso(span.get('b')),
-    }
-
-
-def _names(company_id):
-    """{outlet_id: {outlet_name, district}} as on each outlet's latest order."""
-    rows = mysql_manager.execute_query(
-        """SELECT l.outlet_id, l.outlet_name, l.district FROM ds_order_line l
-           JOIN (SELECT outlet_id, MAX(order_date) AS d FROM ds_order_line WHERE company_id = %s
-                 GROUP BY outlet_id) x ON x.outlet_id = l.outlet_id AND x.d = l.order_date
-           WHERE l.company_id = %s""", (company_id, company_id)) or []
-    out = {}
-    for r in rows:
-        out.setdefault(r['outlet_id'], r)
-    return out
 
 
 # ── Dealer Slab Tracker ──────────────────────────────────────────────────────

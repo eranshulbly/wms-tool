@@ -24,7 +24,7 @@ import {
 import { IconChevronDown, IconDownload } from '@tabler/icons';
 import { exportSlabReport, getDealerSalesStatus, getSlabReport } from '../../../services/dealerSalesService';
 import { UploadRow } from '../../dms-uploads/DmsFeedUpload';
-import { FEED_DEF, RETURNS_FEED_DEF, feedStatuses } from '../DealerMonthlySales';
+import { FEED_DEF, RETURNS_FEED_DEF, feedStatuses } from '../dealerSalesFeeds';
 
 // Analytics → Dealer Slab Tracker (Ebco; in Scheme Tracker's place, same address). Each
 // dealer's ORDER value before GST in Nov / Dec / Jan (by order date, rejected lines left

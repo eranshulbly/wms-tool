@@ -1,14 +1,12 @@
 import api from './api';
 
-// Dealer Monthly Sales API (/api/dealer-sales/*) — Analytics, Ebco only: the server always
+// Dealer sales API (/api/dealer-sales/*) — Analytics, Ebco only: the server always
 // acts on the Ebco company. Admin only, except status and upload (also the Ebco ops manager,
 // on Order Fulfilment).
 
 const data = (p) => p.then((res) => res.data);
 
 export const getDealerSalesStatus = () => data(api.get('dealer-sales/status'));
-
-export const getDealerSales = () => data(api.get('dealer-sales/report'));
 
 // (feed, file), as the shared upload row (DmsFeedUpload.UploadRow) calls it; one feed only.
 export const uploadDealerSales = (feed, file) => {
@@ -51,8 +49,6 @@ export const exportSlabReport = () =>
     window.URL.revokeObjectURL(href);
   });
 
-// Each product's orders by month, order state and dealer (Dealer Monthly Sales → By product).
-export const getDealerSalesProducts = () => data(api.get('dealer-sales/products'));
 
 // Sales Executive Monthly: per executive, each dealer's pre-GST Ordered and Net Fulfilled
 // (Fulfilled − Returns) in a month ('2026-12'; none: the latest), and the months with data.
@@ -73,7 +69,7 @@ export const exportExecutiveMonthly = (month, se) =>
     const href = window.URL.createObjectURL(res.data);
     const a = document.createElement('a');
     a.href = href;
-    a.download = match ? match[1].trim() : 'Sales_Executive.xlsx';
+    a.download = match ? match[1].trim() : 'DSR_Sale_Summary.xlsx';
     document.body.appendChild(a);
     a.click();
     a.remove();
