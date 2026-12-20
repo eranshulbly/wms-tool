@@ -151,3 +151,55 @@ def parse_returns(data, filename):
     out = list(lines.values())
     dates = [l['return_date'] for l in out]
     return out, warnings, (min(dates), max(dates))
+
+
+# ── GST Secondary Sales Tax Report (invoices) ────────────────────────────────
+
+INVOICE_LABEL = 'DMS GST Secondary Sales Tax Report'
+
+INVOICE_REQUIRED = ['Bill_No', 'Bill_Date', 'Outlet_ID', 'Party_Name', 'Invoice_Status', 'Final_Amount']
+
+# The taxable value (before GST) is split by GST rate; each column the report has is added.
+TAXABLE_COLS = ['Taxable_Amt_0%', 'Taxable_Amt_5%', 'Taxable_Amt_12%', 'Taxable_Amt_18%', 'Taxable_Amt_28%']
+
+
+def parse_invoices(data, filename):
+    """The DMS GST Secondary Sales Tax Report: one row per invoice (Bill_No), Active or
+    Cancelled, with its taxable value split by GST rate.
+
+    (invoices, warnings, (first bill date, last bill date)). Refuses a file that is not this
+    report or has no invoice. An invoice on several rows (one per rate or HSN) is added up;
+    the very same row twice is counted once. A row with no bill number / date or an amount
+    that is not a number is skipped with a warning."""
+    header, rows = _table(data, filename)
+    _require(header, INVOICE_REQUIRED, INVOICE_LABEL)
+    cols = [c for c in TAXABLE_COLS if c in header]
+    if not cols:
+        raise ParseError(f'This is not the {INVOICE_LABEL}: no Taxable_Amt_…% column. Nothing was changed.')
+    out, seen, warnings = {}, set(), []
+    for n, r in enumerate(rows, start=2):
+        bill, day = _s(r.get('Bill_No')), _date(r.get('Bill_Date'))
+        amounts = [_num(r.get(c)) for c in cols]
+        final = _num(r.get('Final_Amount'))
+        if not bill or not day or None in amounts or final is None:
+            warnings.append(f'Row {n}: no bill number / bill date, or an amount that is not a number — skipped.')
+            continue
+        key = (bill, day, _s(r.get('Invoice_Status')), tuple(amounts), final, _s(r.get('HSN_Code')))
+        if key in seen:
+            continue
+        seen.add(key)
+        inv = out.setdefault(bill, {
+            'bill_no': bill[:64], 'bill_date': day,
+            'outlet_id': _s(r.get('Outlet_ID'))[:32],
+            'outlet_name': _s(r.get('Party_Name'))[:255],
+            'gstin': _s(r.get('GSTIN'))[:32],
+            'status': _s(r.get('Invoice_Status')).lower()[:32],
+            'reason': _s(r.get('Reason'))[:128],
+            'taxable_value': 0.0, 'final_amount': 0.0,
+        })
+        inv['taxable_value'] = round(inv['taxable_value'] + sum(amounts), 2)
+        inv['final_amount'] = round(inv['final_amount'] + final, 2)
+    if not out:
+        raise ParseError('No invoice in this file — nothing was changed.')
+    days = [i['bill_date'] for i in out.values()]
+    return list(out.values()), warnings, (min(days), max(days))

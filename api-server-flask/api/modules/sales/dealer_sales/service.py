@@ -16,6 +16,7 @@ from api.modules.sales.dealer_sales.schema import ensure_tables
 
 FEED = 'order_fulfilment'
 FEED_RETURNS = 'sale_returns'
+FEED_INVOICES = 'gst_invoices'
 
 _COLS = ['order_id', 'sku_id', 'order_date', 'order_state', 'outlet_id', 'outlet_name', 'district',
          'beat', 'employee', 'sku_code', 'category', 'sku_name', 'order_qty', 'fulfilled_qty', 'order_amount', 'fulfilled_amount',
@@ -98,6 +99,40 @@ def ingest_returns(stream, filename, company_id, user):
             'warnings': warnings[:50], 'warning_count': len(warnings)}
 
 
+_INVOICE_COLS = ['bill_no', 'bill_date', 'outlet_id', 'outlet_name', 'gstin', 'status', 'reason',
+                 'taxable_value', 'final_amount']
+
+
+def ingest_invoices(stream, filename, company_id, user):
+    """The DMS GST Secondary Sales Tax Report, incremental: each invoice (Bill_No) in the
+    file replaces the stored one (so one cancelled since is marked so), every other is
+    kept, in one transaction."""
+    invoices, warnings, (first, last) = P.parse_invoices(stream.read(), filename)
+    ensure_tables()
+    with mysql_manager.get_cursor() as cur:
+        cur.execute(
+            """INSERT INTO ds_invoice_upload_log (company_id, filename, row_count, date_from, date_to, uploaded_by)
+               VALUES (%s, %s, %s, %s, %s, %s)""",
+            (company_id, (filename or '')[:255], len(invoices), first, last, (user or 'system')[:100]))
+        upload_id = cur.lastrowid
+        bills = [i['bill_no'] for i in invoices]
+        cur.execute('SELECT COUNT(*) AS n FROM ds_invoice WHERE company_id = %s '
+                    f'AND bill_no IN ({", ".join(["%s"] * len(bills))})', (company_id, *bills))
+        updated = (cur.fetchone() or {}).get('n', 0)
+        cur.executemany('DELETE FROM ds_invoice WHERE company_id = %s AND bill_no = %s',
+                        [(company_id, b) for b in bills])
+        all_cols = ['company_id', 'upload_id'] + _INVOICE_COLS
+        cur.executemany(
+            f'INSERT INTO ds_invoice ({", ".join(all_cols)}) VALUES ({", ".join(["%s"] * len(all_cols))})',
+            [(company_id, upload_id, *[i[c] for c in _INVOICE_COLS]) for i in invoices])
+    active = sum(1 for i in invoices if i['status'] == 'active')
+    return {'feed': FEED_INVOICES, 'filename': filename,
+            'counts': {'invoice': len(invoices)}, 'active': active, 'cancelled': len(invoices) - active,
+            'invoices_new': len(invoices) - updated, 'invoices_updated': updated,
+            'date_from': first.isoformat(), 'date_to': last.isoformat(),
+            'warnings': warnings[:50], 'warning_count': len(warnings)}
+
+
 def _fmt(d):
     return d.strftime('%d-%b-%y') if d else ''
 
@@ -123,7 +158,8 @@ def feed_status(company_id):
     (DmsFeedUpload.UploadRow): the orders, then the sale returns."""
     ensure_tables()
     return [_last_upload(company_id, FEED, 'ds_upload_log', 'orders'),
-            _last_upload(company_id, FEED_RETURNS, 'ds_return_upload_log', 'returns')]
+            _last_upload(company_id, FEED_RETURNS, 'ds_return_upload_log', 'returns'),
+            _last_upload(company_id, FEED_INVOICES, 'ds_invoice_upload_log', 'invoices')]
 
 
 # Amounts are shown BEFORE GST. Fulfilled: DMS's own Amount_Without_GST. Ordered: DMS gives
@@ -284,7 +320,9 @@ def executive_monthly(company_id, month=None):
                    FROM ds_order_line WHERE company_id = %s""", (company_id,)) or []
     returns = q("""SELECT outlet_id, outlet_name, return_date, return_state, taxable_value, bill_no, sku_code
                      FROM ds_return_line WHERE company_id = %s""", (company_id,)) or []
-    months = EM.months_with_data(lines, returns)
+    invoices = q("""SELECT bill_no, bill_date, outlet_id, outlet_name, status, taxable_value
+                      FROM ds_invoice WHERE company_id = %s""", (company_id,)) or []
+    months = EM.months_with_data(lines, returns, invoices)
     if not months:
         return {'months': [], 'report': None}
     want = (month or '').strip()
@@ -308,7 +346,7 @@ def executive_monthly(company_id, month=None):
     rates = {r['sku_code'].strip().upper(): float(r['gst_pct']) for r in master if r['gst_pct'] and r['gst_pct'] > 0}
     return {'months': [{'month': m, 'label': EM.month_label(m)} for m in months],
             'report': EM.build(lines, returns, bo.exec_beats(company_id), outlet_beats, rates, chosen,
-                               _unit_costs(company_id, master), bo.dealer_exec_map(company_id))}
+                               _unit_costs(company_id, master), bo.dealer_exec_map(company_id), invoices)}
 
 
 def _unit_costs(company_id, master):

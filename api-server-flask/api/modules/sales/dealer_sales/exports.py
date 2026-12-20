@@ -121,16 +121,19 @@ def executive_monthly_workbook(rep):
         'Notes:',
         f"{ordered}: orders placed {span} (order date), excluding rejected orders; "
         "full order value incl. lines not yet supplied, less the approved sale returns of those orders (matched by "
-        "bill no and product, else the dealer's latest earlier invoice of the product, whatever month they were "
-        "returned in). GST removed at each product's rate from the SKU master.",
-        f"{mon}Net Fulfilled: amount invoiced {span} (invoice date, pre-GST, whatever "
-        "month the order was placed in) minus approved sale returns dated in the same period (pre-GST, whatever "
-        "month the original invoice was).",
+        "bill no and product, whatever month they were returned in; goods invoiced without an order are not taken "
+        "off). GST removed at each product's rate from the SKU master.",
+        f"{mon}Net Fulfilled: amount invoiced {span} (Active invoices in the GST Secondary Sales Tax Report, bill "
+        "date, taxable value; cancelled invoices left out; a month without that report uses the Order vs "
+        "Fulfilment report) minus approved sale returns dated in the same period (pre-GST, whatever month the "
+        "original invoice was).",
         'Dealers go to the executive who owns their beat in Executive Beats (the latest beat on their orders, '
-        'else their Outlet Master beat).',
-        'Source: Bizom Order vs Fulfilment and Secondary Sale Return reports (Dealer Monthly Sales uploads); '
+        'else their Outlet Master beat), unless moved to another executive by hand.',
+        'Source: Bizom Order vs Fulfilment, GST Secondary Sales Tax and Secondary Sale Return reports; '
         f"orders through {rep['orders_through'] or '—'}, invoices through {rep['fulfilled_through'] or '—'}, "
-        f"returns through {rep['returns_through'] or '—'}.",
+        f"returns through {rep['returns_through'] or '—'}."
+        + (f" No GST report for {', '.join(rep['fulfilled_from']['orders'])}: invoiced from the Order vs "
+           "Fulfilment report." if rep.get('fulfilled_from', {}).get('orders') else ''),
     ]
     for sheet in rep['sheets']:
         ws = wb.create_sheet(_sheet_name(sheet['name'], taken))

@@ -9,13 +9,17 @@ all values before GST:
                  returns of those orders (whatever month they were returned in). GST is
                  taken off at each product's rate in the SKU master (else the rate its
                  billed lines show in the report, else 5% for a plain dowel and 18% for
-                 the rest). A return line finds its order by its Bill No and product;
-                 else (DMS lets one return cite a bill that did not carry the product) by
-                 the dealer's latest invoice of that product on or before the return
-                 date; else it is taken off the month it was returned in (counted in
+                 the rest). A return line finds its order by its Bill No and product.
+                 One whose product is on no order line of that bill was invoiced without
+                 an order (DMS lets an invoice carry items no order asked for), so it is
+                 not taken off Ordered — only off Net Fulfilled (counted in
                  unlinked_returns).
-  Fulfilled      invoiced in the month (Fulfilled_Date), pre-GST (Amount_Without_GST),
-                 whatever month the order was placed in.
+  Fulfilled      invoiced in the month, pre-GST, whatever month the order was placed in:
+                 the Active invoices of the GST Secondary Sales Tax Report (Bill_Date,
+                 the taxable value), which has every invoice, those with no order behind
+                 them too; cancelled ones are left out. A month with no invoice in that
+                 report falls back to the Order vs Fulfilment report (Fulfilled_Date,
+                 Amount_Without_GST), which counts only invoiced order lines.
   Returns        approved sale returns dated in the month (Sale_Return_Date), pre-GST
                  (Total_Taxable_Value), whatever month the original invoice was.
   Net Fulfilled  Fulfilled − Returns.
@@ -52,9 +56,9 @@ def month_label(month):
     return f'{calendar.month_name[m]} {y}'
 
 
-def months_with_data(lines, returns):
+def months_with_data(lines, returns, invoices=()):
     """Every month that has an order, an invoice or a return, newest first."""
-    out = set()
+    out = {month_key(i['bill_date']) for i in invoices}
     for l in lines:
         out.add(month_key(l['order_date']))
         if l.get('fulfilled_date'):
@@ -90,7 +94,7 @@ def _rate_factor(line, rates, factors):
     return SL.gst_factor(line, factors)[0]
 
 
-def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, dealer_execs=None):
+def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, dealer_execs=None, invoices=None):
     """The report for `months` (['2026-11', '2026-12'], or one), added together.
 
     lines    ds_order_line rows: order_id, order_date, order_state, outlet_id, outlet_name,
@@ -103,7 +107,11 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
     rates        {SKU CODE: GST %} (SKU master)
     costs        {SKU CODE: (cost per unit, 'invoice' | 'standard')} — our cost, for Margin
     dealer_execs {outlet_id: se_name} — dealers given by hand to another executive
+    invoices     ds_invoice rows (GST report): bill_no, bill_date, outlet_id, outlet_name,
+                 status, taxable_value — Fulfilled in every month they cover
     """
+    invoices = invoices or []
+    gst_months = {month_key(i['bill_date']) for i in invoices}
     costs = costs or {}
     dealer_execs = dealer_execs or {}
     months = sorted(set([months] if isinstance(months, str) else months))
@@ -115,7 +123,6 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
     vals = defaultdict(lambda: {'ordered': 0.0, 'fulfilled': 0.0, 'returns': 0.0, 'margin': 0.0,
                                 'costed': 0.0, 'uncosted': 0.0, 'ordered_returns': 0.0})
     order_of_bill_sku = {}                         # (bill, SKU) -> the order date it was billed from
-    billed_sku = defaultdict(list)                 # (dealer, SKU) -> [(invoice date, order date)]
     cost_from = defaultdict(float)                # 'invoice' / 'standard' / 'none' -> fulfilled value
     orders_to = fulfilled_to = returns_to = None
     for l in lines:
@@ -135,16 +142,15 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
         if bill and sku:
             k = (bill, sku)
             order_of_bill_sku[k] = max(order_of_bill_sku.get(k, l['order_date']), l['order_date'])
-        if l.get('fulfilled_date') and float(l.get('fulfilled_qty') or 0) > 0 and sku:
-            billed_sku[(name, sku)].append((l['fulfilled_date'], l['order_date']))
         if _in(l['order_date'], months):
             orders_to = max(orders_to or l['order_date'], l['order_date'])
             if str(l.get('order_state') or '').lower() != SL.REJECTED:
                 vals[name]['ordered'] += float(l.get('order_amount') or 0) / _rate_factor(l, rates, factors)
         if _in(l.get('fulfilled_date'), months):
-            fulfilled_to = max(fulfilled_to or l['fulfilled_date'], l['fulfilled_date'])
             ex = float(l.get('fulfilled_ex_gst') or 0)
-            vals[name]['fulfilled'] += ex
+            if month_key(l['fulfilled_date']) not in gst_months:
+                fulfilled_to = max(fulfilled_to or l['fulfilled_date'], l['fulfilled_date'])
+                vals[name]['fulfilled'] += ex
             cost = costs.get(str(l.get('sku_code') or '').strip().upper())
             if cost and ex:
                 vals[name]['margin'] += ex - float(l.get('fulfilled_qty') or 0) * cost[0]
@@ -153,6 +159,17 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
             elif ex:
                 vals[name]['uncosted'] += ex
                 cost_from['none'] += ex
+    for i in invoices:
+        if str(i.get('status') or '').lower() != 'active' or not _in(i['bill_date'], months):
+            continue
+        oid = str(i.get('outlet_id') or '').strip()
+        name = name_of.get(oid) or SL.clean_name(i['outlet_name'])
+        if not name:
+            continue
+        if oid:
+            ids_of[name].add(oid)
+        fulfilled_to = max(fulfilled_to or i['bill_date'], i['bill_date'])
+        vals[name]['fulfilled'] += float(i.get('taxable_value') or 0)
     unlinked = 0.0
     for r in returns:
         if str(r.get('return_state') or '').lower() != APPROVED:
@@ -164,14 +181,9 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
         bill = str(r.get('bill_no') or '').strip().upper()
         sku = str(r.get('sku_code') or '').strip().upper()
         ordered_on = order_of_bill_sku.get((bill, sku)) if bill else None
-        if not ordered_on:
-            earlier = [fo for fo in billed_sku.get((name, sku), ()) if fo[0] <= r['return_date']]
-            ordered_on = max(earlier)[1] if earlier else None
-        if not ordered_on:
-            ordered_on = r['return_date']
-            if _in(ordered_on, months):
-                unlinked += float(r.get('taxable_value') or 0)
         in_returns, in_orders = _in(r['return_date'], months), _in(ordered_on, months)
+        if not ordered_on and in_returns:
+            unlinked += float(r.get('taxable_value') or 0)
         if not in_returns and not in_orders:
             continue
         if oid:
@@ -235,5 +247,7 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
         'totals': totals([d for s in sheets for d in s['dealers']]),
         'cost_from': {k: round(v, 2) for k, v in cost_from.items()},
         'unlinked_returns': round(unlinked, 2),
+        'fulfilled_from': {'gst': [m for m in months if m in gst_months],
+                           'orders': [m for m in months if m not in gst_months]},
         'beat_clashes': clashes,
     }

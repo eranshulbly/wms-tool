@@ -17,6 +17,14 @@ export const uploadDealerSales = (feed, file) => {
   return data(api.post('dealer-sales/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } }));
 };
 
+// The DMS GST Secondary Sales Tax Report (every invoice, Active or Cancelled) — Sales
+// Executive Monthly's Fulfilled.
+export const uploadGstInvoices = (feed, file) => {
+  const fd = new FormData();
+  fd.append('file', file);
+  return data(api.post('dealer-sales/invoices/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } }));
+};
+
 // The DMS Secondary Sale Return report, the same way (its own row, next to the orders').
 export const uploadSaleReturns = (feed, file) => {
   const fd = new FormData();

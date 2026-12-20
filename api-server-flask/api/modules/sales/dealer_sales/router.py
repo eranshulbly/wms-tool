@@ -8,6 +8,7 @@ report was last uploaded and upload it (on Order Fulfilment, which reads it).
   GET  /api/dealer-sales/products  each product's orders by month, order state and dealer
   POST /api/dealer-sales/upload    form field file (the DMS Order vs Fulfilment report)
   POST /api/dealer-sales/returns/upload  form field file (the DMS Secondary Sale Return report)
+  POST /api/dealer-sales/invoices/upload  form field file (the DMS GST Secondary Sales Tax Report)
   GET  /api/dealer-sales/slab      Dealer Slab Tracker: each dealer's pre-GST order value in
                                    the scheme months against the slabs, per salesperson
   GET  /api/dealer-sales/slab/export  the same, as an .xlsx (a sheet per salesperson, Unmapped)
@@ -104,6 +105,17 @@ class DealerSalesReturnsUpload(Resource):
         if not f:
             return {'success': False, 'msg': 'No file uploaded'}, 400
         out = svc.ingest_returns(f.stream, f.filename, svc.ebco_company_id(), current_user.username)
+        return {'success': True, 'result': out}, 200
+
+
+@rest_api.route(f'{BASE}/invoices/upload')
+class DealerSalesInvoicesUpload(Resource):
+    @_guard(roles=UPLOAD_ROLES)
+    def post(self, current_user):
+        f = request.files.get('file')
+        if not f:
+            return {'success': False, 'msg': 'No file uploaded'}, 400
+        out = svc.ingest_invoices(f.stream, f.filename, svc.ebco_company_id(), current_user.username)
         return {'success': True, 'result': out}, 200
 
 

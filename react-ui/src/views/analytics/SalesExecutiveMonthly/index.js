@@ -20,10 +20,26 @@ import {
   Typography
 } from '@material-ui/core';
 import { IconDownload } from '@tabler/icons';
-import { exportExecutiveMonthly, getDealerSalesStatus, getExecutiveMonthly } from '../../../services/dealerSalesService';
+import {
+  exportExecutiveMonthly,
+  getDealerSalesStatus,
+  getExecutiveMonthly,
+  uploadGstInvoices
+} from '../../../services/dealerSalesService';
 import { UploadRow } from '../../dms-uploads/DmsFeedUpload';
 import { FEED_DEF, RETURNS_FEED_DEF, feedStatuses } from '../DealerMonthlySales';
 import DealerMoves from './DealerMoves';
+
+// Every invoice, cancelled ones marked — Fulfilled comes from it (months without it: the
+// Order vs Fulfilment report, which misses invoices with no order behind them).
+const GST_FEED_DEF = {
+  feed: 'gst_invoices',
+  label: 'GST Secondary Sales Tax Report',
+  hint: 'DMS → GST Secondary Sales Tax Report (GSTSECONDARYSALESTAXREPORT…csv) — invoices for the months to see',
+  accept: '.csv,.xlsx',
+  upload: uploadGstInvoices,
+  replacedText: 'Invoices already here updated (a cancelled one marked so), new ones added; all others kept.'
+};
 
 // Analytics → Sales Executive Monthly (Ebco; in Target Tracker's place). Per sales
 // executive, each dealer's month (or several months, or all, added together) before GST: Net Ordered (by order date,
@@ -96,6 +112,7 @@ const SalesExecutiveMonthly = () => {
   const sheets = seOn ? allSheets.filter((s) => s.name === seOn) : allSheets;
   const totals = seOn ? sheets[0].totals : rep?.totals;
   const at = Math.min(tab, Math.max(sheets.length - 1, 0));
+  const noGst = (rep?.fulfilled_from?.orders || []).map((m) => (data?.months || []).find((x) => x.month === m)?.label || m);
   const sheet = sheets[at];
   const dealers = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -110,13 +127,15 @@ const SalesExecutiveMonthly = () => {
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
         Each sales executive&apos;s dealers for a month — or several months, or all, added together — all before GST.
         Net Ordered: orders placed in the months (rejected left out), the full order value, less the approved returns of
-        those orders (matched by bill and product, whenever returned). Net Fulfilled: invoiced in them, less approved sale
-        returns dated in them. Dealers go to the executive who owns their beat in Executive Beats.
+        those orders (matched by bill and product, whenever returned). Net Fulfilled: invoiced in them — the Active invoices of
+        the GST Secondary Sales Tax Report — less approved sale returns dated in them. Dealers go to the executive who owns
+        their beat in Executive Beats.
       </Typography>
 
       <Paper variant="outlined" sx={{ px: 2, mb: 2, borderRadius: 2 }}>
         <UploadRow def={FEED_DEF} statuses={feedStatuses(feeds, FEED_DEF)} onUploaded={() => load(month)} />
         <UploadRow def={RETURNS_FEED_DEF} statuses={feedStatuses(feeds, RETURNS_FEED_DEF)} onUploaded={() => load(month)} />
+        <UploadRow def={GST_FEED_DEF} statuses={feedStatuses(feeds, GST_FEED_DEF)} onUploaded={() => load(month)} />
       </Paper>
 
       {error && (
@@ -133,6 +152,12 @@ const SalesExecutiveMonthly = () => {
 
       {rep && !loading && (
         <>
+          {noGst.length > 0 && (
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              No GST Secondary Sales Tax Report for {noGst.join(', ')}: Fulfilled there is from the Order vs Fulfilment
+              report, which misses invoices with no order behind them. Upload the GST report above.
+            </Alert>
+          )}
           <Box display="flex" alignItems="center" flexWrap="wrap" gap={1.5} sx={{ mb: 2 }}>
             <TextField
               select

@@ -1,0 +1,84 @@
+# -*- encoding: utf-8 -*-
+"""The DMS GST Secondary Sales Tax Report parser (parser.parse_invoices) and how Sales
+Executive Monthly uses it for Fulfilled. With GST_SAMPLE set to a real export, it is
+parsed too."""
+
+import os
+from datetime import date
+
+import pytest
+
+from api.modules.sales.beat_outstanding.parser import ParseError
+from api.modules.sales.dealer_sales import executive_monthly as EM
+from api.modules.sales.dealer_sales import parser as P
+
+HEAD = ('Outlet_ID,Party_Name,GSTIN,Bill_Date,Bill_No,Invoice_Status,Reason,Taxable_Amt_5%,'
+        'Taxable_Amt_18%,Total_Taxable_Amount,Final_Amount,HSN_Code\n')
+
+
+def _csv(*rows):
+    return ('﻿' + HEAD + ''.join(r + '\n' for r in rows)).encode('utf-8')
+
+
+def test_invoices_are_read_with_status_and_taxable_value():
+    data = _csv('6792,TALAN,G1,2026-11-14,INV-223,Active,,"6,166.72",636452.97,,757489.57,8302',
+                '6792,TALAN,G1,2026-11-04,INV-174,Cancelled,Duplicate Invoice Created,0,13730.85,,16202.40,8302')
+    inv, warnings, span = P.parse_invoices(data, 'g.csv')
+    by = {i['bill_no']: i for i in inv}
+    assert by['INV-223']['taxable_value'] == 642619.69 and by['INV-223']['status'] == 'active'
+    assert by['INV-174']['status'] == 'cancelled' and by['INV-174']['reason'] == 'Duplicate Invoice Created'
+    assert warnings == [] and [d.isoformat() for d in span] == ['2026-11-04', '2026-11-14']
+
+
+def test_split_rows_add_up_and_a_repeated_row_counts_once():
+    data = _csv('1,A,,2026-11-01,INV-1,Active,,100,0,,105,9403',
+                '1,A,,2026-11-01,INV-1,Active,,0,200,,236,8302',
+                '1,A,,2026-11-01,INV-1,Active,,0,200,,236,8302',
+                '1,A,,,INV-2,Active,,0,1,,1,8302')
+    inv, warnings, _ = P.parse_invoices(data, 'g.csv')
+    assert [(i['bill_no'], i['taxable_value'], i['final_amount']) for i in inv] == [('INV-1', 300.0, 341.0)]
+    assert len(warnings) == 1
+
+
+def test_another_report_is_refused():
+    with pytest.raises(ParseError, match='GST Secondary Sales Tax'):
+        P.parse_invoices(b'OrderId,SKUID\n1,2\n', 'g.csv')
+
+
+def _line(**k):
+    base = dict(order_id='1', order_date=date(2026, 11, 1), order_state='fulfilled', outlet_id='7', outlet_name='A TRADERS',
+                beat='B1', sku_id='9', sku_code='X', order_amount=118, fulfilled_amount=118, fulfilled_ex_gst=100,
+                fulfilled_qty=1, fulfilled_date=date(2026, 11, 2), bill_no='INV-1')
+    return {**base, **k}
+
+
+def test_fulfilled_comes_from_active_gst_invoices_and_unordered_returns_stay_on_ordered():
+    lines = [_line()]
+    invoices = [dict(bill_no='INV-1', bill_date=date(2026, 11, 2), outlet_id='7', outlet_name='A TRADERS',
+                     status='active', taxable_value=500),          # 400 on it with no order line
+                dict(bill_no='INV-0', bill_date=date(2026, 11, 2), outlet_id='7', outlet_name='A TRADERS',
+                     status='cancelled', taxable_value=999)]
+    returns = [dict(outlet_id='7', outlet_name='A TRADERS', return_date=date(2026, 11, 20), return_state='approved',
+                    taxable_value=100, bill_no='INV-1', sku_code='X'),       # an ordered product
+               dict(outlet_id='7', outlet_name='A TRADERS', return_date=date(2026, 11, 20), return_state='approved',
+                    taxable_value=300, bill_no='INV-1', sku_code='Y')]       # invoiced without an order
+    eb = [{'se_name': 'S', 'beat_name': 'B1'}]
+    rep = EM.build(lines, returns, eb, {}, {'X': 18}, '2026-11', invoices=invoices)
+    d = rep['sheets'][0]['dealers'][0]
+    assert d['fulfilled'] == 500 and d['returns'] == 400 and d['net'] == 100
+    assert d['ordered_gross'] == 100 and d['ordered'] == 0 and rep['unlinked_returns'] == 300
+    assert rep['fulfilled_from'] == {'gst': ['2026-11'], 'orders': []}
+    # a month with no GST invoice falls back to the order report
+    rep = EM.build([_line(order_date=date(2026, 10, 1), fulfilled_date=date(2026, 10, 2))], [], eb, {}, {'X': 18},
+                   '2026-10', invoices=invoices)
+    assert rep['sheets'][0]['dealers'][0]['fulfilled'] == 100 and rep['fulfilled_from']['orders'] == ['2026-10']
+
+
+_SAMPLE = os.environ.get('GST_SAMPLE', '')
+
+
+@pytest.mark.skipif(not _SAMPLE, reason='GST_SAMPLE not set')
+def test_sample_parses():
+    with open(_SAMPLE, 'rb') as f:
+        inv, warnings, _ = P.parse_invoices(f.read(), _SAMPLE)
+    assert inv and not warnings

@@ -9,6 +9,10 @@
                   Incremental too: each return (Sale_Return_No) in a file replaces that
                   return's lines; every other return is kept.
   ds_return_upload_log  one row per returns upload
+  ds_invoice      the DMS GST Secondary Sales Tax Report, one row per invoice (Bill_No),
+                  Active or Cancelled. Incremental: each invoice in a file replaces that
+                  invoice; every other is kept. Sales Executive Monthly's Fulfilled.
+  ds_invoice_upload_log  one row per invoices upload
 
 Created by ensure_tables() on first use, so no change to the boot-time table list is
 needed; registered too, for when it is added there."""
@@ -97,10 +101,34 @@ CREATE TABLE IF NOT EXISTS ds_return_line (
 
 RETURN_UPLOAD_LOG_DDL = UPLOAD_LOG_DDL.replace('ds_upload_log', 'ds_return_upload_log')
 
+INVOICE_DDL = """
+CREATE TABLE IF NOT EXISTS ds_invoice (
+    id                BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    company_id        INT NOT NULL,
+    upload_id         BIGINT UNSIGNED NOT NULL,
+    bill_no           VARCHAR(64)  NOT NULL,
+    bill_date         DATE NOT NULL,
+    outlet_id         VARCHAR(32)  NOT NULL DEFAULT '',
+    outlet_name       VARCHAR(255) NOT NULL DEFAULT '',
+    gstin             VARCHAR(32)  NOT NULL DEFAULT '',
+    status            VARCHAR(32)  NOT NULL DEFAULT '',
+    reason            VARCHAR(128) NOT NULL DEFAULT '',
+    taxable_value     DECIMAL(14,2) NOT NULL DEFAULT 0,
+    final_amount      DECIMAL(14,2) NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_ds_invoice (company_id, bill_no),
+    KEY idx_ds_invoice_date (company_id, bill_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+"""
+
+INVOICE_UPLOAD_LOG_DDL = UPLOAD_LOG_DDL.replace('ds_upload_log', 'ds_invoice_upload_log')
+
 register_table("ds_order_line", ORDER_LINE_DDL, order=130)
 register_table("ds_upload_log", UPLOAD_LOG_DDL, order=131)
 register_table("ds_return_line", RETURN_LINE_DDL, order=132)
 register_table("ds_return_upload_log", RETURN_UPLOAD_LOG_DDL, order=133)
+register_table("ds_invoice", INVOICE_DDL, order=134)
+register_table("ds_invoice_upload_log", INVOICE_UPLOAD_LOG_DDL, order=135)
 
 _READY = False
 
@@ -111,7 +139,8 @@ def ensure_tables():
     if _READY:
         return
     from api.shared.db_manager import mysql_manager
-    for ddl in (ORDER_LINE_DDL, UPLOAD_LOG_DDL, RETURN_LINE_DDL, RETURN_UPLOAD_LOG_DDL):
+    for ddl in (ORDER_LINE_DDL, UPLOAD_LOG_DDL, RETURN_LINE_DDL, RETURN_UPLOAD_LOG_DDL, INVOICE_DDL,
+                INVOICE_UPLOAD_LOG_DDL):
         mysql_manager.execute_query(ddl, fetch=False)
     # a table made before the billed columns were added gets them here
     has = mysql_manager.execute_query(
