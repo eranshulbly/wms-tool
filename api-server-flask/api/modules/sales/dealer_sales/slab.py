@@ -137,6 +137,9 @@ def dealer_row(name, values, info, latest=None):
            'employee': info.get('employee', ''),
            'nov': nov, 'dec': dec, 'jan': jan, 'to_dec': to_dec, 'to_jan': to_jan,
            'nov_short': {SLAB_LABELS[x]: round(max(share[NOV] * x - nov, 0), 2) for x in SLABS},
+           # each checkpoint: what its orders so far fall short of each slab's share by
+           'short': {m: {SLAB_LABELS[x]: round(max(share[m] * x - so_far, 0), 2) for x in SLABS}
+                     for m, so_far in ((NOV, nov), (DEC, to_dec), (JAN, to_jan))},
            'slab': slab, 'slab_label': SLAB_LABELS[slab] if slab else NOT_QUALIFIED,
            'qualified_in': MONTH_LABELS[first] if first else '',
            'was_slab': SLAB_LABELS[ever] if ever and ever != slab else '',

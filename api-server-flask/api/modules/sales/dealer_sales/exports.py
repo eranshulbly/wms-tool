@@ -32,10 +32,29 @@ def _sheet_name(name, taken):
     return out
 
 
-def _columns(unmapped):
+def _checkpoint_columns(as_of):
+    """As at a month's end: the months up to it, the orders so far, and the shortfall to
+    every slab at its share."""
+    upto = [m for m, _ in SL.MONTHS][:[m for m, _ in SL.MONTHS].index(as_of) + 1]
+    mon, pct = SL.MONTH_LABELS[as_of], round(dict(SL.MONTHS)[as_of] * 100)
+    cols = [(f'{SL.MONTH_LABELS[m]} Net Ordered', (lambda m: lambda r: r[SL.MONTH_LABELS[m].lower()])(m), 14)
+            for m in upto]
+    so_far = {SL.NOV: 'nov', SL.DEC: 'to_dec', SL.JAN: 'to_jan'}[as_of]
+    if len(upto) > 1:
+        cols += [(f'Net Ordered up to {mon}', lambda r: r[so_far], 14)]
+    cols += [(f'Shortfall to {lbl} ({pct}%)', (lambda k: lambda r: r['short'][as_of][k])(lbl), 13)
+             for lbl in (SL.SLAB_LABELS[s] for s in SL.SLABS)]
+    cols += [('Slab', lambda r: r['slab_label'], 13), ('Qualified In', lambda r: r['qualified_in'], 11),
+             ('Scheme Status', lambda r: r['status'], 13)]
+    return cols
+
+
+def _columns(unmapped, as_of=None):
     cols = [('Dealer', lambda r: r['dealer'], 38), ('Beat', lambda r: r['beat'], 22)]
     if unmapped:
         cols += [('District', lambda r: r['district'], 18), ('Employee Name', lambda r: r['employee'], 20)]
+    if as_of:
+        return cols + _checkpoint_columns(as_of)
     cols += [('Nov Net Ordered', lambda r: r['nov'], 14)]
     cols += [(f'Nov Shortfall to {lbl}', (lambda k: lambda r: r['nov_short'][k])(lbl), 13)
              for lbl in (SL.SLAB_LABELS[s] for s in SL.SLABS)]
@@ -72,7 +91,7 @@ def slab_workbook(rep):
             c = ws.cell(row=i, column=2, value=value)
             if i in (2, 3, 4):
                 c.number_format = INR
-        cols = _columns(sheet['unmapped'])
+        cols = _columns(sheet['unmapped'], rep.get('as_of'))
         head = 7
         for col, (label, _get, width) in enumerate(cols, start=1):
             c = ws.cell(row=head, column=col, value=label)

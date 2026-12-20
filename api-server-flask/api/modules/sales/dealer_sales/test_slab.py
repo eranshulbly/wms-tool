@@ -140,6 +140,24 @@ def test_net_ordered_and_placement_replace_order_value_and_beat_owner():
     assert all(c['ok'] for c in r['report']['checks'])
 
 
+def test_shortfall_to_every_slab_at_each_checkpoint():
+    r = _row(100000, 250000, 0, date(2026, 12, 20))
+    assert r['short'][S.NOV] == {'5L': 50000, '7.5L': 125000, '10L': 200000, '25L': 650000}
+    assert r['short'][S.DEC] == {'5L': 0, '7.5L': 100000, '10L': 250000, '25L': 1150000}    # 350,000 by Dec
+    assert r['short'][S.JAN]['5L'] == 150000
+
+
+def test_workbook_as_at_a_month_shows_that_checkpoint():
+    from openpyxl import load_workbook
+    from api.modules.sales.dealer_sales import exports as X
+    lines = [_l('10', date(2026, 11, 3), 'Ganpati Plywood', 118000), _l('11', date(2026, 12, 3), 'Ganpati Plywood', 236000)]
+    ws = load_workbook(io.BytesIO(X.slab_workbook(S.build(lines, EB, as_of=S.DEC))))['Arun Dixit']
+    assert [c.value for c in ws[7]] == ['Dealer', 'Beat', 'Nov Net Ordered', 'Dec Net Ordered', 'Net Ordered up to Dec',
+                                        'Shortfall to 5L (60%)', 'Shortfall to 7.5L (60%)', 'Shortfall to 10L (60%)',
+                                        'Shortfall to 25L (60%)', 'Slab', 'Qualified In', 'Scheme Status']
+    assert [c.value for c in ws[8]][2:7] == [100000, 200000, 300000, 0, 150000]       # 5L met
+
+
 def test_workbook_layout():
     from openpyxl import load_workbook
     from api.modules.sales.dealer_sales import exports as X
