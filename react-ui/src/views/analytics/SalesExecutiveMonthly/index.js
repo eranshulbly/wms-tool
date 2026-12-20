@@ -25,7 +25,8 @@ import { UploadRow } from '../../dms-uploads/DmsFeedUpload';
 import { FEED_DEF, RETURNS_FEED_DEF, feedStatuses } from '../DealerMonthlySales';
 
 // Analytics → Sales Executive Monthly (Ebco; in Target Tracker's place). Per sales
-// executive, each dealer's month (or several months, or all, added together) before GST: Ordered (by order date, rejected left out)
+// executive, each dealer's month (or several months, or all, added together) before GST: Net Ordered (by order date,
+// rejected left out, less the returns of those orders)
 // and Net Fulfilled — invoiced in the month less approved returns dated in it. Dealers go
 // to the executive who owns their beat in Executive Beats. Rules:
 // api/modules/sales/dealer_sales/executive_monthly.py.
@@ -38,7 +39,7 @@ const errMsg = (e, fallback) => e?.response?.data?.msg || fallback;
 
 // Margin: on the items fulfilled in the months, at our cost (PO Check invoice, else standard).
 const AMOUNTS = [
-  { key: 'ordered', label: 'Ordered' },
+  { key: 'ordered', label: 'Net Ordered' },
   { key: 'net', label: 'Net Fulfilled' },
   { key: 'margin', label: 'Margin' },
   { key: 'margin_pct', label: 'Margin %', pct: true }
@@ -127,7 +128,8 @@ const SalesExecutiveMonthly = () => {
       </Typography>
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
         Each sales executive&apos;s dealers for a month — or several months, or all, added together — all before GST.
-        Ordered: orders placed in the months (rejected left out), the full order value. Net Fulfilled: invoiced in them,
+        Net Ordered: orders placed in the months (rejected left out), the full order value, less the approved returns of
+        those orders (matched by bill, whenever returned). Net Fulfilled: invoiced in them,
         less approved sale returns dated in them. Margin: on the items fulfilled, less our cost — the latest PO Check invoice
         rate, else MRP less the base and standard discounts. Dealers go
         to the executive who owns their beat in Executive Beats.

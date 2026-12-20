@@ -5,9 +5,13 @@ Per sales executive, each dealer's month — or several months, or all, added to
 all values before GST:
 
   Ordered        orders placed in the month (Order_Date), rejected lines left out; the
-                 full order value, lines not yet supplied included. GST is taken off at
-                 each product's rate in the SKU master (else the rate its billed lines
-                 show in the report, else 5% for a plain dowel and 18% for the rest).
+                 full order value, lines not yet supplied included, less the approved
+                 returns of those orders (whatever month they were returned in). GST is
+                 taken off at each product's rate in the SKU master (else the rate its
+                 billed lines show in the report, else 5% for a plain dowel and 18% for
+                 the rest). A return finds its order by its Bill No and product, else by
+                 its Bill No alone (the bill's latest order); one whose bill is on no
+                 order line is not taken off Ordered (counted in unlinked_returns).
   Fulfilled      invoiced in the month (Fulfilled_Date), pre-GST (Amount_Without_GST),
                  whatever month the order was placed in.
   Returns        approved sale returns dated in the month (Sale_Return_Date), pre-GST
@@ -90,7 +94,7 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None):
              beat, sku_id, sku_code, sku_name, order_amount, fulfilled_amount,
              fulfilled_ex_gst, fulfilled_date — all of them (the beat is the latest one)
     returns  ds_return_line rows: outlet_id, outlet_name, return_date, return_state,
-             taxable_value
+             taxable_value, bill_no, sku_code
     exec_beats   [{se_name, beat_name}] (Executive Beats)
     outlet_beats {outlet_id: beat_name} (Outlet Master)
     rates        {SKU CODE: GST %} (SKU master)
@@ -104,7 +108,8 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None):
     name_of, ids_of = {}, defaultdict(set)
     beat, seen_at = {}, {}
     vals = defaultdict(lambda: {'ordered': 0.0, 'fulfilled': 0.0, 'returns': 0.0, 'margin': 0.0,
-                                'costed': 0.0, 'uncosted': 0.0})
+                                'costed': 0.0, 'uncosted': 0.0, 'ordered_returns': 0.0})
+    order_of_bill_sku, order_of_bill = {}, {}      # the order date a return's bill came from
     cost_from = defaultdict(float)                # 'invoice' / 'standard' / 'none' -> fulfilled value
     orders_to = fulfilled_to = returns_to = None
     for l in lines:
@@ -119,6 +124,10 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None):
         at = (l['order_date'], SL._order_no(l['order_id']))
         if b and at >= seen_at.get(name, (date.min, -1)):
             seen_at[name], beat[name] = at, SL.clean_beat(b)
+        bill = str(l.get('bill_no') or '').strip().upper()
+        if bill:
+            order_of_bill_sku[(bill, str(l.get('sku_code') or '').strip().upper())] = l['order_date']
+            order_of_bill[bill] = max(order_of_bill.get(bill, l['order_date']), l['order_date'])
         if _in(l['order_date'], months):
             orders_to = max(orders_to or l['order_date'], l['order_date'])
             if str(l.get('order_state') or '').lower() != SL.REJECTED:
@@ -135,24 +144,39 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None):
             elif ex:
                 vals[name]['uncosted'] += ex
                 cost_from['none'] += ex
+    unlinked = 0.0
     for r in returns:
-        if not _in(r['return_date'], months) or str(r.get('return_state') or '').lower() != APPROVED:
+        if str(r.get('return_state') or '').lower() != APPROVED:
             continue
-        returns_to = max(returns_to or r['return_date'], r['return_date'])
+        bill = str(r.get('bill_no') or '').strip().upper()
+        ordered_on = (order_of_bill_sku.get((bill, str(r.get('sku_code') or '').strip().upper()))
+                      or order_of_bill.get(bill)) if bill else None
+        in_returns, in_orders = _in(r['return_date'], months), _in(ordered_on, months)
+        if not ordered_on and in_returns:
+            unlinked += float(r.get('taxable_value') or 0)
+        if not in_returns and not in_orders:
+            continue
         oid = str(r.get('outlet_id') or '').strip()
         name = name_of.get(oid) or SL.clean_name(r['outlet_name'])
         if not name:
             continue
         if oid:
             ids_of[name].add(oid)
-        vals[name]['returns'] += float(r.get('taxable_value') or 0)
+        v = float(r.get('taxable_value') or 0)
+        if in_returns:
+            returns_to = max(returns_to or r['return_date'], r['return_date'])
+            vals[name]['returns'] += v
+        if in_orders:
+            vals[name]['ordered_returns'] += v
 
     groups = defaultdict(list)
     for name, v in vals.items():
         row = {k: round(x, 2) for k, x in v.items()}
+        row['ordered_gross'] = row['ordered']
+        row['ordered'] = round(v['ordered'] - v['ordered_returns'], 2)
         row['net'] = round(v['fulfilled'] - v['returns'], 2)
         row['margin_pct'] = round(v['margin'] / v['costed'], 4) if v['costed'] else None
-        if not row['ordered'] and not row['fulfilled'] and not row['returns']:
+        if not row['ordered_gross'] and not row['fulfilled'] and not row['returns'] and not row['ordered_returns']:
             continue
         b = beat.get(name) or next((SL.clean_beat(outlet_beats[i]) for i in sorted(ids_of[name])
                                     if outlet_beats.get(i)), '')
@@ -163,7 +187,8 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None):
         return round(sum(r[key] for r in rows), 2)
 
     def totals(rows):
-        t = {k: total(rows, k) for k in ('ordered', 'fulfilled', 'returns', 'net', 'margin', 'costed', 'uncosted')}
+        t = {k: total(rows, k) for k in ('ordered', 'ordered_gross', 'ordered_returns', 'fulfilled', 'returns',
+                                         'net', 'margin', 'costed', 'uncosted')}
         t['margin_pct'] = round(t['margin'] / t['costed'], 4) if t['costed'] else None
         return t
 
@@ -194,5 +219,6 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None):
         'sheets': sheets,
         'totals': totals([d for s in sheets for d in s['dealers']]),
         'cost_from': {k: round(v, 2) for k, v in cost_from.items()},
+        'unlinked_returns': round(unlinked, 2),
         'beat_clashes': clashes,
     }

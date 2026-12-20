@@ -116,11 +116,12 @@ def executive_monthly_workbook(rep):
         mon, span = word[:3] + ' ', f'in {word}'
     else:
         mon, span = '', f"in {rep['month_label']}"
-    ordered, net = f'{mon}Ordered', f'{mon}Net Fulfilled (Fulfilled − Returns)'
+    ordered, net = f'{mon}Net Ordered (Ordered − Returns)', f'{mon}Net Fulfilled (Fulfilled − Returns)'
     notes = [
         'Notes:',
         f"{ordered}: orders placed {span} (order date), excluding rejected orders; "
-        "full order value incl. lines not yet supplied. GST removed at each product's rate from the SKU master.",
+        "full order value incl. lines not yet supplied, less the approved sale returns of those orders (matched by "
+        "bill no, whatever month they were returned in). GST removed at each product's rate from the SKU master.",
         f"{mon}Net Fulfilled: amount invoiced {span} (invoice date, pre-GST, whatever "
         "month the order was placed in) minus approved sale returns dated in the same period (pre-GST, whatever "
         "month the original invoice was).",

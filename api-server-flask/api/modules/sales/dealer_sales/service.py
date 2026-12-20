@@ -279,9 +279,10 @@ def executive_monthly(company_id, month=None):
     ensure_tables()
     q = mysql_manager.execute_query
     lines = q("""SELECT order_id, order_date, order_state, outlet_id, outlet_name, beat, sku_id, sku_code,
-                        sku_name, order_amount, fulfilled_qty, fulfilled_amount, fulfilled_ex_gst, fulfilled_date
+                        sku_name, order_amount, fulfilled_qty, fulfilled_amount, fulfilled_ex_gst, fulfilled_date,
+                        bill_no
                    FROM ds_order_line WHERE company_id = %s""", (company_id,)) or []
-    returns = q("""SELECT outlet_id, outlet_name, return_date, return_state, taxable_value
+    returns = q("""SELECT outlet_id, outlet_name, return_date, return_state, taxable_value, bill_no, sku_code
                      FROM ds_return_line WHERE company_id = %s""", (company_id,)) or []
     months = EM.months_with_data(lines, returns)
     if not months:
