@@ -12,6 +12,9 @@ all values before GST:
                  taken off at each product's rate in the SKU master (else the rate its
                  billed lines show in the report, else 5% for a plain dowel and 18% for
                  the rest). A return line finds its order by its Bill No and product.
+                 Where that order line was supplied more than ordered (DMS adds up a
+                 bill and its duplicate, later reversed by a return), the return first
+                 uses up the excess; only the rest of it is taken off Ordered.
                  One whose product is on no order line of that bill was invoiced without
                  an order (DMS lets an invoice carry items no order asked for), so it is
                  not taken off Ordered — only off Net Fulfilled (counted in
@@ -135,7 +138,8 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
     beat, seen_at = {}, {}
     vals = defaultdict(lambda: {'ordered': 0.0, 'fulfilled': 0.0, 'returns': 0.0, 'margin': 0.0,
                                 'costed': 0.0, 'uncosted': 0.0, 'ordered_returns': 0.0})
-    order_of_bill_sku = {}                         # (bill, SKU) -> the order date it was billed from
+    order_of_bill_sku = {}                         # (bill, SKU) -> (order date, order id, SKU id)
+    excess = defaultdict(float)                    # (order id, SKU id) -> units supplied over the order
     cost_from = defaultdict(float)                # 'invoice' / 'standard' / 'none' -> fulfilled value
     orders_to = fulfilled_to = returns_to = None
     for l in lines:
@@ -152,9 +156,14 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
             seen_at[name], beat[name] = at, SL.clean_beat(b)
         bill = str(l.get('bill_no') or '').strip().upper()
         sku = str(l.get('sku_code') or '').strip().upper()
+        line_key = (str(l.get('order_id')), str(l.get('sku_id')))
         if bill and sku:
             k = (bill, sku)
-            order_of_bill_sku[k] = max(order_of_bill_sku.get(k, l['order_date']), l['order_date'])
+            at_line = (l['order_date'], *line_key)
+            order_of_bill_sku[k] = max(order_of_bill_sku.get(k, at_line), at_line)
+        over = (float(l.get('fulfilled_qty') or 0) - float(l['order_qty'])) if l.get('order_qty') else 0
+        if over > 0:
+            excess[line_key] = over
         if _in(l['order_date'], months):
             orders_to = max(orders_to or l['order_date'], l['order_date'])
             if not _left_out(l):
@@ -184,7 +193,7 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
         fulfilled_to = max(fulfilled_to or i['bill_date'], i['bill_date'])
         vals[name]['fulfilled'] += float(i.get('taxable_value') or 0)
     unlinked = 0.0
-    for r in returns:
+    for r in sorted(returns, key=lambda r: (r['return_date'], str(r.get('return_no') or ''), str(r.get('line_id') or ''))):
         if str(r.get('return_state') or '').lower() != APPROVED:
             continue
         oid = str(r.get('outlet_id') or '').strip()
@@ -193,7 +202,15 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
             continue
         bill = str(r.get('bill_no') or '').strip().upper()
         sku = str(r.get('sku_code') or '').strip().upper()
-        ordered_on = order_of_bill_sku.get((bill, sku)) if bill else None
+        hit = order_of_bill_sku.get((bill, sku)) if bill else None
+        ordered_on = hit[0] if hit else None
+        v = float(r.get('taxable_value') or 0)
+        off_order = v                               # the part of the return taken off Ordered
+        if hit and excess.get(hit[1:]):
+            qty = float(r.get('return_qty') or 0)
+            used = min(qty, excess[hit[1:]])
+            excess[hit[1:]] -= used
+            off_order = v * (qty - used) / qty if qty else 0.0
         in_returns, in_orders = _in(r['return_date'], months), _in(ordered_on, months)
         if not ordered_on and in_returns:
             unlinked += float(r.get('taxable_value') or 0)
@@ -201,12 +218,11 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
             continue
         if oid:
             ids_of[name].add(oid)
-        v = float(r.get('taxable_value') or 0)
         if in_returns:
             returns_to = max(returns_to or r['return_date'], r['return_date'])
             vals[name]['returns'] += v
         if in_orders:
-            vals[name]['ordered_returns'] += v
+            vals[name]['ordered_returns'] += off_order
 
     groups = defaultdict(list)
     for name, v in vals.items():

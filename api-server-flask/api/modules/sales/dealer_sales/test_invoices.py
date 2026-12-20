@@ -48,7 +48,7 @@ def test_another_report_is_refused():
 def _line(**k):
     base = dict(order_id='1', order_date=date(2026, 11, 1), order_state='fulfilled', outlet_id='7', outlet_name='A TRADERS',
                 beat='B1', sku_id='9', sku_code='X', order_amount=118, fulfilled_amount=118, fulfilled_ex_gst=100,
-                fulfilled_qty=1, fulfilled_date=date(2026, 11, 2), bill_no='INV-1')
+                order_qty=1, fulfilled_qty=1, fulfilled_date=date(2026, 11, 2), bill_no='INV-1')
     return {**base, **k}
 
 
@@ -91,3 +91,17 @@ def test_unsupplied_lines_of_a_fulfilled_order_are_not_ordered():
                    fulfilled_ex_gst=0, fulfilled_date=None, bill_no='')]
     rep = EM.build(lines, [], [{'se_name': 'S', 'beat_name': 'B1'}], {}, {'X': 18, 'Z': 18}, '2026-11')
     assert rep['sheets'][0]['dealers'][0]['ordered_gross'] == 200     # the open order's line stays
+
+
+def test_a_return_of_units_supplied_over_the_order_is_not_taken_off_ordered():
+    # ordered 10, billed 20 (a duplicate bill), 10 returned: the order still stands
+    lines = [_line(order_qty=10, fulfilled_qty=20, fulfilled_ex_gst=200, fulfilled_amount=236)]
+    ret = lambda q, v: dict(return_no='SR-1', line_id=str(q), outlet_id='7', outlet_name='A TRADERS',
+                            return_date=date(2026, 11, 20), return_state='approved', return_qty=q,
+                            taxable_value=v, bill_no='INV-1', sku_code='X')
+    eb = [{'se_name': 'S', 'beat_name': 'B1'}]
+    d = EM.build(lines, [ret(10, 100)], eb, {}, {'X': 18}, '2026-11')['sheets'][0]['dealers'][0]
+    assert d['ordered_gross'] == 100 and d['ordered'] == 100 and d['returns'] == 100
+    # 14 returned: 10 use up the excess, 4 come off the order
+    d = EM.build(lines, [ret(14, 140)], eb, {}, {'X': 18}, '2026-11')['sheets'][0]['dealers'][0]
+    assert d['ordered'] == 60
