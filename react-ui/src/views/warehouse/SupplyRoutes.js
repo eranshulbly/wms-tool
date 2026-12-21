@@ -9,6 +9,10 @@
 //
 // The Supply Sheet page lists one route's waiting invoices; a dealer on no route is on the
 // Unmapped route there.
+//
+// Two tabs: "Create & view routes" (add, rename, make inactive; a route's cities and dealers)
+// and "Set route" (each city's route and the dealers in it — RouteCities.js — and the dealer
+// mapping download / upload).
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -31,14 +35,17 @@ import {
   List,
   ListItemButton,
   ListItemText,
+  MenuItem,
   Snackbar,
   Switch,
+  Tab,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
   TableRow,
+  Tabs,
   TextField,
   Tooltip,
   Typography
@@ -60,6 +67,10 @@ import {
   updateRoute,
   uploadRouteMapping
 } from '../../services/supplySheetService';
+
+const TAB_KEY = 'supplyRoutesTab';
+// The Unmapped "route": the dealers on no route, listed with the routes; not a real route.
+const UNMAPPED = 'unmapped';
 
 const errMsg = (e, fallback) => e?.response?.data?.msg || fallback;
 
@@ -94,6 +105,11 @@ const STATUS = {
 const STATUS_ORDER = ['error', 'move', 'new', 'add', 'duplicate', 'route_only', 'ok'];
 
 const SupplyRoutes = () => {
+  const [tab, setTab] = useState(() => (window.localStorage.getItem(TAB_KEY) === 'set' ? 'set' : 'routes'));
+  const chooseTab = (t) => {
+    setTab(t);
+    window.localStorage.setItem(TAB_KEY, t);
+  };
   const [routes, setRoutes] = useState([]);
   const [lastMapping, setLastMapping] = useState(null);
   const [unroutedCount, setUnroutedCount] = useState(0);
@@ -139,7 +155,12 @@ const SupplyRoutes = () => {
     }
     setDetailLoading(true);
     try {
-      setDetail(await getRouteDealers(id));
+      if (id === UNMAPPED) {
+        const data = await getUnroutedDealers();
+        setDetail({ route: { route_id: UNMAPPED, name: 'Unmapped', unmapped: true }, cities: [], dealers: data.dealers || [] });
+      } else {
+        setDetail(await getRouteDealers(id));
+      }
     } catch (e) {
       setDetail(null);
       notify(errMsg(e, 'Could not load the route.'), 'error');
@@ -266,6 +287,20 @@ const SupplyRoutes = () => {
     }
   };
 
+  // Unmapped: put the dealer on a route of its own.
+  const setOnRoute = async (dealer, rid) => {
+    setBusy(true);
+    try {
+      await addRouteDealer(rid, dealer.dealer_id, true);
+      notify(`${dealer.name} set on ${routes.find((r) => r.route_id === rid)?.name}.`);
+      refresh();
+    } catch (e) {
+      notify(errMsg(e, 'Could not set the route.'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const openUnrouted = async () => {
     setUnrouted([]);
     try {
@@ -343,13 +378,24 @@ const SupplyRoutes = () => {
 
   return (
     <MainCard title="Routes">
+      <Box display="flex" alignItems="center" gap={1} mb={2}>
+        <Tabs value={tab} onChange={(_, t) => chooseTab(t)} sx={{ flexGrow: 1 }}>
+          <Tab value="routes" label="Create & view routes" />
+          <Tab value="set" label="Set route" />
+        </Tabs>
+        <Button startIcon={<IconHistory size={18} />} onClick={openHistory}>
+          History
+        </Button>
+      </Box>
       <Grid container spacing={2}>
+        {tab === 'set' && (
+          <>
         <Grid item xs={12}>
           <Typography variant="body2" color="textSecondary">
-            A route is a transporter. Every dealer in a city goes on the city&apos;s route (Cities, below), unless the dealer
-            is set on a route of its own here. The Supply Sheet By route is made for one route, from its dealers&apos;
-            waiting invoices. To set many dealers on their own routes at once, download the dealer mapping, edit it in Excel
-            and upload it back: that upload replaces all the dealers set on their own (not the cities).
+            A route is a transporter. Every dealer in a city goes on the city&apos;s route, unless the dealer is set on a
+            route of its own: open a city to see its dealers and change any of them. To set many dealers on their own routes
+            at once, download the dealer mapping, edit it in Excel and upload it back: that upload replaces all the dealers
+            set on their own (not the cities).
           </Typography>
         </Grid>
 
@@ -373,9 +419,6 @@ const SupplyRoutes = () => {
               accept=".xlsx,.xls,.csv"
               onChange={(e) => checkFile(e.target.files && e.target.files[0])}
             />
-            <Button startIcon={<IconHistory size={18} />} onClick={openHistory}>
-              History
-            </Button>
             <Box flexGrow={1} />
             {lastMapping && (
               <Typography variant="caption" color="textSecondary">
@@ -401,6 +444,23 @@ const SupplyRoutes = () => {
             </Alert>
           </Grid>
         )}
+
+
+        {/* Cities: the route of every dealer in the city */}
+        <Grid item xs={12}>
+          <RouteCities routes={routes} notify={notify} onChanged={refresh} />
+        </Grid>
+          </>
+        )}
+
+        {tab === 'routes' && (
+          <>
+        <Grid item xs={12}>
+          <Typography variant="body2" color="textSecondary">
+            A route is a transporter. Add routes here, rename them or make them inactive, and choose one to see its cities
+            and dealers. Give routes their cities and dealers under Set route.
+          </Typography>
+        </Grid>
 
         {/* Routes */}
         <Grid item xs={12} md={4}>
@@ -442,6 +502,14 @@ const SupplyRoutes = () => {
                       />
                     </ListItemButton>
                   ))}
+                  <Divider sx={{ my: 0.5 }} />
+                  <ListItemButton selected={routeId === UNMAPPED} onClick={() => setRouteId(UNMAPPED)}>
+                    <ListItemText
+                      primary="Unmapped"
+                      secondary={`${unroutedCount} dealer${unroutedCount === 1 ? '' : 's'} on no route`}
+                      primaryTypographyProps={{ sx: { fontWeight: 600, fontStyle: 'italic' } }}
+                    />
+                  </ListItemButton>
                 </List>
               )}
               {inactiveCount > 0 && (
@@ -464,6 +532,66 @@ const SupplyRoutes = () => {
                 <Box display="flex" justifyContent="center" py={3}>
                   <CircularProgress size={24} />
                 </Box>
+              ) : route?.unmapped ? (
+                <>
+                  <Typography variant="h4" gutterBottom>
+                    Unmapped
+                  </Typography>
+                  <Typography variant="body2" color="textSecondary" mb={1.5}>
+                    Dealers on no route: no city found, or their city has no route. On the Supply Sheet their invoices are on
+                    the Unmapped route. Give one a route here, or give its city a route under Set route.
+                  </Typography>
+                  {detail.dealers.length === 0 ? (
+                    <Alert severity="success">Every dealer is on a route.</Alert>
+                  ) : (
+                    <TableContainer sx={{ maxHeight: 480 }}>
+                      <Table size="small" stickyHeader>
+                        <TableHead>
+                          <TableRow>
+                            <TableCell>Dealer</TableCell>
+                            <TableCell>City</TableCell>
+                            <TableCell>GSTIN</TableCell>
+                            <TableCell sx={{ width: 220 }}>Set on route</TableCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {detail.dealers.map((d) => (
+                            <TableRow key={d.dealer_id} hover>
+                              <TableCell sx={{ fontWeight: 600 }}>{d.name}</TableCell>
+                              <TableCell>{d.town || '—'}</TableCell>
+                              <TableCell>{d.gstin || '—'}</TableCell>
+                              <TableCell>
+                                <TextField
+                                  select
+                                  size="small"
+                                  fullWidth
+                                  value=""
+                                  disabled={busy}
+                                  onChange={(e) => setOnRoute(d, Number(e.target.value))}
+                                  SelectProps={{ displayEmpty: true }}
+                                >
+                                  <MenuItem value="">
+                                    <em>Choose a route</em>
+                                  </MenuItem>
+                                  {routes
+                                    .filter((r) => r.is_active)
+                                    .map((r) => (
+                                      <MenuItem key={r.route_id} value={r.route_id}>
+                                        {r.name}
+                                      </MenuItem>
+                                    ))}
+                                </TextField>
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </TableContainer>
+                  )}
+                  <Typography variant="caption" color="textSecondary" component="div" mt={1}>
+                    {detail.dealers.length} dealer{detail.dealers.length === 1 ? '' : 's'}
+                  </Typography>
+                </>
               ) : route ? (
                 <>
                   <Box display="flex" alignItems="center" gap={1} mb={1} flexWrap="wrap">
@@ -503,7 +631,7 @@ const SupplyRoutes = () => {
                       detail.cities.map((c) => <Chip key={c} size="small" label={c} />)
                     ) : (
                       <Typography variant="body2" color="textSecondary">
-                        none — give it cities under Cities, below
+                        none — give it cities under Set route
                       </Typography>
                     )}
                   </Box>
@@ -600,10 +728,8 @@ const SupplyRoutes = () => {
           </Card>
         </Grid>
 
-        {/* Cities: the route of every dealer in the city */}
-        <Grid item xs={12}>
-          <RouteCities routes={routes} notify={notify} onChanged={refresh} />
-        </Grid>
+          </>
+        )}
       </Grid>
 
       {/* Rename */}
