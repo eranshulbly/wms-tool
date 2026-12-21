@@ -152,10 +152,10 @@ def test_workbook_as_at_a_month_shows_that_checkpoint():
     from api.modules.sales.dealer_sales import exports as X
     lines = [_l('10', date(2026, 11, 3), 'Ganpati Plywood', 118000), _l('11', date(2026, 12, 3), 'Ganpati Plywood', 236000)]
     ws = load_workbook(io.BytesIO(X.slab_workbook(S.build(lines, EB, as_of=S.DEC))))['Arun Dixit']
-    assert [c.value for c in ws[7]] == ['Dealer', 'Beat', 'Nov Net Ordered', 'Dec Net Ordered', 'Net Ordered up to Dec',
+    assert [c.value for c in ws[7]] == ['Dealer', 'Nov Net Ordered', 'Dec Net Ordered', 'Net Ordered up to Dec',
                                         'Shortfall to 5L (60%)', 'Shortfall to 7.5L (60%)', 'Shortfall to 10L (60%)',
                                         'Shortfall to 25L (60%)', 'Slab', 'Qualified In', 'Scheme Status']
-    assert [c.value for c in ws[8]][2:7] == [100000, 200000, 300000, 0, 150000]       # 5L met
+    assert [c.value for c in ws[8]][1:6] == [100000, 200000, 300000, 0, 150000]       # 5L met
 
 
 def test_workbook_layout():
@@ -169,13 +169,13 @@ def test_workbook_layout():
     assert [ws.cell(row=i, column=1).value for i in range(1, 6)] == [
         'User', 'Nov Net Ordered (₹, pre-GST)', 'Dec Net Ordered (₹, pre-GST)', 'Jan Net Ordered (₹, pre-GST)', 'Dealers']
     assert [ws['B1'].value, ws['B2'].value, ws['B5'].value] == ['Arun Dixit', 150000, 1]
-    assert [c.value for c in ws[7]][:10] == ['Dealer', 'Beat', 'Nov Net Ordered', 'Nov Shortfall to 5L',
+    assert [c.value for c in ws[7]][:9] == ['Dealer', 'Nov Net Ordered', 'Nov Shortfall to 5L',
                                            'Nov Shortfall to 7.5L', 'Nov Shortfall to 10L', 'Nov Shortfall to 25L',
                                            'Slab', 'Qualified In', 'Dec Net Ordered']
-    assert [c.value for c in ws[8]][:3] == ['GANPATI PLYWOOD', 'Agra', 150000]
+    assert [c.value for c in ws[8]][:2] == ['GANPATI PLYWOOD', 150000]
     un = wb['Unmapped']
-    assert [c.value for c in un[7]][:5] == ['Dealer', 'Beat', 'District', 'Employee Name', 'Nov Net Ordered']
-    assert un['J8'].value == 'Not qualified' and un['M8'].value == 10000 and un['N8'].value is None  # no December target
+    assert [c.value for c in un[7]][:4] == ['Dealer', 'District', 'Employee Name', 'Nov Net Ordered']
+    assert un['I8'].value == 'Not qualified' and un['L8'].value == 10000 and un['M8'].value is None  # no December target
 
 
 _SAMPLE = os.environ.get('SLAB_SAMPLE', '')

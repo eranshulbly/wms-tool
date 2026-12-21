@@ -3,7 +3,7 @@
 per salesperson and one for Unmapped, laid out as the tracker's spec asks.
 
   Rows 1-5   User | name; Nov / Dec / Jan Net Ordered (₹, pre-GST); Dealers
-  Row 7      the column headers (Unmapped adds District and Employee Name after Beat)
+  Row 7      the column headers (Unmapped adds District and Employee Name after Dealer)
   Row 8 on   a dealer each, highest November Net Ordered first
 
 Every value is a number, not a formula. Dealer names are as cleaned (upper case)."""
@@ -50,7 +50,7 @@ def _checkpoint_columns(as_of):
 
 
 def _columns(unmapped, as_of=None):
-    cols = [('Dealer', lambda r: r['dealer'], 38), ('Beat', lambda r: r['beat'], 22)]
+    cols = [('Dealer', lambda r: r['dealer'], 38)]
     if unmapped:
         cols += [('District', lambda r: r['district'], 18), ('Employee Name', lambda r: r['employee'], 20)]
     if as_of:
