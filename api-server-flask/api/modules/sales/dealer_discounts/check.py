@@ -16,7 +16,8 @@ its picklist can be printed.
   Cash Discount %  the invoice's Cash Discount, as a % of its Total, must be the dealer's
                    Cash Discount % — none set means none may be given.
 
-The dealer is found in the Outlet Master by the buyer's GSTIN, else by name. Ebco only:
+The dealer is found in the Outlet Master by the buyer's GSTIN, else by name; a party that
+is not there (a new one) is not checked at all — its invoice uploads as it is. Ebco only:
 Dealer Discounts is Ebco's, so other companies' uploads pass through unchecked.
 """
 import logging
@@ -118,11 +119,10 @@ def check_invoice_discounts(df, company_id):
 
     dealer = _find_dealer(cid, gstin, party)
     if not dealer:
-        return _refuse(
-            f'Invoice {invoice_no}: the dealer {party or "(no name)"}'
-            f'{f" (GSTIN {gstin})" if gstin else ""} is not in the Outlet Master, so its '
-            f'discounts cannot be checked. Upload the latest Outlet Master in Dealer Discounts '
-            f'and try again — nothing was uploaded.')
+        # A party not in the Outlet Master (a new one): no checks, the upload goes ahead.
+        logger.info('Invoice %s: %s (GSTIN %s) not in the Outlet Master; discounts not checked',
+                    invoice_no, party, gstin)
+        return None
 
     codes = sorted({_s(c).upper() for c in inv['Part #'] if _s(c)})
     product_disc = dd.product_discount_map(cid, codes)
