@@ -6,7 +6,11 @@ SAP"). Pure: bytes in, data out, no database.
           buyer's order numbers and the GSTIN billed to
   lines   S. No, Product Code (a code that wraps onto a second line is joined back:
           'PMDS1-45-S3-' + 'AT'), description, HSN, Qty, Rate, Discount (%), UOM and Net
-          Amount — from the item table on every page
+          Amount — from the item table on every page. A page that carries on the table
+          without its heading row is read with the heading's columns: the same columns if
+          it has as many, else each cell under the heading cell it sits below on the page
+          (else the heading's named columns in order). A tax table read as part of the
+          item table starts at its HSN/SAC row.
   gst     % per HSN from the tax table (its Total Tax over its Taxable Value)
   totals  Gross Amount, Discount, Total Before Tax, Grand Total
 """
@@ -53,6 +57,23 @@ def _date(v):
         return None
 
 
+def _named(row, cols):
+    """The heading's non-empty cells in order, each as its key (None: a column not read),
+    for a page whose rows carry the same columns without the empty ones."""
+    at = {i: k for k, i in cols.items() if i is not None}
+    return [at.get(i) for i, c in enumerate(row) if _flat(c)]
+
+
+def _by_position(cells, spans):
+    """{key: cell index} for a row with no heading: the cell whose middle lies under the
+    heading cell of that key (spans: {key: (x0, x1)}); None when a needed key has no cell."""
+    out = {}
+    for key, (x0, x1) in spans.items():
+        under = [i for i, c in enumerate(cells) if c and x0 - 1 <= (c[0] + c[2]) / 2 <= x1 + 1]
+        out[key] = under[0] if under else None
+    return out if all(out.get(k) is not None for k in ('sno', 'code', 'qty', 'rate', 'net')) else None
+
+
 def _header_cols(row):
     names = [_flat(c).lower() for c in row]
     want = {'sno': 's. no', 'code': 'product code', 'desc': 'product description', 'hsn': 'hsn/sac',
@@ -74,20 +95,47 @@ def parse_invoice(data, filename=''):
     except Exception:
         raise InvoiceParseError(f'{filename or "The file"} is not a PDF that can be read.')
     texts, lines, gst, warnings = [], [], {}, []
+    head = None                                     # (columns, width, named) of the item heading
     with pdf:
         for page in pdf.pages:
             texts.append(page.extract_text() or '')
-            for table in page.extract_tables() or []:
+            for found in page.find_tables() or []:
+                table = found.extract()
+                boxes = [r.cells for r in found.rows]
                 cols = None
-                for row in table:
+                for ri, row in enumerate(table):
+                    cells = boxes[ri] if ri < len(boxes) and len(boxes[ri]) == len(row) else []
+                    if row and _flat(row[0]).upper() == 'HSN/SAC':
+                        cols = 'tax'                # the tax table (on its own, or run on)
+                        continue
                     if cols is None:
                         cols = _header_cols(row)
-                        if cols is None and _flat(row[0]).upper() == 'HSN/SAC':
-                            cols = 'tax'
+                        if cols is not None:
+                            spans = {k: (cells[i][0], cells[i][2]) for k, i in cols.items()
+                                     if i is not None and cells and cells[i]}
+                            head = (cols, len(row), _named(row, cols), spans)
+                            continue
+                        # no heading: the item table carried on from an earlier page
+                        if head is None or not re.fullmatch(r'\d+', _flat(row[0])):
+                            continue
+                        if len(row) == head[1]:
+                            cols = head[0]
+                        elif cells and _by_position(cells, head[3]):
+                            cols = _by_position(cells, head[3])
+                        elif len(row) == len(head[2]):
+                            cols = {k: i for i, k in enumerate(head[2]) if k}
+                        else:
+                            warnings.append(f'A table on page {page.page_number} could not be matched '
+                                            f'to the item columns — skipped')
+                            cols = 'skip'
+                    if cols == 'skip':
                         continue
                     if cols == 'tax':
                         # HSN | Taxable Value | ... | Total Tax: the rate is tax / value.
-                        hsn, value, tax = _flat(row[0]), _num(row[1]), _num(row[-1])
+                        # (the first and last figures: a wide layout leaves empty cells between)
+                        figs = [_num(c) for c in row[1:] if _num(c) is not None]
+                        hsn = _flat(row[0])
+                        value, tax = (figs[0], figs[-1]) if len(figs) >= 2 else (None, None)
                         if re.fullmatch(r'\d{4,8}', hsn) and value and tax is not None:
                             gst[hsn] = round(tax / value * 100, 2)
                         continue
