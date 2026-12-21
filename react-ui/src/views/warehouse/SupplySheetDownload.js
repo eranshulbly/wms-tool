@@ -1,11 +1,14 @@
-// Supply Sheet — one sheet for the chosen invoices of one dealer.
+// Supply Sheet — By dealer (below) or By route (SupplySheetByRoute.js), switched at the top.
 //
+// By dealer: one sheet for the chosen invoices of one dealer.
 // 1. Dealer: only dealers with IRN'd (Dispatch Ready) invoices that are on no supply sheet yet.
 // 2. Invoices: that dealer's such invoices; tick the ones going on this sheet and type
 //    the cases of each.
 // 3. Preview (once every chosen invoice has its cases): the sheet as it will be; nothing changes.
 // 4. Print: the sheet gets its number, its invoices are marked dispatched (Completed), and it
 //    opens in the browser's print dialog.
+// Supply Sheet Return (SupplySheetReturn.js, its own page) puts invoices not delivered back on this
+// list; their cases are filled in with the cases that came back.
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -19,12 +22,14 @@ import {
   CircularProgress,
   Grid,
   Snackbar,
+  Tab,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
   TableRow,
+  Tabs,
   TextField,
   Typography
 } from '@material-ui/core';
@@ -34,6 +39,9 @@ import MainCard from '../../ui-component/cards/MainCard';
 import { getPendingSheetDealers, getPendingSheetInvoices, makeDealerSheet } from '../../services/supplySheetService';
 import { readBlobError } from '../../services/orderService';
 import printPdf from '../../utils/printPdf';
+import SupplySheetByRoute from './SupplySheetByRoute';
+
+const MODE_KEY = 'supplySheetMode';
 
 const fmtMoney = (v) => (v == null ? '—' : `₹${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`);
 
@@ -44,6 +52,12 @@ const fmtDate = (iso) => {
 };
 
 const SupplySheetDownload = () => {
+  // 'dealer' | 'route' — kept for the next visit
+  const [mode, setMode] = useState(() => (window.localStorage.getItem(MODE_KEY) === 'route' ? 'route' : 'dealer'));
+  const chooseMode = (m) => {
+    setMode(m);
+    window.localStorage.setItem(MODE_KEY, m);
+  };
   const [dealers, setDealers] = useState([]);
   const [dealersLoading, setDealersLoading] = useState(true);
   const [dealer, setDealer] = useState(null);
@@ -56,7 +70,7 @@ const SupplySheetDownload = () => {
   const [making, setMaking] = useState(false);
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
 
-  const notify = (message, severity = 'success') => setSnackbar({ open: true, message, severity });
+  const notify = useCallback((message, severity = 'success') => setSnackbar({ open: true, message, severity }), []);
 
   // A preview belongs to one choice of invoices: any change drops it.
   const clearPreview = useCallback(() => {
@@ -80,11 +94,11 @@ const SupplySheetDownload = () => {
     } finally {
       setDealersLoading(false);
     }
-  }, []);
+  }, [notify]);
 
   useEffect(() => {
-    loadDealers();
-  }, [loadDealers]);
+    if (mode === 'dealer') loadDealers();
+  }, [loadDealers, mode]);
 
   const loadInvoices = useCallback(
     async (d) => {
@@ -99,6 +113,10 @@ const SupplySheetDownload = () => {
         const list = data.success ? data.invoices || [] : [];
         setInvoices(list);
         setSelected(list.map((i) => i.potential_order_id));
+        // came back undelivered from a sheet: its cases are the cases that came back
+        setCases(
+          Object.fromEntries(list.filter((i) => i.returned_cases != null).map((i) => [i.potential_order_id, String(i.returned_cases)]))
+        );
         if (!data.success) notify(data.msg || 'Could not load invoices.', 'error');
       } catch (e) {
         notify(e?.response?.data?.msg || 'Could not load invoices.', 'error');
@@ -106,7 +124,7 @@ const SupplySheetDownload = () => {
         setInvoicesLoading(false);
       }
     },
-    [clearPreview]
+    [clearPreview, notify]
   );
 
   const chooseDealer = (d) => {
@@ -168,7 +186,12 @@ const SupplySheetDownload = () => {
 
   return (
     <MainCard title="Supply Sheet">
-      <Grid container spacing={2}>
+      <Tabs value={mode} onChange={(_, m) => chooseMode(m)} sx={{ mb: 2 }}>
+        <Tab value="dealer" label="By dealer" />
+        <Tab value="route" label="By route" />
+      </Tabs>
+      {mode === 'route' && <SupplySheetByRoute notify={notify} />}
+      <Grid container spacing={2} sx={{ display: mode === 'dealer' ? undefined : 'none' }}>
         <Grid item xs={12}>
           <Typography variant="body2" color="textSecondary">
             Choose a dealer, then the invoices for this sheet. Preview it, then print: the sheet gets its number and
@@ -269,7 +292,14 @@ const SupplySheetDownload = () => {
                             <TableCell padding="checkbox">
                               <Checkbox checked={selected.includes(i.potential_order_id)} />
                             </TableCell>
-                            <TableCell sx={{ fontWeight: 600 }}>{i.invoice_number}</TableCell>
+                            <TableCell sx={{ fontWeight: 600 }}>
+                              {i.invoice_number}
+                              {i.returned_from && (
+                                <Typography variant="caption" color="warning.main" component="div">
+                                  Came back from {i.returned_from}
+                                </Typography>
+                              )}
+                            </TableCell>
                             <TableCell>{i.order_number}</TableCell>
                             <TableCell>{fmtDate(i.invoice_date)}</TableCell>
                             <TableCell align="right">{fmtMoney(i.invoice_value)}</TableCell>

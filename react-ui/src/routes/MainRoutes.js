@@ -25,6 +25,8 @@ const DownloadDmsInput = Loadable(lazy(() => import('../views/warehouse/Download
 const DownloadPicklist = Loadable(lazy(() => import('../views/warehouse/DownloadPicklist')));
 const UploadIrnInvoices = Loadable(lazy(() => import('../views/warehouse/UploadIrnInvoices')));
 const SupplySheetDownload = Loadable(lazy(() => import('../views/warehouse/SupplySheetDownload')));
+const SupplySheetReturn = Loadable(lazy(() => import('../views/warehouse/SupplySheetReturn')));
+const SupplyRoutes = Loadable(lazy(() => import('../views/warehouse/SupplyRoutes')));
 const InvoiceUpload = Loadable(lazy(() => import('../views/warehouse/InvoiceUpload')));
 const ProductUpload = Loadable(lazy(() => import('../views/warehouse/ProductUpload')));
 
@@ -72,6 +74,8 @@ const MainRoutes = () => {
                 '/warehouse/upload-invoices',
                 '/warehouse/upload-products',
                 '/warehouse/supply-sheet',
+                '/warehouse/supply-sheet-return',
+                '/warehouse/supply-sheet/routes',
                 '/analytics',
                 '/analytics/sales-executive-monthly',
                 '/analytics/inventory-report',
@@ -127,6 +131,27 @@ const MainRoutes = () => {
                     />
                     <Route path="/warehouse/upload-invoices" render={() => <AuthGuard><InvoiceUpload /></AuthGuard>} />
                     <Route
+                        path="/warehouse/supply-sheet-return"
+                        render={() => (
+                            <AuthGuard>
+                                <SupplySheetGuard>
+                                    <SupplySheetReturn />
+                                </SupplySheetGuard>
+                            </AuthGuard>
+                        )}
+                    />
+                    <Route
+                        path="/warehouse/supply-sheet/routes"
+                        render={() => (
+                            <AuthGuard>
+                                <SupplySheetGuard>
+                                    <SupplyRoutes />
+                                </SupplySheetGuard>
+                            </AuthGuard>
+                        )}
+                    />
+                    <Route
+                        exact
                         path="/warehouse/supply-sheet"
                         render={() => (
                             <AuthGuard>

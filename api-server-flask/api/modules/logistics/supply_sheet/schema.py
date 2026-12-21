@@ -126,3 +126,43 @@ CREATE TABLE IF NOT EXISTS delivery_route_log (
     KEY idx_drl_at (at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 """, order=80)
+
+# Supply Sheet → Return: an invoice on a supply sheet that was not delivered that day. Its
+# order goes back to Dispatch Ready, so the invoice is listed again for a later sheet; the
+# sheet it came back from is unchanged. One return per sheet row (uq_ssr_issue).
+register_table("supply_sheet_return", """
+CREATE TABLE IF NOT EXISTS supply_sheet_return (
+    return_id          INT NOT NULL AUTO_INCREMENT,
+    supply_sheet_id    INT          NOT NULL,
+    sheet_number       VARCHAR(20)  NOT NULL,
+    potential_order_id INT          NOT NULL,
+    invoice_number     VARCHAR(255) NOT NULL,
+    company_id         INT          NULL,
+    warehouse_id       INT          NULL,
+    cases              INT          NOT NULL,
+    returned_by        INT          NULL,
+    returned_by_name   VARCHAR(100) NOT NULL DEFAULT '',
+    returned_at        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (return_id),
+    UNIQUE KEY uq_ssr_issue (supply_sheet_id),
+    INDEX idx_ssr_order (potential_order_id),
+    INDEX idx_ssr_at (returned_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+""", order=81)
+
+# The route (transporter) of each city: every dealer in the city goes on it, unless the
+# dealer is set on a route of its own (delivery_route_dealer, which wins). A dealer's city
+# is its Outlet Master city, by GSTIN (routes.dealer_routes). `city` is kept upper case.
+register_table("delivery_route_city", """
+CREATE TABLE IF NOT EXISTS delivery_route_city (
+    id          INT NOT NULL AUTO_INCREMENT,
+    city        VARCHAR(100) NOT NULL,
+    route_id    INT NOT NULL,
+    added_by    INT          NULL,
+    added_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_drc_city (city),
+    KEY idx_drc_route (route_id),
+    CONSTRAINT fk_drc_route FOREIGN KEY (route_id) REFERENCES delivery_route (route_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+""", order=82)

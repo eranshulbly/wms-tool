@@ -41,7 +41,8 @@ def _dealer_key(row):
 
 
 def _pending(company_ids, extra_sql='', extra_params=()):
-    """Dispatch Ready orders with their invoice that are on no supply sheet yet."""
+    """Dispatch Ready orders with their invoice that are on no supply sheet yet — or only
+    on sheets they came back from (sheet_return.py)."""
     sql = f"""SELECT po.potential_order_id, po.original_order_id, po.company_id, po.warehouse_id,
                      po.dealer_id, po.purchaser_name, po.purchaser_sap_code, po.order_type,
                      d.name AS dealer_name,
@@ -52,7 +53,9 @@ def _pending(company_ids, extra_sql='', extra_params=()):
                 LEFT JOIN dealer d ON d.dealer_id = po.dealer_id
                WHERE po.status = 'Dispatch Ready'
                  AND NOT EXISTS (SELECT 1 FROM supply_sheet_issue s
-                                  WHERE s.potential_order_id = po.potential_order_id)
+                                  WHERE s.potential_order_id = po.potential_order_id
+                                    AND NOT EXISTS (SELECT 1 FROM supply_sheet_return r
+                                                     WHERE r.supply_sheet_id = s.supply_sheet_id))
                  {extra_sql}"""
     params = list(extra_params)
     if company_ids is not None:
@@ -97,9 +100,14 @@ def pending_dealers(company_ids):
 
 def pending_invoices(company_ids, dealer_key):
     """That dealer's invoices waiting for a supply sheet, oldest first."""
+    from api.modules.logistics.supply_sheet import sheet_return
     rows = [r for r in _pending(company_ids) if _dealer_key(r) == dealer_key]
+    back = sheet_return.returned_cases(r['potential_order_id'] for r in rows)
     return [{
         'potential_order_id': r['potential_order_id'],
+        # came back undelivered from a sheet: its cases, to fill in, and that sheet's number
+        'returned_cases': back.get(r['potential_order_id'], (None, None))[0],
+        'returned_from': back.get(r['potential_order_id'], (None, None))[1],
         'invoice_number': r['invoice_number'],
         'order_number': r['original_order_id'],
         'invoice_date': r['invoice_date'].isoformat() if r['invoice_date'] else None,
