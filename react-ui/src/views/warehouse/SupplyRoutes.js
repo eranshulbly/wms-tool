@@ -7,8 +7,8 @@
 // on their own by downloading the dealer mapping, editing it and uploading it back (checked
 // first; confirming REPLACES the whole dealer mapping).
 //
-// The Supply Sheet page lists one route's waiting invoices "By route"; a dealer on no route
-// goes out "By dealer".
+// The Supply Sheet page lists one route's waiting invoices; a dealer on no route is on the
+// Unmapped route there.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -397,7 +397,7 @@ const SupplyRoutes = () => {
               }
             >
               {unroutedCount} dealer{unroutedCount === 1 ? ' is' : 's are'} on no route (no city, or a city with no route).
-              Their invoices go out By dealer until their city gets a route or they are set on one.
+              Their invoices go on the Unmapped route until their city gets a route or they are set on one.
             </Alert>
           </Grid>
         )}

@@ -944,10 +944,8 @@ class SupplySheetRouteInvoices(Resource):
         if err:
             return err
         try:
-            route_id = int(request.args.get('route_id') or 0)
-        except ValueError:
-            route_id = 0
-        if not route_id:
+            route_id = int(request.args.get('route_id'))  # 0: the Unmapped route
+        except (TypeError, ValueError):
             return {'success': False, 'msg': 'choose a route'}, 400
         try:
             return {'success': True, 'invoices': route_sheet.route_invoices(company_ids, route_id)}, 200

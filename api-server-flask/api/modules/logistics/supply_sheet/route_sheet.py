@@ -10,8 +10,9 @@ route), records each invoice on it (supply_sheet_issue, one row per invoice shar
 number, with the route's id and name as they were), and marks those orders dispatched
 (Completed, with the dispatch date) — all in one transaction. A preview changes nothing.
 
-A dealer on no route never reaches a sheet, so its waiting invoices are reported
-(pending_routes()['unrouted']) for the page to show until the dealer is put on a route.
+A dealer on no route (or on an inactive one) is on the Unmapped route (UNMAPPED, id 0):
+its invoices can go out together on one sheet headed "Unmapped", recorded with no route id.
+They are also reported (pending_routes()['unrouted']) so the page can ask for a route.
 
 The sheet: top left the route's name, top right its title (SUPPLY_SHEET_TITLE in .env,
 default the company name); one table Party | Town | Invoice No. | Order No. | Invoice Value
@@ -27,6 +28,10 @@ from api.shared.timeutil import now_local
 from api.core.logging import get_logger
 
 logger = get_logger(__name__)
+
+
+UNMAPPED = 0
+UNMAPPED_NAME = 'Unmapped'
 
 
 class SheetError(Exception):
@@ -129,18 +134,23 @@ def pending_routes(company_ids):
             u['invoices'].append(r['invoice_number'])
     for rid, dealers in waiting_by_route.items():
         routes[rid]['waiting_dealers'] = len(dealers)
-    return {'routes': list(routes.values()),
+    out = list(routes.values())
+    if unrouted:
+        out.append({'route_id': UNMAPPED, 'name': UNMAPPED_NAME, 'unmapped': True,
+                    'dealer_count': len(unrouted), 'cities': [],
+                    'invoice_count': sum(u['invoice_count'] for u in unrouted.values()),
+                    'total_value': sum(u['total_value'] for u in unrouted.values()),
+                    'waiting_dealers': len(unrouted)})
+    return {'routes': out,
             'unrouted': sorted(unrouted.values(), key=lambda u: u['name'].upper())}
 
 
 def route_invoices(company_ids, route_id):
-    """The route's waiting invoices, by party then date."""
-    route = mysql_manager.execute_query(
-        'SELECT route_id, name, is_active FROM delivery_route WHERE route_id = %s', (route_id,)) or []
-    if not route or not route[0]['is_active']:
-        raise SheetError('That route does not exist or is inactive — refresh.')
+    """The route's waiting invoices, by party then date. UNMAPPED: those of dealers on no
+    active route."""
+    _route_row(route_id)
     from api.modules.logistics.supply_sheet import sheet_return
-    rows = [r for r in _pending(company_ids) if r['route_id'] == route_id]
+    rows = [r for r in _pending(company_ids) if _on(r, route_id)]
     towns = _towns(rows)
     back = sheet_return.returned_cases(r['potential_order_id'] for r in rows)
     rows.sort(key=lambda r: (_party(r).upper(), r['invoice_date'] or datetime.min.date(), r['invoice_number']))
@@ -176,6 +186,24 @@ def _cases_for(rows, cases):
     return out
 
 
+def _route_row(route_id):
+    """{route_id, name}: the active route, or the Unmapped route (route_id None)."""
+    if route_id == UNMAPPED:
+        return {'route_id': None, 'name': UNMAPPED_NAME, 'is_active': True}
+    route = mysql_manager.execute_query(
+        'SELECT route_id, name, is_active FROM delivery_route WHERE route_id = %s', (route_id,)) or []
+    if not route or not route[0]['is_active']:
+        raise SheetError('That route does not exist or is inactive — refresh.')
+    return route[0]
+
+
+def _on(r, route_id):
+    """Is the pending row on this route (UNMAPPED: on no active route)?"""
+    if route_id == UNMAPPED:
+        return not (r['route_id'] and r['route_active'])
+    return r['route_id'] == route_id
+
+
 def _selected(company_ids, route_id, potential_order_ids):
     """The chosen orders, checked: all still waiting for a sheet, all of dealers on this
     route (as the route is now), one warehouse. With the route row."""
@@ -183,10 +211,7 @@ def _selected(company_ids, route_id, potential_order_ids):
         route_id = int(route_id)
     except (TypeError, ValueError):
         raise SheetError('Choose a route.')
-    route = mysql_manager.execute_query(
-        'SELECT route_id, name, is_active FROM delivery_route WHERE route_id = %s', (route_id,)) or []
-    if not route or not route[0]['is_active']:
-        raise SheetError('That route does not exist or is inactive — refresh.')
+    route = _route_row(route_id)
     ids = sorted({int(x) for x in (potential_order_ids or [])})
     if not ids:
         raise SheetError('Choose at least one invoice.')
@@ -195,14 +220,14 @@ def _selected(company_ids, route_id, potential_order_ids):
     if missing:
         raise SheetError(f'{len(missing)} of the chosen invoices are already on a supply sheet '
                          f'or no longer Dispatch Ready — refresh and choose again.')
-    off = sorted({_party(r) for r in rows if r['route_id'] != route_id})
+    off = sorted({_party(r) for r in rows if not _on(r, route_id)})
     if off:
         raise SheetError(f"{', '.join(off)} {'is' if len(off) == 1 else 'are'} no longer on route "
-                         f"{route[0]['name']} — refresh and choose again.")
+                         f"{route['name']} — refresh and choose again.")
     if len({r['warehouse_id'] for r in rows}) != 1:
         raise SheetError('The chosen invoices are from more than one warehouse.')
     rows.sort(key=lambda r: (_party(r).upper(), r['invoice_date'] or datetime.min.date(), r['invoice_number']))
-    return route[0], rows
+    return route, rows
 
 
 def _setting(name, default):

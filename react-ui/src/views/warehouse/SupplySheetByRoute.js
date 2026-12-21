@@ -1,9 +1,10 @@
 // Supply Sheet → By route — one sheet for the chosen invoices of one route's dealers
-// (shown on the Supply Sheet page, SupplySheetDownload.js, under "By route").
+// (the Supply Sheet page, SupplySheetDownload.js).
 //
 // 1. Route: the active routes (Supply Sheet → Routes), each with how many IRN'd (Dispatch
-//    Ready) invoices of its dealers are on no supply sheet yet. Dealers on no route are
-//    listed: their invoices go out "By dealer" (or once the dealer is put on a route).
+//    Ready) invoices of its dealers are on no supply sheet yet. Dealers on no (active) route
+//    are listed, and their invoices are on the "Unmapped" route (route_id 0): one sheet for
+//    them, or once the dealer is put on a route.
 // 2. Invoices: the route's such invoices, by party; tick the ones going on this sheet and
 //    type the cases of each (an invoice that came back from a sheet has its cases filled in).
 // 3. Preview (once every chosen invoice has its cases): the sheet as it will be; nothing changes.
@@ -181,7 +182,7 @@ const SupplySheetByRoute = ({ notify }) => {
           <Typography variant="body2" color="textSecondary">
             Choose a route, then the invoices for this sheet. Preview it, then print: the sheet gets its number and those
             invoices are marked dispatched. Only IRN&apos;d invoices not yet on a supply sheet are listed, of the dealers on
-            the route. Dealers on no route go out By dealer.
+            the route. Dealers on no route are on Unmapped.
           </Typography>
         </Grid>
 
@@ -196,7 +197,7 @@ const SupplySheetByRoute = ({ notify }) => {
               }
             >
               {unroutedInvoices} waiting invoice{unroutedInvoices === 1 ? '' : 's'} of {unrouted.length} dealer
-              {unrouted.length === 1 ? '' : 's'} on no route — send them By dealer, or put them on a route:{' '}
+              {unrouted.length === 1 ? '' : 's'} on no route — they are on Unmapped (or put them on a route):{' '}
               {unrouted
                 .slice(0, 8)
                 .map((u) => `${u.name} (${u.invoice_count})`)
@@ -225,9 +226,13 @@ const SupplySheetByRoute = ({ notify }) => {
                   renderOption={(props, r) => (
                     <li {...props} key={r.route_id}>
                       <Box display="flex" justifyContent="space-between" width="100%" gap={2}>
-                        <span>{r.name}</span>
+                        <span>{r.unmapped ? <em>{r.name} (dealers on no route)</em> : r.name}</span>
                         <Typography component="span" variant="caption" color={r.invoice_count ? 'textPrimary' : 'textSecondary'}>
-                          {r.invoice_count
+                          {r.unmapped
+                            ? `${r.invoice_count} invoice${r.invoice_count === 1 ? '' : 's'} · ${r.waiting_dealers} dealer${
+                                r.waiting_dealers === 1 ? '' : 's'
+                              } · ${fmtMoney(r.total_value)}`
+                            : r.invoice_count
                             ? `${r.invoice_count} invoice${r.invoice_count === 1 ? '' : 's'} · ${r.waiting_dealers} of ${
                                 r.dealer_count
                               } dealers · ${fmtMoney(r.total_value)}`
@@ -252,7 +257,7 @@ const SupplySheetByRoute = ({ notify }) => {
                   Routes
                 </Button>
               </Box>
-              {!routesLoading && routes.length === 0 && (
+              {!routesLoading && !routes.some((r) => !r.unmapped) && (
                 <Alert severity="info" sx={{ mt: 2 }}>
                   No routes yet. Set them up under Routes: each route and the dealers on it.
                 </Alert>
