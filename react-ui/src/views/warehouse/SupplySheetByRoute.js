@@ -1,8 +1,8 @@
 // Supply Sheet → By route — one sheet for the chosen invoices of one route's dealers
 // (the Supply Sheet page, SupplySheetDownload.js).
 //
-// 1. Route: the active routes (Supply Sheet → Routes), each with how many IRN'd (Dispatch
-//    Ready) invoices of its dealers are on no supply sheet yet. Dealers on no (active) route
+// 1. Route: only the active routes (Supply Sheet → Routes) with IRN'd (Dispatch Ready)
+//    invoices on no supply sheet yet, each with how many. Dealers on no (active) route
 //    are listed, and their invoices are on the "Unmapped" route (route_id 0): one sheet for
 //    them, or once the dealer is put on a route.
 // 2. Invoices: the route's such invoices, by party; tick the ones going on this sheet and
@@ -217,7 +217,7 @@ const SupplySheetByRoute = ({ notify }) => {
               <Box display="flex" gap={1} alignItems="center" flexWrap="wrap">
                 <Autocomplete
                   sx={{ flexGrow: 1, maxWidth: 560 }}
-                  options={routes}
+                  options={routes.filter((r) => r.invoice_count)}
                   value={route}
                   loading={routesLoading}
                   onChange={(e, r) => chooseRoute(r)}
@@ -241,7 +241,7 @@ const SupplySheetByRoute = ({ notify }) => {
                       </Box>
                     </li>
                   )}
-                  noOptionsText="No routes — set them up under Routes"
+                  noOptionsText="No route has invoices waiting for a supply sheet"
                   renderInput={(params) => (
                     <TextField
                       {...params}
