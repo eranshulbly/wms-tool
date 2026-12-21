@@ -1,6 +1,8 @@
 // Supply Sheet → Routes → Cities: the route (transporter) of each city. Every dealer in a
 // city goes on its route, unless the dealer is set on a route of its own (shown on the
 // route's dealer list). A dealer's city is its Outlet Master city, by GSTIN.
+// Open a city to see its dealers and each one's route — the city's, or one set for the
+// dealer — and change it there.
 // Set here city by city, or all at once by uploading a City | Transporter file (checked and
 // shown first; confirming REPLACES the whole city mapping, new transporters become routes).
 
@@ -17,6 +19,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  IconButton,
   MenuItem,
   Table,
   TableBody,
@@ -27,9 +30,15 @@ import {
   TextField,
   Typography
 } from '@material-ui/core';
-import { IconUpload } from '@tabler/icons';
+import { IconChevronDown, IconChevronRight, IconUpload } from '@tabler/icons';
 
-import { getRouteCities, setCityRoute, uploadCityMapping } from '../../services/supplySheetService';
+import {
+  addRouteDealer,
+  getRouteCities,
+  removeRouteDealer,
+  setCityRoute,
+  uploadCityMapping
+} from '../../services/supplySheetService';
 
 const errMsg = (e, fallback) => e?.response?.data?.msg || fallback;
 
@@ -48,6 +57,8 @@ const RouteCities = ({ routes, notify, onChanged }) => {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [onlyUnset, setOnlyUnset] = useState(false);
+  const [onlyOwn, setOnlyOwn] = useState(false);
+  const [open, setOpen] = useState({}); // {CITY: true}
   const [saving, setSaving] = useState('');
   const [upload, setUpload] = useState(null); // { file, check }
   const [uploading, setUploading] = useState(false);
@@ -70,11 +81,43 @@ const RouteCities = ({ routes, notify, onChanged }) => {
   }, [load]);
 
   const active = routes.filter((r) => r.is_active);
-  const shown = useMemo(() => {
-    const q = search.trim().toUpperCase();
-    return cities.filter((c) => (!q || c.city.includes(q)) && (!onlyUnset || !c.route_id));
-  }, [cities, search, onlyUnset]);
+  const q = search.trim().toUpperCase();
+  const dealerHit = useCallback((d) => q.length >= 2 && (d.name || '').toUpperCase().includes(q), [q]);
+  const shown = useMemo(
+    () =>
+      cities.filter(
+        (c) =>
+          (!q || c.city.includes(q) || (c.dealer_list || []).some(dealerHit)) &&
+          (!onlyUnset || !c.route_id) &&
+          (!onlyOwn || c.own_route_dealers > 0)
+      ),
+    [cities, q, dealerHit, onlyUnset, onlyOwn]
+  );
   const unset = cities.filter((c) => !c.route_id && (c.outlets || c.dealers)).length;
+  const ownCount = cities.reduce((n, c) => n + (c.own_route_dealers || 0), 0);
+  // A city is open when clicked, when the dealer search matches one of its dealers, or
+  // when showing only dealers set on their own route.
+  const isOpen = (c) =>
+    open[c.city] ?? (onlyOwn || (!!q && !c.city.includes(q) && (c.dealer_list || []).some(dealerHit)));
+
+  const changeDealer = async (d, value) => {
+    setSaving(`d${d.dealer_id}`);
+    try {
+      if (value === 'city') {
+        await removeRouteDealer(d.route_id, d.dealer_id);
+        notify(`${d.name}: back on its city's route.`);
+      } else {
+        await addRouteDealer(value, d.dealer_id, true);
+        notify(`${d.name}: ${routes.find((r) => r.route_id === value)?.name}.`);
+      }
+      await load();
+      onChanged();
+    } catch (e) {
+      notify(errMsg(e, 'Could not change the dealer.'), 'error');
+    } finally {
+      setSaving('');
+    }
+  };
 
   const change = async (c, routeId) => {
     setSaving(c.city);
@@ -161,12 +204,26 @@ const RouteCities = ({ routes, notify, onChanged }) => {
           The city is the dealer&apos;s Outlet Master city. The upload is a City | Transporter file and replaces all cities.
         </Typography>
         <Box display="flex" gap={1} mb={1.5} flexWrap="wrap" alignItems="center">
-          <TextField size="small" placeholder="Search city" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <TextField
+            size="small"
+            placeholder="Search city or dealer"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
           <Chip
             label={`${unset} cit${unset === 1 ? 'y' : 'ies'} with outlets and no route`}
             color={onlyUnset ? 'warning' : 'default'}
             variant={onlyUnset ? 'filled' : 'outlined'}
             onClick={() => setOnlyUnset((v) => !v)}
+          />
+          <Chip
+            label={`${ownCount} dealer${ownCount === 1 ? '' : 's'} set on a route of their own`}
+            color={onlyOwn ? 'primary' : 'default'}
+            variant={onlyOwn ? 'filled' : 'outlined'}
+            onClick={() => {
+              setOnlyOwn((v) => !v);
+              setOpen({});
+            }}
           />
         </Box>
         {loading ? (
@@ -186,8 +243,26 @@ const RouteCities = ({ routes, notify, onChanged }) => {
               </TableHead>
               <TableBody>
                 {shown.map((c) => (
-                  <TableRow key={c.city} hover>
-                    <TableCell sx={{ fontWeight: 600 }}>{c.city}</TableCell>
+                  <React.Fragment key={c.city}>
+                  <TableRow hover>
+                    <TableCell sx={{ fontWeight: 600 }}>
+                      {c.dealer_list?.length ? (
+                        <Box
+                          component="span"
+                          sx={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                          onClick={() => setOpen((o) => ({ ...o, [c.city]: !isOpen(c) }))}
+                        >
+                          <IconButton size="small" sx={{ mr: 0.5 }}>
+                            {isOpen(c) ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
+                          </IconButton>
+                          {c.city}
+                        </Box>
+                      ) : (
+                        <Box component="span" sx={{ pl: 4.5 }}>
+                          {c.city}
+                        </Box>
+                      )}
+                    </TableCell>
                     <TableCell align="right">{c.outlets || '—'}</TableCell>
                     <TableCell align="right">
                       {c.dealers || '—'}
@@ -218,6 +293,47 @@ const RouteCities = ({ routes, notify, onChanged }) => {
                       </TextField>
                     </TableCell>
                   </TableRow>
+                  {isOpen(c) &&
+                    (c.dealer_list || [])
+                      .filter((d) => !onlyOwn || d.via === 'dealer')
+                      .map((d) => {
+                        const own = d.via === 'dealer';
+                        const extra = own && !active.some((r) => r.route_id === d.route_id);
+                        return (
+                          <TableRow key={`d${d.dealer_id}`} sx={{ bgcolor: dealerHit(d) ? 'action.selected' : 'action.hover' }}>
+                            <TableCell colSpan={3} sx={{ pl: 7 }}>
+                              {d.name}
+                              {d.gstin && (
+                                <Typography variant="caption" color="textSecondary" sx={{ ml: 1 }}>
+                                  {d.gstin}
+                                </Typography>
+                              )}
+                              {own && <Chip size="small" color="primary" variant="outlined" label="Set for this dealer" sx={{ ml: 1 }} />}
+                            </TableCell>
+                            <TableCell>
+                              <TextField
+                                select
+                                size="small"
+                                fullWidth
+                                value={own ? d.route_id : 'city'}
+                                disabled={saving === `d${d.dealer_id}`}
+                                onChange={(e) => changeDealer(d, e.target.value === 'city' ? 'city' : Number(e.target.value))}
+                              >
+                                <MenuItem value="city">
+                                  <em>City&apos;s route{c.route_name ? ` (${c.route_name})` : ' (none)'}</em>
+                                </MenuItem>
+                                {extra && <MenuItem value={d.route_id}>{d.route_name} (inactive)</MenuItem>}
+                                {active.map((r) => (
+                                  <MenuItem key={r.route_id} value={r.route_id}>
+                                    {r.name}
+                                  </MenuItem>
+                                ))}
+                              </TextField>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                  </React.Fragment>
                 ))}
                 {!shown.length && (
                   <TableRow>

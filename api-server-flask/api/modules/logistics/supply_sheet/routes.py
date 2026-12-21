@@ -751,26 +751,29 @@ def apply_upload(data, filename, user):
 def list_cities():
     """Every city: the Outlet Master's and those given a route, by name — each with its
     route, its Outlet Master outlets and the dealers in it (and how many of those are set
-    on a route of their own)."""
+    on a route of their own), with each dealer's route and whether it is the city's or its own."""
     outlets = {}
     for r in mysql_manager.execute_query(
             "SELECT city, COUNT(*) AS n FROM bo_outlet WHERE city IS NOT NULL AND city <> '' GROUP BY city") or []:
         k = city_key(r['city'])
         outlets[k] = outlets.get(k, 0) + int(r['n'] or 0)
     routes = city_routes()
-    dealers, own = {}, {}
+    dealers, own, lists = {}, {}, {}
     for d in _all_dealers():
         k = city_key(d['town'])
         if k:
             dealers[k] = dealers.get(k, 0) + 1
             if d['via'] == 'dealer':
                 own[k] = own.get(k, 0) + 1
+            lists.setdefault(k, []).append({'dealer_id': d['dealer_id'], 'name': d['name'], 'gstin': d['gstin'],
+                                            'route_id': d['route_id'], 'route_name': d['route_name'],
+                                            'via': d['via']})
     out = []
     for k in sorted(set(outlets) | set(routes) | set(dealers)):
         r = routes.get(k)
         out.append({'city': k, 'route_id': r['route_id'] if r else None, 'route_name': r['name'] if r else '',
                     'outlets': outlets.get(k, 0), 'dealers': dealers.get(k, 0),
-                    'own_route_dealers': own.get(k, 0)})
+                    'own_route_dealers': own.get(k, 0), 'dealer_list': lists.get(k, [])})
     return out
 
 
