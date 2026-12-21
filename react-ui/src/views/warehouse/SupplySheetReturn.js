@@ -118,8 +118,10 @@ const SupplySheetReturnBody = ({ notify }) => {
           .map((i) => `${i.invoice_number} (${i.cases} case${i.cases === 1 ? '' : 's'})`)
           .join(', ')}.`
       );
-      setSheet(null);
+      // party first: outside an event handler React redraws after each of these, and a
+      // party without its sheet must never be drawn
       setParty(null);
+      setSheet(null);
       setSelected([]);
       setCases({});
       load();
@@ -186,7 +188,7 @@ const SupplySheetReturnBody = ({ notify }) => {
         </Card>
       </Grid>
 
-      {party && (
+      {party && sheet && (
         <Grid item xs={12}>
           <Card variant="outlined">
             <CardContent>

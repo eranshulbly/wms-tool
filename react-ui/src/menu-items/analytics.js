@@ -1,8 +1,8 @@
 // Analytics menu group — dashboards and reports (built out over time).
 
-import { IconUsers, IconReportAnalytics, IconGift } from '@tabler/icons';
+import { IconUsers, IconGift } from '@tabler/icons';
 
-const icons = { IconUsers, IconReportAnalytics, IconGift };
+const icons = { IconUsers, IconGift };
 
 // ==============================|| ANALYTICS MENU ITEMS ||============================== //
 
@@ -19,14 +19,6 @@ const analytics = {
             type: 'item',
             url: '/analytics/sales-executive-monthly',
             icon: icons.IconUsers,
-            breadcrumbs: false
-        },
-        {
-            id: 'analytics-inventory-report',
-            title: 'Inventory Report',
-            type: 'item',
-            url: '/analytics/inventory-report',
-            icon: icons.IconReportAnalytics,
             breadcrumbs: false
         },
         {

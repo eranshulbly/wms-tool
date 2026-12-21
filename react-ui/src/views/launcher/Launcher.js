@@ -74,15 +74,13 @@ const Launcher = () => {
         {
             key: 'analytics',
             title: 'Analytics',
-            description: isAdmin
-                ? "DSR Sale Summary — each executive's dealers' orders and net fulfilment by month."
-                : 'Inventory Report — stock by category.',
+            description: "DSR Sale Summary — each executive's dealers' orders and net fulfilment by month.",
             icon: IconChartBar,
             color: theme.palette.error.dark,
             tint: theme.palette.error.light,
-            path: isAdmin ? '/analytics/sales-executive-monthly' : '/analytics/inventory-report',
-            // Visible to everyone for now; gate with a permission when analytics grow.
-            show: true
+            path: '/analytics/sales-executive-monthly',
+            // Every analytics page is admin only (the stock list is under TAT Check).
+            show: isAdmin
         },
         {
             key: 'admin',

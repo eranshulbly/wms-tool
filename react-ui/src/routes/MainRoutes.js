@@ -32,7 +32,6 @@ const ProductUpload = Loadable(lazy(() => import('../views/warehouse/ProductUplo
 
 // analytics routing
 const SalesExecutiveMonthly = Loadable(lazy(() => import('../views/analytics/SalesExecutiveMonthly')));
-const InventoryReport = Loadable(lazy(() => import('../views/analytics/InventoryReport')));
 const SchemeTracker = Loadable(lazy(() => import('../views/analytics/SchemeTracker')));
 
 // admin routing
@@ -78,7 +77,6 @@ const MainRoutes = () => {
                 '/warehouse/supply-sheet/routes',
                 '/analytics',
                 '/analytics/sales-executive-monthly',
-                '/analytics/inventory-report',
                 '/analytics/scheme-tracker',
                 // Admin routes
                 '/admin-controls',
@@ -162,7 +160,7 @@ const MainRoutes = () => {
                         )}
                     />
 
-                    {/* Analytics — /analytics lands on Inventory Report (open to everyone) */}
+                    {/* Analytics — admin only; /analytics lands on DSR Sale Summary (the stock list is under TAT Check) */}
                     <Route
                         path="/analytics/sales-executive-monthly"
                         render={() => (
@@ -173,7 +171,6 @@ const MainRoutes = () => {
                             </AuthGuard>
                         )}
                     />
-                    <Route path="/analytics/inventory-report" render={() => <AuthGuard><InventoryReport /></AuthGuard>} />
                     <Route
                         path="/analytics/scheme-tracker"
                         render={() => (
@@ -184,7 +181,7 @@ const MainRoutes = () => {
                             </AuthGuard>
                         )}
                     />
-                    <Route exact path="/analytics" render={() => <Redirect to="/analytics/inventory-report" />} />
+                    <Route exact path="/analytics" render={() => <Redirect to="/analytics/sales-executive-monthly" />} />
 
                     {/* Admin routes */}
                     <Route

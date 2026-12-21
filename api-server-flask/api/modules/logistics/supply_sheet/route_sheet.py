@@ -261,7 +261,7 @@ def _inr(v):
 def _pdf(route_name, rows, cases, sheet_id, approver='', sheet_date=None, preview=False):
     """The sheet: A4 portrait, all bold. Above the table at the top right a QR code of the
     sheet's id (its SS number), the id under it. Then: route | title; date | Driver |
-    Approved by; one table Party | Town | Invoice No. | Order No. | Invoice Value | Cases,
+    Approved by; one table Party | Town | Route | Invoice No. | Order No. | Invoice Value | Cases,
     one row per invoice (a party's name only on its first row), the totals under it. Text
     that does not fit its cell is wrapped, then made smaller; the table runs on to more
     pages, its heading repeated."""
@@ -279,7 +279,7 @@ def _pdf(route_name, rows, cases, sheet_id, approver='', sheet_date=None, previe
     BASE, BIG = 11, 24
     page_w, page_h = A4
     left = 9 * mm
-    ratio = [330, 170, 210, 150, 150, 80]           # Party | Town | Invoice | Order | Value | Cases
+    ratio = [300, 150, 140, 200, 140, 140, 70]      # Party | Town | Route | Invoice | Order | Value | Cases
     usable = page_w - 2 * left
     W = [usable * x / sum(ratio) for x in ratio]
     X = [left]
@@ -326,7 +326,7 @@ def _pdf(route_name, rows, cases, sheet_id, approver='', sheet_date=None, previe
             c.drawCentredString(0, 0, 'PREVIEW')
             c.restoreState()
 
-    heads = ['Party', 'Town', 'Invoice No.', 'Order No.', 'Invoice\nValue', 'Cases']
+    heads = ['Party', 'Town', 'Route', 'Invoice No.', 'Order No.', 'Invoice\nValue', 'Cases']
 
     def heading(y):
         h = 10 * mm
@@ -359,8 +359,8 @@ def _pdf(route_name, rows, cases, sheet_id, approver='', sheet_date=None, previe
     # Row 2: date | Driver | Approved by
     h = 18 * mm
     box(X[0], mid, y, h); text(X[0], mid, y, h, when.strftime('%d.%m.%Y'), BIG)
-    box(mid, X[4], y, h); text(mid, X[4], y, h, 'Driver', 14)
-    box(X[4], X[N], y, h); text(X[4], X[N], y, h, 'Approved by --' + (f'\n{approver}' if approver else ''), 12)
+    box(mid, X[5], y, h); text(mid, X[5], y, h, 'Driver', 14)
+    box(X[5], X[N], y, h); text(X[5], X[N], y, h, 'Approved by --' + (f'\n{approver}' if approver else ''), 12)
     y -= h
     y = heading(y)
 
@@ -380,7 +380,7 @@ def _pdf(route_name, rows, cases, sheet_id, approver='', sheet_date=None, previe
         first = party.upper() != last
         last = party.upper()
         cells = [party if first else '', towns.get(r['potential_order_id'], '') if first else '',
-                 r['invoice_number'], r['original_order_id'] or '', _inr(v), str(n)]
+                 route_name, r['invoice_number'], r['original_order_id'] or '', _inr(v), str(n)]
         for k, val in enumerate(cells):
             box(X[k], X[k + 1], y, h); text(X[k], X[k + 1], y, h, val)
         y -= h
@@ -388,14 +388,15 @@ def _pdf(route_name, rows, cases, sheet_id, approver='', sheet_date=None, previe
         watermark()
         c.showPage(); c.setLineWidth(0.8)
         y = heading(page_h - 12 * mm)
-    for k in range(N):
+    box(X[0], X[3], y, h)                           # the count spans Party | Town | Route
+    for k in range(3, N):
         box(X[k], X[k + 1], y, h)
     parties = len({_party(r).upper() for r in rows})
-    text(X[0], X[2], y, h, f'{parties} part{"y" if parties == 1 else "ies"} · {len(rows)} invoice'
+    text(X[0], X[3], y, h, f'{parties} part{"y" if parties == 1 else "ies"} · {len(rows)} invoice'
                            f'{"" if len(rows) == 1 else "s"}')
-    text(X[3], X[4], y, h, 'Total')
-    text(X[4], X[5], y, h, _inr(total_value))
-    text(X[5], X[6], y, h, str(total_cases))
+    text(X[4], X[5], y, h, 'Total')
+    text(X[5], X[6], y, h, _inr(total_value))
+    text(X[6], X[7], y, h, str(total_cases))
 
     watermark()
     c.save()
