@@ -36,16 +36,14 @@ def _checkpoint_columns(as_of):
     """As at a month's end: the months up to it, the orders so far, and the shortfall to
     every slab at its share."""
     upto = [m for m, _ in SL.MONTHS][:[m for m, _ in SL.MONTHS].index(as_of) + 1]
-    mon, pct = SL.MONTH_LABELS[as_of], round(dict(SL.MONTHS)[as_of] * 100)
+    mon = SL.MONTH_LABELS[as_of]
     cols = [(f'{SL.MONTH_LABELS[m]} Net Ordered', (lambda m: lambda r: r[SL.MONTH_LABELS[m].lower()])(m), 14)
             for m in upto]
     so_far = {SL.NOV: 'nov', SL.DEC: 'to_dec', SL.JAN: 'to_jan'}[as_of]
     if len(upto) > 1:
         cols += [(f'Net Ordered up to {mon}', lambda r: r[so_far], 14)]
-    cols += [(f'Shortfall to {lbl} ({pct}%)', (lambda k: lambda r: r['short'][as_of][k])(lbl), 13)
+    cols += [(f'Shortfall to {lbl}', (lambda k: lambda r: r['short'][as_of][k])(lbl), 13)
              for lbl in (SL.SLAB_LABELS[s] for s in SL.SLABS)]
-    cols += [('Slab', lambda r: r['slab_label'], 13), ('Qualified In', lambda r: r['qualified_in'], 11),
-             ('Scheme Status', lambda r: r['status'], 13)]
     return cols
 
 
@@ -58,11 +56,10 @@ def _columns(unmapped, as_of=None):
     cols += [('Nov Net Ordered', lambda r: r['nov'], 14)]
     cols += [(f'Nov Shortfall to {lbl}', (lambda k: lambda r: r['nov_short'][k])(lbl), 13)
              for lbl in (SL.SLAB_LABELS[s] for s in SL.SLABS)]
-    cols += [('Slab', lambda r: r['slab_label'], 13), ('Qualified In', lambda r: r['qualified_in'], 11),
-             ('Dec Net Ordered', lambda r: r['dec'], 14), ('Nov + Dec Net Ordered', lambda r: r['to_dec'], 14),
-             ('Target by Dec (60%)', lambda r: r['dec_target'], 14), ('Shortfall by Dec', lambda r: r['dec_short'], 13),
+    cols += [('Dec Net Ordered', lambda r: r['dec'], 14), ('Nov + Dec Net Ordered', lambda r: r['to_dec'], 14),
+             ('Target by Dec', lambda r: r['dec_target'], 14), ('Shortfall by Dec', lambda r: r['dec_short'], 13),
              ('Jan Net Ordered', lambda r: r['jan'], 14), ('Nov to Jan Net Ordered', lambda r: r['to_jan'], 14),
-             ('Target by Jan (100%)', lambda r: r['jan_target'], 14), ('Shortfall by Jan', lambda r: r['jan_short'], 13), ('Scheme Status', lambda r: r['status'], 13)]
+             ('Target by Jan', lambda r: r['jan_target'], 14), ('Shortfall by Jan', lambda r: r['jan_short'], 13)]
     return cols
 
 

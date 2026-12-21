@@ -57,7 +57,6 @@ const Stat = ({ label, value }) => (
 
 const MONTH_KEYS = ['2026-11', '2026-12', '2027-01'];
 const MONTH_SHORT = { '2026-11': 'Nov', '2026-12': 'Dec', '2027-01': 'Jan' };
-const MONTH_SHARE = { '2026-11': 30, '2026-12': 60, '2027-01': 100 };
 const SO_FAR = { '2026-11': 'nov', '2026-12': 'to_dec', '2027-01': 'to_jan' };
 
 const num = (h, key, sx) => ({ h, cell: (d) => money(d[key]), sx });
@@ -101,7 +100,7 @@ const tableColumns = (unmapped, asOf) => {
       ...cols,
       ...upto.map((m) => num(`${MONTH_SHORT[m]} Net Ordered`, MONTH_SHORT[m].toLowerCase(), upto.length === 1 ? bold : undefined)),
       ...(upto.length > 1 ? [num(`Net Ordered up to ${MONTH_SHORT[asOf]}`, SO_FAR[asOf], bold)] : []),
-      ...SLAB_KEYS.map((k) => shortCell(`Shortfall to ${k} (${MONTH_SHARE[asOf]}%)`, (d) => d.short[asOf][k])),
+      ...SLAB_KEYS.map((k) => shortCell(`Shortfall to ${k}`, (d) => d.short[asOf][k])),
       ...slabCols,
       statusCol,
     ];
@@ -114,11 +113,11 @@ const tableColumns = (unmapped, asOf) => {
     ...slabCols,
     num('Dec Net Ordered', 'dec'),
     num('Nov + Dec Net Ordered', 'to_dec'),
-    num('Target by Dec (60%)', 'dec_target'),
+    num('Target by Dec', 'dec_target'),
     num('Shortfall by Dec', 'dec_short', red('dec_short')),
     num('Jan Net Ordered', 'jan'),
     num('Nov to Jan Net Ordered', 'to_jan'),
-    num('Target by Jan (100%)', 'jan_target'),
+    num('Target by Jan', 'jan_target'),
     num('Shortfall by Jan', 'jan_short', red('jan_short')),
     statusCol,
   ];
@@ -219,8 +218,7 @@ const SlabTracker = () => {
               ))}
             </TextField>
             <Typography variant="body2" color="textSecondary">
-              Orders up to {dateLabel(rep.latest_order_date)} ·{' '}
-              {months.map((m) => `${m.label} ${Math.round(m.share * 100)}%${m.finished ? ' (over)' : ''}`).join(' · ')}
+              Orders up to {dateLabel(rep.latest_order_date)}
             </Typography>
             <Button
               variant="outlined"

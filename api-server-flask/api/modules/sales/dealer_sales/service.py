@@ -146,7 +146,6 @@ def _last_upload(company_id, feed, table, what):
         return {'feed': feed, 'last_upload': None}
     r = last[0]
     return {'feed': feed,
-            'distributor': f"{what} {_fmt(r['date_from'])} to {_fmt(r['date_to'])}",
             'last_upload': {'filename': r['filename'], 'row_count': r['row_count'],
                             'uploaded_by': r['uploaded_by'],
                             # MySQL CURRENT_TIMESTAMP is UTC: sent marked as UTC
