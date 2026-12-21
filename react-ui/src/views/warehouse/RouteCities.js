@@ -88,12 +88,12 @@ const RouteCities = ({ routes, notify, onChanged }) => {
       cities.filter(
         (c) =>
           (!q || c.city.includes(q) || (c.dealer_list || []).some(dealerHit)) &&
-          (!onlyUnset || !c.route_id) &&
+          (!onlyUnset || (!c.route_id && c.dealers)) &&
           (!onlyOwn || c.own_route_dealers > 0)
       ),
     [cities, q, dealerHit, onlyUnset, onlyOwn]
   );
-  const unset = cities.filter((c) => !c.route_id && (c.outlets || c.dealers)).length;
+  const unset = cities.filter((c) => !c.route_id && c.dealers).length;
   const ownCount = cities.reduce((n, c) => n + (c.own_route_dealers || 0), 0);
   // A city is open when clicked, when the dealer search matches one of its dealers, or
   // when showing only dealers set on their own route.
@@ -211,7 +211,7 @@ const RouteCities = ({ routes, notify, onChanged }) => {
             onChange={(e) => setSearch(e.target.value)}
           />
           <Chip
-            label={`${unset} cit${unset === 1 ? 'y' : 'ies'} with outlets and no route`}
+            label={`${unset} cit${unset === 1 ? 'y' : 'ies'} with dealers and no route`}
             color={onlyUnset ? 'warning' : 'default'}
             variant={onlyUnset ? 'filled' : 'outlined'}
             onClick={() => setOnlyUnset((v) => !v)}
@@ -236,7 +236,6 @@ const RouteCities = ({ routes, notify, onChanged }) => {
               <TableHead>
                 <TableRow>
                   <TableCell>City</TableCell>
-                  <TableCell align="right">Outlets</TableCell>
                   <TableCell align="right">Dealers</TableCell>
                   <TableCell sx={{ width: 260 }}>Route (transporter)</TableCell>
                 </TableRow>
@@ -263,7 +262,6 @@ const RouteCities = ({ routes, notify, onChanged }) => {
                         </Box>
                       )}
                     </TableCell>
-                    <TableCell align="right">{c.outlets || '—'}</TableCell>
                     <TableCell align="right">
                       {c.dealers || '—'}
                       {c.own_route_dealers > 0 && (
@@ -301,7 +299,7 @@ const RouteCities = ({ routes, notify, onChanged }) => {
                         const extra = own && !active.some((r) => r.route_id === d.route_id);
                         return (
                           <TableRow key={`d${d.dealer_id}`} sx={{ bgcolor: dealerHit(d) ? 'action.selected' : 'action.hover' }}>
-                            <TableCell colSpan={3} sx={{ pl: 7 }}>
+                            <TableCell colSpan={2} sx={{ pl: 7 }}>
                               {d.name}
                               {d.gstin && (
                                 <Typography variant="caption" color="textSecondary" sx={{ ml: 1 }}>
@@ -337,7 +335,7 @@ const RouteCities = ({ routes, notify, onChanged }) => {
                 ))}
                 {!shown.length && (
                   <TableRow>
-                    <TableCell colSpan={4} sx={{ color: 'text.secondary' }}>
+                    <TableCell colSpan={3} sx={{ color: 'text.secondary' }}>
                       No city matches.
                     </TableCell>
                   </TableRow>
