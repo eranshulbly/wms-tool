@@ -52,7 +52,7 @@ const STATUS = {
 };
 const STATUS_ORDER = ['error', 'move', 'add', 'blank', 'duplicate', 'ok'];
 
-const RouteCities = ({ routes, notify, onChanged }) => {
+const RouteCities = ({ routes, notify, onChanged, canEdit }) => {
   const [cities, setCities] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -186,7 +186,7 @@ const RouteCities = ({ routes, notify, onChanged }) => {
           <Button
             variant="outlined"
             startIcon={uploading && !upload ? <CircularProgress size={16} /> : <IconUpload size={18} />}
-            disabled={uploading}
+            disabled={uploading || !canEdit}
             onClick={() => fileRef.current && fileRef.current.click()}
           >
             Upload city mapping
@@ -276,7 +276,7 @@ const RouteCities = ({ routes, notify, onChanged }) => {
                         size="small"
                         fullWidth
                         value={c.route_id || ''}
-                        disabled={saving === c.city}
+                        disabled={saving === c.city || !canEdit}
                         onChange={(e) => change(c, e.target.value ? Number(e.target.value) : null)}
                         SelectProps={{ displayEmpty: true }}
                       >
@@ -314,7 +314,7 @@ const RouteCities = ({ routes, notify, onChanged }) => {
                                 size="small"
                                 fullWidth
                                 value={own ? d.route_id : 'city'}
-                                disabled={saving === `d${d.dealer_id}`}
+                                disabled={saving === `d${d.dealer_id}` || !canEdit}
                                 onChange={(e) => changeDealer(d, e.target.value === 'city' ? 'city' : Number(e.target.value))}
                               >
                                 <MenuItem value="city">

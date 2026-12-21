@@ -15,6 +15,7 @@
 // mapping download / upload).
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSelector } from 'react-redux';
 import {
   Alert,
   Autocomplete,
@@ -105,6 +106,9 @@ const STATUS = {
 const STATUS_ORDER = ['error', 'move', 'new', 'add', 'duplicate', 'route_only', 'ok'];
 
 const SupplyRoutes = () => {
+  // City and dealer route changes are for admins only (the server refuses them otherwise).
+  const { user } = useSelector((state) => state.account);
+  const canEdit = user?.role === 'admin';
   const [tab, setTab] = useState(() => (window.localStorage.getItem(TAB_KEY) === 'set' ? 'set' : 'routes'));
   const chooseTab = (t) => {
     setTab(t);
@@ -387,6 +391,11 @@ const SupplyRoutes = () => {
           History
         </Button>
       </Box>
+      {!canEdit && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          Only an admin can change the route of a city or a dealer. You can see them here.
+        </Alert>
+      )}
       <Grid container spacing={2}>
         {tab === 'set' && (
           <>
@@ -407,7 +416,7 @@ const SupplyRoutes = () => {
             <Button
               variant="outlined"
               startIcon={uploading && !upload ? <CircularProgress size={16} /> : <IconUpload size={18} />}
-              disabled={uploading}
+              disabled={uploading || !canEdit}
               onClick={() => fileRef.current && fileRef.current.click()}
             >
               Upload dealer mapping
@@ -448,7 +457,7 @@ const SupplyRoutes = () => {
 
         {/* Cities: the route of every dealer in the city */}
         <Grid item xs={12}>
-          <RouteCities routes={routes} notify={notify} onChanged={refresh} />
+          <RouteCities routes={routes} notify={notify} onChanged={refresh} canEdit={canEdit} />
         </Grid>
           </>
         )}
@@ -566,7 +575,7 @@ const SupplyRoutes = () => {
                                   size="small"
                                   fullWidth
                                   value=""
-                                  disabled={busy}
+                                  disabled={busy || !canEdit}
                                   onChange={(e) => setOnRoute(d, Number(e.target.value))}
                                   SelectProps={{ displayEmpty: true }}
                                 >
@@ -636,7 +645,7 @@ const SupplyRoutes = () => {
                     )}
                   </Box>
 
-                  {route.is_active && (
+                  {route.is_active && canEdit && (
                     <Autocomplete
                       sx={{ mb: 2 }}
                       options={options}
@@ -705,7 +714,7 @@ const SupplyRoutes = () => {
                               </TableCell>
                               <TableCell>{d.gstin || '—'}</TableCell>
                               <TableCell align="right">
-                                {d.via === 'dealer' && (
+                                {d.via === 'dealer' && canEdit && (
                                   <Tooltip title="Take off this route — back to its city's route">
                                     <IconButton size="small" color="error" disabled={busy} onClick={() => removeDealer(d)}>
                                       <IconTrash size={18} />
@@ -805,7 +814,7 @@ const SupplyRoutes = () => {
                   <TableCell align="right">
                     <Tooltip title={route?.is_active ? `Add to ${route.name}` : ''}>
                       <span>
-                        <IconButton size="small" disabled={busy || !route?.is_active} onClick={() => addDealer(d)}>
+                        <IconButton size="small" disabled={busy || !route?.is_active || !canEdit} onClick={() => addDealer(d)}>
                           <IconPlus size={18} />
                         </IconButton>
                       </span>

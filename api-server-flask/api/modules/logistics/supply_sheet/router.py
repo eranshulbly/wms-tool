@@ -994,6 +994,20 @@ class SupplySheetRouteSheet(Resource):
 # Routes: which dealers go out together (routes.py). Anyone with Supply Sheet.
 # ---------------------------------------------------------------------------
 
+def _admin_only(f):
+    """City and dealer route changes (setting, taking off, the mapping uploads): admins only."""
+    from functools import wraps
+
+    @wraps(f)
+    def wrapper(*args, **kwargs):
+        current_user = args[1] if len(args) > 1 else kwargs.get('current_user')
+        if not current_user or getattr(current_user, 'role', None) != 'admin':
+            return {'success': False, 'msg': 'Only an admin can change the route of a city or a dealer.'}, 403
+        return f(*args, **kwargs)
+
+    return wrapper
+
+
 def _route_error(e):
     return {'success': False, 'msg': str(e), 'code': e.code, **e.data}, (404 if e.code == 'not_found' else 409)
 
@@ -1056,6 +1070,7 @@ class SupplySheetRouteDealers(Resource):
     @token_required
     @active_required
     @supply_sheet_required
+    @_admin_only
     def post(self, current_user, route_id):
         from api.modules.logistics.supply_sheet import routes
         data = request.get_json(silent=True) or {}
@@ -1076,6 +1091,7 @@ class SupplySheetRouteDealer(Resource):
     @token_required
     @active_required
     @supply_sheet_required
+    @_admin_only
     def delete(self, current_user, route_id, dealer_id):
         from api.modules.logistics.supply_sheet import routes
         try:
@@ -1139,6 +1155,7 @@ class SupplySheetRouteMapping(Resource):
     @token_required
     @active_required
     @supply_sheet_required
+    @_admin_only
     def post(self, current_user):
         from api.modules.logistics.supply_sheet import routes
         f = request.files.get('file')
@@ -1170,6 +1187,7 @@ class SupplySheetRouteCities(Resource):
     @token_required
     @active_required
     @supply_sheet_required
+    @_admin_only
     def put(self, current_user):
         from api.modules.logistics.supply_sheet import routes
         data = request.get_json(silent=True) or {}
@@ -1193,6 +1211,7 @@ class SupplySheetRouteCityMapping(Resource):
     @token_required
     @active_required
     @supply_sheet_required
+    @_admin_only
     def post(self, current_user):
         from api.modules.logistics.supply_sheet import routes
         f = request.files.get('file')
