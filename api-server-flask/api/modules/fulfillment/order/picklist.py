@@ -422,9 +422,10 @@ def _sheet_flowables(sheet, centre, title, cell, colors, Table, TableStyle,
     flow.append(Spacer(1, 6 * mm))
 
     # ── Sign-off ─────────────────────────────────────────────────────────────
-    total_cases = sheet.get('total_cases') or 0
+    # Total No of Cases is left blank: it is written by hand once the order is packed,
+    # since the cases actually packed need not match the case sizes in the master.
     footer = [
-        ['Picked By', '', 'Picked Date', '', 'Total No of Cases', str(total_cases or '')],
+        ['Picked By', '', 'Picked Date', '', 'Total No of Cases', ''],
         ['Checked By', '', 'Checked Date', '', '', ''],
         ['Packed By', '', 'Packed Date', '', '', ''],
         ['Remarks', '', '', '', '', ''],

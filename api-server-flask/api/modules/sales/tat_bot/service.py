@@ -6,11 +6,15 @@ text message from the configured group to /api/internal/wa/inbound and sends bac
 whatever reply this module returns. All decisions are here.
 
 Which messages get a reply — decided by the SKU master, not by how a word looks
-  A message of 1 to MAX_CODES words, each 3-40 characters of letters, digits and - / .
-  inside, with at least one letter (every Ebco code has one), where every word is found
-  in the SKU master's codes: the exact code ('SWLCL-BL', 'hs-45-zw'), the same code typed
-  without its hyphens ('HS45ZW'), the start of codes ('cbss', 'PLBF-EMR') or part of a
-  code. Product names are not searched, so chat words never match.
+  A whole message that is one code, spaces and brackets and all ('ZDWS 3519 ZB',
+  '1/5/P35 PB', 'ZDWS 3519 (NP)': 492 codes have them) — compared as the code without its
+  spaces, hyphens, slashes, dots and brackets, so 'zdws3519zb' and 'ZDWS-3519-ZB' are it
+  too. Otherwise a message of 1 to MAX_CODES words, each 3-40 characters of letters,
+  digits and - / . inside, with at least one letter (every Ebco code has one), where every
+  word is found in the SKU master's codes: the exact code ('SWLCL-BL', 'hs-45-zw'), the
+  same code typed without its punctuation ('HS45ZW'), the start of codes ('cbss',
+  'PLBF-EMR', 'ZDWS-3519') or part of a code — all compared without punctuation and
+  spaces. Product names are not searched, so chat words never match.
   A word found nowhere makes the message ordinary chat ('ok thanks', 'send ATL'): no
   reply, nothing stored — unless the word looks like a code (a hyphen, slash or dot, or
   a digit and 5+ characters: 'PLBF-9999'), which gets "No product with code ...".
@@ -118,48 +122,56 @@ def _tat():
 
 
 def _norm(code):
+    """A code as compared: letters and digits only ('ZDWS 3519 (NP)' -> 'ZDWS3519NP')."""
     return re.sub(r'[^A-Z0-9]', '', (code or '').upper())
 
 
-def _codes_like(company_id, pattern):
-    """(codes matching a LIKE pattern, up to a list's worth; how many there are in all)."""
-    # _CODE allows only letters, digits, - / . : no LIKE wildcards to escape.
-    args = (_tat()._master_id(company_id), pattern)
-    total = (mysql_manager.execute_query(
-        'SELECT COUNT(*) AS n FROM dms_sku_master_item WHERE master_id = %s AND UPPER(sku_code) LIKE %s',
-        args) or [{'n': 0}])[0]['n']
-    rows = mysql_manager.execute_query(
-        f"""SELECT sku_code FROM dms_sku_master_item
-             WHERE master_id = %s AND UPPER(sku_code) LIKE %s
-             ORDER BY sku_code LIMIT {MAX_CHOICES}""", args) or []
-    return [r['sku_code'] for r in rows], int(total or 0)
+_CODES = {}                  # {master_id: [(code, normalised code)]}, by code
+
+
+def _master_codes(company_id):
+    """Every code of the SKU master in use, with its normalised form (read once per master:
+    a new master upload is a new master_id)."""
+    master_id = _tat()._master_id(company_id)
+    if master_id not in _CODES:
+        rows = mysql_manager.execute_query(
+            'SELECT sku_code FROM dms_sku_master_item WHERE master_id = %s ORDER BY sku_code', (master_id,)) or []
+        _CODES.clear()
+        _CODES[master_id] = [(r['sku_code'], _norm(r['sku_code'])) for r in rows if r['sku_code']]
+    return _CODES[master_id]
 
 
 def resolve(company_id, code):
     """(exact code or None, [close matches], how many close matches in all) for one
-    asked-for word, from the SKU master's codes (never product names), first that answers:
-    the code itself (any case); the same code without its hyphens/slashes/dots ('HS45ZW');
-    codes starting with it ('cbss', 'PLBF-EMR', 'plbf-200'); codes containing it."""
-    master_id = _tat()._master_id(company_id)
-    up = code.upper()
-    rows = mysql_manager.execute_query(
-        'SELECT sku_code FROM dms_sku_master_item WHERE master_id = %s AND UPPER(sku_code) = %s LIMIT 1',
-        (master_id, up)) or []
-    if rows:
-        return rows[0]['sku_code'], [], 0
-    rows = mysql_manager.execute_query(
-        """SELECT sku_code FROM dms_sku_master_item
-            WHERE master_id = %s
-              AND REPLACE(REPLACE(REPLACE(UPPER(sku_code), '-', ''), '/', ''), '.', '') = %s
-            LIMIT 2""", (master_id, _norm(code))) or []
-    if len(rows) == 1:
-        return rows[0]['sku_code'], [], 0
-    if rows:
-        return None, [r['sku_code'] for r in rows], len(rows)
-    close, total = _codes_like(company_id, up + '%')
-    if not total:
-        close, total = _codes_like(company_id, '%' + up + '%')
-    return None, close, total
+    asked-for code, from the SKU master's codes (never product names), first that answers:
+    the code itself (any case); the same code without its spaces/punctuation ('HS45ZW',
+    'zdws3519zb'); codes starting with it ('cbss', 'PLBF-EMR', 'ZDWS-3519'); codes
+    containing it."""
+    codes = _master_codes(company_id)
+    up, n = ' '.join(code.split()).upper(), _norm(code)
+    hit = next((c for c, _ in codes if c.upper() == up), None)
+    if hit:
+        return hit, [], 0
+    if not n:
+        return None, [], 0
+    same = [c for c, k in codes if k == n]
+    if len(same) == 1:
+        return same[0], [], 0
+    if same:
+        return None, same[:MAX_CHOICES], len(same)
+    close = [c for c, k in codes if k.startswith(n)] or [c for c, k in codes if n in k]
+    return None, close[:MAX_CHOICES], len(close)
+
+
+def whole_code(company_id, text):
+    """The message itself when it is exactly one code that has a space in it ('ZDWS 3519
+    ZB', a numbered list's pick sent back), else None — word by word would read it as
+    several (and '3519', no letter, as chat)."""
+    t = ' '.join((text or '').split()).strip(_STRIP)
+    if not (3 <= len(t) <= 60) or ' ' not in t or not re.search(r'[A-Za-z]', t):
+        return None
+    hit, _close, _total = resolve(company_id, t)
+    return hit
 
 
 def _q(v):
@@ -324,6 +336,13 @@ def handle_inbound(msg):
         return {'action': 'none'}
     text = (msg.get('text') or '').strip()
     codes = codes_in(text)
+    try:
+        whole = whole_code(_tat().ebco_company_id(), text)
+    except Exception:
+        logger.warning('tat_bot: whole-message code not checked', exc_info=True)
+        whole = None
+    if whole:
+        codes = [whole]
     if not codes:
         return {'action': 'none'}
     wa_id = (msg.get('wa_message_id') or '').strip()
