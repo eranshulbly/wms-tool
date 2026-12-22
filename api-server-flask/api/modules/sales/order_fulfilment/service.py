@@ -212,11 +212,26 @@ def _outstanding():
         return {}, None
 
 
+def _executives(company_id):
+    """{cleaned dealer name: DSR} as DSR Sale Summary places dealers ({} when it cannot be
+    worked out: the page still shows the orders, without the name)."""
+    try:
+        from api.modules.sales.dealer_sales import service as ds
+        return ds.dealer_executives(company_id)
+    except Exception:
+        logger.exception('order-fulfilment: dealer executives could not be read')
+        return {}
+
+
 def report(company_id):
     lines, stock = _inputs(company_id)
     outstanding, as_of = _outstanding()
-    return {**build(lines, stock, holds(company_id), marks(company_id), outstanding),
-            'outstanding_as_of': as_of.isoformat() if as_of else None}
+    rep = build(lines, stock, holds(company_id), marks(company_id), outstanding)
+    from api.modules.sales.dealer_sales import slab as SL
+    execs = _executives(company_id)
+    for d in rep['dealers']:
+        d['dsr'] = execs.get(SL.clean_name(d['outlet_name']), '')
+    return {**rep, 'outstanding_as_of': as_of.isoformat() if as_of else None}
 
 
 def build(lines, stock, held=None, marked=None, outstanding=None):

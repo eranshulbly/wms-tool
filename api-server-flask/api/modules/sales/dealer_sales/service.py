@@ -210,6 +210,39 @@ def _outlet_beats(company_id):
     return out
 
 
+def dealer_executives(company_id):
+    """{cleaned dealer name: executive} as DSR Sale Summary places each dealer
+    (executive_monthly.build): the executive it was given by hand (Dealer Moves, any of its
+    outlet ids), else the owner (Executive Beats) of its beat — the beat on its latest order
+    line, else its Outlet Master beat. A dealer with neither is left out."""
+    from api.modules.sales.beat_outstanding import service as bo
+    from api.modules.sales.dealer_sales import slab as SL
+    owners, _ = SL.beat_owners(bo.exec_beats(company_id))
+    moved_to, outlet_beats = bo.dealer_exec_map(company_id), _outlet_beats(company_id)
+    beat, seen_at, ids = {}, {}, {}
+    for l in mysql_manager.execute_query(
+            """SELECT outlet_id, outlet_name, beat, order_date, order_id FROM ds_order_line
+                WHERE company_id = %s""", (company_id,)) or []:
+        name = SL.clean_name(l['outlet_name'])
+        if not name:
+            continue
+        oid = str(l['outlet_id'] or '').strip()
+        if oid:
+            ids.setdefault(name, set()).add(oid)
+        b = ' '.join(str(l['beat'] or '').split())
+        at = (l['order_date'], SL._order_no(l['order_id']))
+        if b and (name not in seen_at or at >= seen_at[name]):
+            seen_at[name], beat[name] = at, SL.clean_beat(b)
+    out = {}
+    for name, oids in ids.items():
+        moved = next((moved_to[i] for i in sorted(oids) if i in moved_to), None)
+        b = beat.get(name) or next((SL.clean_beat(outlet_beats[i]) for i in sorted(oids) if outlet_beats.get(i)), '')
+        se = moved or (owners.get(b.casefold()) if b else None)
+        if se:
+            out[name] = se
+    return out
+
+
 def _sku_master(company_id):
     return mysql_manager.execute_query(
         """SELECT sku_code, gst_pct, mrp FROM dms_sku_master_item

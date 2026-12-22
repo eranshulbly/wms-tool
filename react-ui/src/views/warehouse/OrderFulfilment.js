@@ -174,7 +174,7 @@ const OrderFulfilment = () => {
     const term = search.trim().toLowerCase();
     return (report?.dealers || [])
       .map((d) => {
-        const hit = !term || `${d.outlet_name} ${d.district}`.toLowerCase().includes(term);
+        const hit = !term || `${d.outlet_name} ${d.district} ${d.dsr || ''}`.toLowerCase().includes(term);
         const orders = d.orders.filter(
           (o) =>
             o.status !== 'marked' &&
@@ -298,6 +298,11 @@ const OrderFulfilment = () => {
                         <Typography component="span" variant="body2" color="textSecondary" sx={{ ml: 1 }}>
                           {o.dealer.district}
                         </Typography>
+                        {o.dealer.dsr && (
+                          <Typography component="span" variant="body2" sx={{ ml: 1, fontWeight: 600 }}>
+                            {o.dealer.dsr}
+                          </Typography>
+                        )}
                         <OutstandingLine o={o.dealer.outstanding} />
                       </TableCell>
                       <TableCell sx={{ fontWeight: 600 }}>
@@ -364,7 +369,7 @@ const OrderFulfilment = () => {
           )}
           <TextField
             size="small"
-            label="Search dealer or order no."
+            label="Search dealer, DSR or order no."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             sx={{ ml: 'auto', minWidth: 240 }}
@@ -420,6 +425,11 @@ const OrderFulfilment = () => {
                           <Typography variant="body2" color="textSecondary">
                             {d.district}
                           </Typography>
+                          {d.dsr && (
+                            <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                              {d.dsr}
+                            </Typography>
+                          )}
                           {canSend(d) && (
                             <Button
                               size="small"
