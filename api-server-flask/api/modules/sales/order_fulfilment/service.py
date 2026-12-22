@@ -238,6 +238,15 @@ def build(lines, stock, held=None, marked=None, outstanding=None):
     total = {}
     for c, q in stock.items():
         total[R._code(c)] = total.get(R._code(c), 0.0) + float(q or 0)
+    # What the orders marked to fulfil take of each SKU: shown as gone from the stock at once
+    # (an order's "available" is the stock less the marked orders' — less the OTHER marked
+    # orders' for a marked order itself).
+    taken = {}
+    for o in orders:
+        if o['status'] == R.MARKED:
+            for l in o['lines']:
+                c = R._code(l['sku_code'])
+                taken[c] = taken.get(c, 0.0) + float(l['fill'] or 0)
     dealers = {}
     for o in orders:
         d = dealers.get(o['outlet_id'])
@@ -261,7 +270,9 @@ def build(lines, stock, held=None, marked=None, outstanding=None):
                       'position': marked.index(mark_of[str(o['order_id'])]) + 1}
                      if o['status'] == R.MARKED else None),
             'lines': [{'sku_code': l['sku_code'], 'sku_name': l['sku_name'], 'need': l['need'],
-                       'fill': l['fill'], 'short': l['short'], 'in_stock': total.get(R._code(l['sku_code']), 0.0)}
+                       'fill': l['fill'], 'short': l['short'], 'in_stock': max(0.0, round(
+                           total.get(R._code(l['sku_code']), 0.0) - taken.get(R._code(l['sku_code']), 0.0)
+                           + (float(l['fill'] or 0) if o['status'] == R.MARKED else 0.0), 3))}
                       for l in o['lines']]})
     for d in dealers.values():
         d['full'] = sum(1 for o in d['orders'] if o['status'] == R.FULL)

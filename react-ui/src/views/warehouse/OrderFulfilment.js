@@ -93,9 +93,9 @@ const COLUMNS = [
 ];
 
 // An order's lines: what it needs, what the stock gives it, what is short.
-// `showStock`: the whole stock of each SKU in place of what this order gets of it, and
-// Short is then simply Qty less that stock (never below 0) — not what is left for this
-// order once older and marked orders take theirs.
+// `showStock`: the stock of each SKU less what the orders marked to fulfil take (at once, on
+// clicking Fulfil), in place of what this order gets of it, and Short is then simply Qty less
+// that stock (never below 0) — not what is left for this order once older orders take theirs.
 const shortOf = (l, showStock) => (showStock ? Math.max(0, l.need - (l.in_stock ?? l.fill)) : l.short);
 
 const LinesTable = ({ lines, fillLabel, showStock }) => (
