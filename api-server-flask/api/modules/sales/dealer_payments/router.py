@@ -211,7 +211,22 @@ class DptExportOutstanding(Resource):
 class DptWarningDealers(Resource):
     @_guard
     def get(self, current_user):
-        return {'success': True, **svc.warning_dealers(svc.company_id(), read_cheques=True)}, 200
+        # The cheque system is read when the page opens; ?cheques=0 (a reload after a cap is
+        # set) reuses that read.
+        read = request.args.get('cheques') != '0'
+        return {'success': True, **svc.warning_dealers(svc.company_id(), read_cheques=read)}, 200
+
+
+@rest_api.route(f'{BASE}/credit-caps/<string:dealer_id>')
+class DptCreditCap(Resource):
+    @_guard
+    def put(self, current_user, dealer_id):
+        # Admin only (the ops manager sees Warning Dealers but cannot set caps).
+        if current_user.role != 'admin':
+            return {'success': False, 'msg': 'Only an admin can set a credit cap.'}, 403
+        body = request.get_json(silent=True) or {}
+        return {'success': True, **svc.set_credit_cap(svc.company_id(), dealer_id, body.get('cap'),
+                                                      _user(current_user))}, 200
 
 
 @rest_api.route(f'{BASE}/beats')

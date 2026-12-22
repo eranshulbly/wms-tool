@@ -885,47 +885,48 @@ def test_name_key_treats_and_and_plurals_alike():
 
 # ── Warning Dealers ───────────────────────────────────────────────────────────
 
-def test_warning_dealers_counts_30_days_from_the_bill_date_after_credits_and_lists_pdcs():
+def test_warning_dealers_are_the_capped_dealers_blacklisted_and_over_cap_first():
     from datetime import date as _d
     from decimal import Decimal as _D
     from api.modules.sales.dealer_payments import rules as RR
     today = _d(2026, 12, 7)
 
-    def bill(dealer, ref, day, amt, due=None):
+    def bill(dealer, ref, day, amt):
         return {'dealer_id': dealer, 'ref_no': ref, 'kind': 'invoice', 'bill_date': day,
-                'opening_amt': _D(amt), 'pending_amt': _D(amt), 'due_on': due or day, 'overdue_days': None}
+                'opening_amt': _D(amt), 'pending_amt': _D(amt), 'due_on': day, 'overdue_days': None}
 
-    bills = RR.age_bills([
-        bill('A', 'INV-1', _d(2026, 10, 20), '1000', due=_d(2026, 11, 19)),   # 48 days old
-        bill('A', 'INV-2', _d(2026, 11, 20), '500'),                           # 17 days: not late
-        bill('B', 'INV-3', _d(2026, 11, 1), '800'),                            # 36 days, but paid below
-        bill('C', 'INV-4', _d(2026, 11, 7), '300'),                            # exactly 30 days: not late
-        {**bill('B', 'CN-1', _d(2026, 11, 3), '-200'), 'kind': 'credit_note'},
-    ], today)
-    dealers = [{'dealer_id': x, 'dealer_name': f'Dealer {x}', 'town': 'Agra'} for x in 'ABC']
+    bills = RR.age_bills([bill('A', 'INV-1', _d(2026, 10, 20), '1000'), bill('A', 'INV-2', _d(2026, 11, 20), '500'),
+                          bill('B', 'INV-3', _d(2026, 11, 1), '800'), bill('D', 'INV-4', _d(2026, 11, 1), '900')], today)
+    dealers = [{'dealer_id': x, 'dealer_name': f'Dealer {x}', 'town': 'Agra'} for x in 'ABCD']
     pays = [{'dealer_id': 'B', 'status': RR.OPEN, 'amount': _D('600')}]
     cheques = [{'dealer_id': 'A', 'status': RR.HOLDING, 'cheque_no': '1', 'bank': 'X', 'cheque_date': _d(2026, 12, 15),
-                'amount': _D('700')},
-               {'dealer_id': 'A', 'status': RR.CLEARED, 'cheque_no': '2', 'bank': 'X', 'cheque_date': _d(2026, 11, 1),
-                'amount': _D('100')}]
-    out = RR.warning_dealers(dealers, bills, pays, cheques)
-    assert [w['dealer_id'] for w in out] == ['A']
-    a = out[0]
-    assert (a['oldest_days'], a['late_amount'], a['effective_os']) == (48, _D('1000'), _D('1500'))
-    assert [b['ref_no'] for b in a['bills']] == ['INV-1']
-    assert [(p['cheque_date'], p['amount']) for p in a['pdcs']] == [(_d(2026, 12, 15), _D('700'))]
+                'amount': _D('700')}]
+    caps = {'A': _D('1200'), 'B': _D('500'), 'C': _D('0')}          # D has no cap: not listed
+    out = RR.warning_dealers(dealers, bills, pays, cheques, caps)
+    assert [(w['dealer_id'], w['status']) for w in out] == [('C', RR.BLACKLISTED), ('A', RR.OVER_CAP),
+                                                            ('B', RR.WITHIN_CAP)]
+    a = out[1]
+    assert (a['effective_os'], a['over_by'], a['oldest_days']) == (_D('1500'), _D('300'), 48)
+    assert [b['ref_no'] for b in a['bills']] == ['INV-1', 'INV-2']
     assert a['pdc_amount'] == _D('700') and a['dealer'] == 'Dealer A (Agra)'
+    assert out[0]['effective_os'] == 0 and out[2]['effective_os'] == _D('200')   # 800 less 600 logged
 
 
-def test_warning_dealers_leave_out_less_than_200_unpaid():
-    from datetime import date as _d
+def test_cap_status():
     from decimal import Decimal as _D
     from api.modules.sales.dealer_payments import rules as RR
-    bills = RR.age_bills([{'dealer_id': x, 'ref_no': f'INV-{x}', 'kind': 'invoice', 'bill_date': _d(2026, 10, 1),
-                           'opening_amt': _D(a), 'pending_amt': _D(a), 'due_on': None, 'overdue_days': None}
-                          for x, a in (('A', '199.99'), ('B', '200'))], _d(2026, 12, 7))
-    dealers = [{'dealer_id': x, 'dealer_name': x, 'town': ''} for x in 'AB']
-    assert [w['dealer_id'] for w in RR.warning_dealers(dealers, bills, [], [])] == ['B']
+    assert RR.cap_status(_D('100'), None) is None
+    assert RR.cap_status(_D('-50'), _D('0')) == RR.BLACKLISTED
+    assert RR.cap_status(_D('1000'), _D('1000')) == RR.WITHIN_CAP
+    assert RR.cap_status(_D('1000.01'), _D('1000')) == RR.OVER_CAP
+
+
+def test_dealer_outstanding_has_capped_dealers_without_bills():
+    from decimal import Decimal as _D
+    from api.modules.sales.dealer_payments import rules as RR
+    dealers = [{'dealer_id': 'C', 'dealer_name': 'C', 'town': ''}]
+    out = RR.dealer_outstanding(dealers, [], [], [], caps={'C': _D('0')})
+    assert out['C']['total'] == 0 and out['C']['cap_status'] == RR.BLACKLISTED
 
 
 # ── the Ageing view (Tally's Group Outstandings, ageing-wise) ────────────────

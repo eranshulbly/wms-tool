@@ -23,6 +23,7 @@ import { getDealerSalesStatus } from '../../services/dealerSalesService';
 import { getFeedStatus } from '../../services/tatCheckService';
 import { FEEDS, UploadRow } from '../dms-uploads/DmsFeedUpload';
 import { FEED_DEF as ORDERS_FEED, feedStatuses } from '../analytics/dealerSalesFeeds';
+import CreditCapChip from '../../ui-component/CreditCapChip';
 
 // Order Tracking → Order Fulfilment (Ebco): which open DMS orders the stock can fill, dealer
 // by dealer. Open orders come from the DMS Order vs Fulfilment report, stock from the DMS
@@ -55,6 +56,7 @@ const markedLabel = (m) => (m ? `Marked${m.marked_by ? ` by ${m.marked_by}` : ''
 const OutstandingLine = ({ o }) =>
   o ? (
     <Typography variant="body2" sx={{ mt: 0.25 }}>
+      <CreditCapChip status={o.cap_status} cap={o.cap} owed={o.total} showWithin sx={{ mr: 1 }} />
       Total outstanding <b>{money(o.total)}</b> ·{' '}
       <Box component="span" sx={o.over_30 > 0 ? { color: 'error.main', fontWeight: 600 } : {}}>
         Above 30 days {o.over_30 > 0 ? money(o.over_30) : '₹0'}

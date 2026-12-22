@@ -90,7 +90,11 @@ export const getBeats = (readCheques = false) =>
 
 // Warning Dealers: a bill unpaid more than 30 days since its bill date (the server reads the
 // cheques afresh for it, as when the tile is opened).
-export const getWarningDealers = () => data(api.get('dealer-payments/warning-dealers'));
+// readCheques false (a reload after a cap is set): the cheque system's last read is reused.
+export const getWarningDealers = (readCheques = true) =>
+  data(api.get('dealer-payments/warning-dealers', { params: readCheques ? {} : { cheques: '0' } }));
+// A dealer's credit cap in ₹ (0 = blacklisted); cap null takes it off. Admin only.
+export const setCreditCap = (dealerId, cap) => data(api.put(`dealer-payments/credit-caps/${encodeURIComponent(dealerId)}`, { cap }));
 // One executive's file (se = name, or 'Unassigned'); without se, all of them as a .zip.
 // ageing: the same files in the ageing view.
 export const downloadBeatFile = (se, ageing = false) =>

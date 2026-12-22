@@ -581,85 +581,103 @@ def dealer_rows(dealers, bills, payments, cheques, today, bounced_cheque_keys=()
     return rows
 
 
-# A dealer with a bill still unpaid more than this many days after its BILL date is a
-# Warning Dealer: no new order of theirs is dispatched without the owner's say-so.
+# "Above 30 days": what is left unpaid of bills more than this many days after their BILL
+# date (Order Fulfilment, the Dealer Payments totals).
 WARNING_AFTER_DAYS = 30
-# ... unless what is unpaid of those bills is less than this (a rounding leftover in Tally).
-WARNING_MIN_AMOUNT = Decimal('200')
+
+# A dealer's credit cap (set by an admin): the most its Effective O/S may be; 0 = blacklisted.
+BLACKLISTED = 'blacklisted'
+OVER_CAP = 'over_cap'
+WITHIN_CAP = 'within_cap'
 
 
-def warning_dealers(dealers, bills, payments, cheques, bounced_cheque_keys=(), cleared=(),
-                    days=WARNING_AFTER_DAYS, min_amount=WARNING_MIN_AMOUNT):
-    """The dealers with a bill unpaid more than `days` days since its bill date, oldest first;
-    not a dealer whose unpaid of those bills is less than `min_amount` in all.
+def cap_status(effective, cap):
+    """BLACKLISTED (cap 0), OVER_CAP (Effective O/S more than the cap), WITHIN_CAP; None: no cap."""
+    if cap is None:
+        return None
+    if cap <= 0:
+        return BLACKLISTED
+    return OVER_CAP if effective > cap else WITHIN_CAP
 
-    `bills` the latest Outstanding snapshot, aged (age_bills). Unpaid is as on the dealer
-    screen: credits (on-account receipts, credit notes) and payments not in Tally yet (open
-    payments logged, cleared cheques) settle the oldest bills first (settle_oldest_first).
-    Each dealer with those bills (ref, date, days, what is left), what is left of them in all,
-    its Effective O/S and the PDCs held (date, amount, number, bank) — held PDCs do not clear
-    the warning, they are listed beside it."""
+
+_CAP_ORDER = {BLACKLISTED: 0, OVER_CAP: 1, WITHIN_CAP: 2}
+
+
+def _received(dealer_id, payments, cleared):
+    return (sum((p['amount'] for p in payments if p['dealer_id'] == dealer_id and p['status'] == OPEN), ZERO)
+            + sum((c['amount'] for c in cleared if c.get('dealer_id') == dealer_id), ZERO))
+
+
+def warning_dealers(dealers, bills, payments, cheques, caps, bounced_cheque_keys=(), cleared=()):
+    """Every dealer with a credit cap (`caps` {dealer_id: cap}), with its Effective O/S
+    (Tally's pending less payments not in Tally yet — open payments logged, cleared cheques),
+    its status (cap_status), what it is over the cap by, its unpaid bills (credits and those
+    payments settling the oldest first) and the PDCs held. Blacklisted first, then over the
+    cap (most over first), then within it. A dealer with no bills in the Outstanding owes 0."""
     bounced = set(bounced_cheque_keys)
     by_dealer = defaultdict(list)
     for b in bills:
         by_dealer[b['dealer_id']].append(b)
     out = []
     for d in dealers:
-        dbills = by_dealer.get(d['dealer_id'])
-        if not dbills or not d.get('active', True):
+        cap = caps.get(d['dealer_id'])
+        if cap is None:
             continue
-        received = (sum((p['amount'] for p in payments if p['dealer_id'] == d['dealer_id'] and p['status'] == OPEN),
-                        ZERO)
-                    + sum((c['amount'] for c in cleared if c.get('dealer_id') == d['dealer_id']), ZERO))
-        late = [b for b in settle_oldest_first(dbills, received)
-                if b['left'] > 0 and b.get('age_days') is not None and b['age_days'] > days]
-        if not late or sum((b['left'] for b in late), ZERO) < min_amount:
-            continue
+        dbills = by_dealer.get(d['dealer_id'], [])
+        received = _received(d['dealer_id'], payments, cleared)
+        effective = sum((b['pending_amt'] for b in dbills), ZERO) - received
+        unpaid = [b for b in settle_oldest_first(dbills, received) if b['left'] > 0]
+        ages = [b['age_days'] for b in unpaid if b.get('age_days') is not None]
         held = sorted((c for c in cheques if c.get('dealer_id') == d['dealer_id'] and c['status'] in HELD
                        and (c['cheque_no'], c['bank']) not in bounced),
                       key=lambda c: (c['cheque_date'], c['cheque_no']))
         out.append({
             'dealer_id': d['dealer_id'],
             'dealer': f"{d['dealer_name']} ({d['town']})" if d.get('town') else d['dealer_name'],
-            'oldest_days': max(b['age_days'] for b in late),
-            'late_amount': sum((b['left'] for b in late), ZERO),
-            'effective_os': sum((b['pending_amt'] for b in dbills), ZERO) - received,
-            'bills': [{'ref_no': b['ref_no'], 'bill_date': b['bill_date'], 'days': b['age_days'],
-                       'amount': b['left']} for b in late],
+            'cap': cap,
+            'status': cap_status(effective, cap),
+            'effective_os': effective,
+            'over_by': max(ZERO, effective - cap),
+            'oldest_days': max(ages) if ages else None,
+            'bills': [{'ref_no': b['ref_no'], 'bill_date': b['bill_date'], 'days': b.get('age_days'),
+                       'amount': b['left']} for b in unpaid],
             'pdcs': [{'cheque_date': c['cheque_date'], 'amount': c['amount'], 'cheque_no': c['cheque_no'],
                       'bank': c['bank'], 'status': c['status']} for c in held],
             'pdc_amount': sum((c['amount'] for c in held), ZERO),
         })
-    out.sort(key=lambda w: (-w['oldest_days'], -w['late_amount'], w['dealer']))
+    out.sort(key=lambda w: (_CAP_ORDER[w['status']], -w['over_by'], w['dealer']))
     return out
 
 
 def dealer_outstanding(dealers, bills, payments, cheques, bounced_cheque_keys=(), cleared=(),
-                       days=WARNING_AFTER_DAYS):
+                       days=WARNING_AFTER_DAYS, caps=None):
     """{dealer_id: {total, over_days, oldest_days, pdcs}} for every dealer with bills in the
-    latest Outstanding snapshot (aged, age_bills), worked out as warning_dealers does:
+    latest Outstanding snapshot (aged, age_bills), and every dealer with a credit cap:
     `total` its Effective O/S (pending less payments not in Tally yet), `over_days` what is
     left unpaid of its bills more than `days` days old once those payments settle the oldest
-    bills first, `oldest_days` the oldest such bill's age (None: none), and the PDCs held."""
+    bills first, `oldest_days` the oldest such bill's age (None: none), the PDCs held, and its
+    credit `cap` and cap_status (None: no cap)."""
+    caps = caps or {}
     bounced = set(bounced_cheque_keys)
     by_dealer = defaultdict(list)
     for b in bills:
         by_dealer[b['dealer_id']].append(b)
     out = {}
     for d in dealers:
-        dbills = by_dealer.get(d['dealer_id'])
-        if not dbills or not d.get('active', True):
+        dbills = by_dealer.get(d['dealer_id'], [])
+        cap = caps.get(d['dealer_id'])
+        if cap is None and (not dbills or not d.get('active', True)):
             continue
-        received = (sum((p['amount'] for p in payments if p['dealer_id'] == d['dealer_id'] and p['status'] == OPEN),
-                        ZERO)
-                    + sum((c['amount'] for c in cleared if c.get('dealer_id') == d['dealer_id']), ZERO))
+        received = _received(d['dealer_id'], payments, cleared)
         late = [b for b in settle_oldest_first(dbills, received)
                 if b['left'] > 0 and b.get('age_days') is not None and b['age_days'] > days]
         held = sorted((c for c in cheques if c.get('dealer_id') == d['dealer_id'] and c['status'] in HELD
                        and (c['cheque_no'], c['bank']) not in bounced),
                       key=lambda c: (c['cheque_date'], c['cheque_no']))
+        total = sum((b['pending_amt'] for b in dbills), ZERO) - received
         out[d['dealer_id']] = {
-            'total': sum((b['pending_amt'] for b in dbills), ZERO) - received,
+            'total': total,
+            'cap': cap, 'cap_status': cap_status(total, cap),
             'over_days': sum((b['left'] for b in late), ZERO),
             'oldest_days': max(b['age_days'] for b in late) if late else None,
             'pdcs': [{'cheque_date': c['cheque_date'], 'amount': c['amount']} for c in held],

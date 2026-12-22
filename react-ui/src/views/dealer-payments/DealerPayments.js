@@ -40,6 +40,7 @@ import PaymentForm from './PaymentForm';
 import DealerDetail, {
   ActionChip, RemindChip, ChequeStatusChip, CHEQUE_STATUS, countedIn, OverdueList, pdcs, Received
 } from './DealerDetail';
+import CreditCapChip from '../../ui-component/CreditCapChip';
 
 // The daily dealer screen (spec 4): who to chase, who to wait for (PDC), who is not due yet,
 // who is clear.
@@ -478,6 +479,11 @@ const DealerPayments = () => {
                 onClick={() => setDetail({ id: r.dealer_id, label: r.dealer })}>
                 <TableCell>
                   <Box component="span" sx={{ color: 'primary.main', fontWeight: 500 }}>{r.dealer}</Box>
+                  {r.cap_status && (
+                    <Box sx={{ mt: 0.5 }}>
+                      <CreditCapChip status={r.cap_status} cap={r.credit_cap} owed={r.effective_os} showWithin />
+                    </Box>
+                  )}
                 </TableCell>
                 <TableCell align="right">{inr(r.tally_os)}</TableCell>
                 <TableCell align="right"><Received s={r} /></TableCell>

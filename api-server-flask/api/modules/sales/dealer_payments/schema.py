@@ -190,3 +190,18 @@ CREATE TABLE IF NOT EXISTS dpt_cheque_party (
     PRIMARY KEY (company_id, party_name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 """, order=128)
+
+
+# A dealer's credit cap, set by an admin on Warning Dealers (service.set_credit_cap): the most
+# its Effective O/S may be. 0 = blacklisted. No row = no cap. Kept apart from dpt_dealer so
+# no Tally upload ever touches it.
+register_table("dpt_credit_cap", """
+CREATE TABLE IF NOT EXISTS dpt_credit_cap (
+    company_id    INT NOT NULL,
+    dealer_id     VARCHAR(16)   NOT NULL,
+    cap           DECIMAL(14,2) NOT NULL,
+    set_by        VARCHAR(100)  NOT NULL DEFAULT '',
+    set_on        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (company_id, dealer_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+""", order=129)
