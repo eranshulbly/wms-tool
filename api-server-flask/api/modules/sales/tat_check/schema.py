@@ -86,6 +86,8 @@ CREATE TABLE IF NOT EXISTS tat_grn (
     sku_name       VARCHAR(255) NOT NULL DEFAULT '',
     qty_uploaded   DECIMAL(14,3) NOT NULL DEFAULT 0,
     qty_approved   DECIMAL(14,3) NOT NULL DEFAULT 0,
+    -- primary_stock_value, GST included; NULL for rows uploaded before it was kept
+    stock_value    DECIMAL(16,4) NULL,
     uploaded_date  DATE NULL,
     -- NULL until the distributor approves the GRN in the DMS (the report prints 0000-00-00)
     approved_date  DATE NULL,
@@ -127,3 +129,14 @@ CREATE TABLE IF NOT EXISTS tat_dms_order (
     KEY idx_tat_dms_order_sku (company_id, sku_code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 """, order=105)
+
+
+def ensure_grn_value():
+    """Add tat_grn.stock_value to a table made before it was kept. Idempotent."""
+    from api.shared.db_manager import mysql_manager
+    has = mysql_manager.execute_query(
+        """SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+           AND TABLE_NAME = 'tat_grn' AND COLUMN_NAME = 'stock_value'""")
+    if not has:
+        mysql_manager.execute_query(
+            'ALTER TABLE tat_grn ADD COLUMN stock_value DECIMAL(16,4) NULL AFTER qty_approved', fetch=False)

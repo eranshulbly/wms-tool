@@ -36,7 +36,7 @@ _TABLES = {
                                 'sales_doc_item', 'sku_code', 'sku_name', 'order_qty',
                                 'delivered_qty', 'open_qty']),
     'grn': ('tat_grn', ['bill_no', 'billing_doc', 'invoice_no', 'sku_code', 'sku_name',
-                        'qty_uploaded', 'qty_approved', 'uploaded_date', 'approved_date']),
+                        'qty_uploaded', 'qty_approved', 'stock_value', 'uploaded_date', 'approved_date']),
     'dms_order': ('tat_dms_order', ['order_id', 'order_date', 'order_state', 'sku_code', 'sku_name',
                                     'order_qty', 'fulfilled_qty', 'expected_date']),
 }
@@ -71,6 +71,9 @@ def ingest(feed, stream, filename, company_id, user):
     Only the tables the file supplied are replaced: a Dispatch & Pending file with just a
     PENDING sheet leaves the stored dispatches as they were."""
     tables, warnings = P.parse(feed, stream, filename)
+    if 'grn' in tables:
+        from api.modules.sales.tat_check.schema import ensure_grn_value
+        ensure_grn_value()
     counts = {}
     with mysql_manager.get_cursor() as cur:
         cur.execute(

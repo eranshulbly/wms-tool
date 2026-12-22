@@ -255,12 +255,9 @@ def _gst_rates(master):
     return {r['sku_code'].strip().upper(): float(r['gst_pct']) for r in master if r['gst_pct'] and r['gst_pct'] > 0}
 
 
-def executive_monthly(company_id, month=None):
-    """Sales Executive Monthly: per executive, each dealer's Ordered and Net Fulfilled
-    (Fulfilled − Returns) in `month` — '2026-12', several ('2026-11,2026-12'), 'all', or
-    none for the latest with data — pre-GST, months added together —
-    sales/dealer_sales/executive_monthly.py. Also the months there is data for."""
-    from api.modules.sales.dealer_sales import executive_monthly as EM
+def _em_inputs(company_id):
+    """Everything executive_monthly.build reads, loaded once: (lines, returns, invoices, the
+    other build() arguments as a dict)."""
     from api.modules.sales.beat_outstanding import service as bo
     ensure_tables()
     q = mysql_manager.execute_query
@@ -273,6 +270,23 @@ def executive_monthly(company_id, month=None):
                      FROM ds_return_line WHERE company_id = %s""", (company_id,)) or []
     invoices = q("""SELECT bill_no, bill_date, outlet_id, outlet_name, status, taxable_value
                       FROM ds_invoice WHERE company_id = %s""", (company_id,)) or []
+    if not (lines or returns or invoices):
+        return lines, returns, invoices, None
+    master = _sku_master(company_id)
+    rates = _gst_rates(master)
+    rest = {'exec_beats': bo.exec_beats(company_id), 'outlet_beats': _outlet_beats(company_id),
+            'rates': rates, 'costs': _line_costs(company_id, lines, master, rates, invoices, returns),
+            'dealer_execs': bo.dealer_exec_map(company_id)}
+    return lines, returns, invoices, rest
+
+
+def executive_monthly(company_id, month=None):
+    """Sales Executive Monthly: per executive, each dealer's Ordered and Net Fulfilled
+    (Fulfilled − Returns) in `month` — '2026-12', several ('2026-11,2026-12'), 'all', or
+    none for the latest with data — pre-GST, months added together —
+    sales/dealer_sales/executive_monthly.py. Also the months there is data for."""
+    from api.modules.sales.dealer_sales import executive_monthly as EM
+    lines, returns, invoices, rest = _em_inputs(company_id)
     months = EM.months_with_data(lines, returns, invoices)
     if not months:
         return {'months': [], 'report': None}
@@ -286,18 +300,51 @@ def executive_monthly(company_id, month=None):
             raise DealerSalesError(f"No orders, invoices or returns in {', '.join(missing)}.")
     else:
         chosen = [months[0]]
-    outlet_beats = _outlet_beats(company_id)
-    master = _sku_master(company_id)
-    rates = _gst_rates(master)
     return {'months': [{'month': m, 'label': EM.month_label(m)} for m in months],
-            'report': EM.build(lines, returns, bo.exec_beats(company_id), outlet_beats, rates, chosen,
-                               _unit_costs(company_id, master), bo.dealer_exec_map(company_id), invoices)}
+            'report': EM.build(lines, returns, rest['exec_beats'], rest['outlet_beats'], rest['rates'], chosen,
+                               rest['costs'], rest['dealer_execs'], invoices)}
+
+
+def master_dashboard(company_id, start=None, end=None):
+    """Master Dashboard (admin): Ordered, Fulfilled, Returns, Net and Margin — the DSR Sale
+    Summary's numbers, same rules — for each month from `start` to `end` ('2026-07'; default
+    the last 12 months with data), in total, per executive and per dealer (with each dealer's
+    month by month). Built one month at a time, so each month is exactly what DSR Sale
+    Summary shows for it."""
+    from api.modules.sales.dealer_sales import dashboard as D
+    from api.modules.sales.dealer_sales import executive_monthly as EM
+    lines, returns, invoices, rest = _em_inputs(company_id)
+    months = sorted(EM.months_with_data(lines, returns, invoices))
+    if not months:
+        return {'months': [], 'dashboard': None}
+    start, end = (start or '').strip(), (end or '').strip()
+    end = end if end in months else months[-1]
+    start = start if start in months and start <= end else None
+    chosen = [m for m in months if (start or '') <= m <= end]
+    if not start:
+        chosen = chosen[-12:]
+    reports = [EM.build(lines, returns, rest['exec_beats'], rest['outlet_beats'], rest['rates'], [m],
+                        rest['costs'], rest['dealer_execs'], invoices) for m in chosen]
+    return {'months': [{'month': m, 'label': EM.month_label(m)} for m in reversed(months)],
+            'dashboard': D.combine(chosen, reports)}
+
+
+def _line_costs(company_id, lines, master, rates, invoices, returns):
+    """Our cost of every invoiced order line and approved return, oldest GRN stock first,
+    else _unit_costs — dealer_sales/fifo.py."""
+    from api.modules.sales.dealer_sales import fifo
+    from api.modules.sales.tat_check.schema import ensure_grn_value
+    ensure_grn_value()
+    grn = mysql_manager.execute_query(
+        """SELECT bill_no, sku_code, qty_approved, stock_value, uploaded_date, approved_date
+             FROM tat_grn WHERE company_id = %s""", (company_id,)) or []
+    return fifo.cost_lines(lines, grn, rates, _unit_costs(company_id, master), invoices, returns)
 
 
 def _unit_costs(company_id, master):
-    """{SKU CODE: (our cost per unit, source)}: the latest Ebco invoice uploaded in PO Check
-    (Net Amount ÷ Qty, source 'invoice'), else MRP × (1 − DTR %) × (1 − standard %) from PO
-    Builder's settings (source 'standard')."""
+    """{SKU CODE: (our cost per unit, source)} for a sale no GRN stock covers: the latest Ebco
+    invoice uploaded in PO Check (Net Amount ÷ Qty, source 'invoice'), else MRP × (1 − DTR %)
+    × (1 − standard %) from PO Builder's settings (source 'standard')."""
     q = mysql_manager.execute_query
     s = (q('SELECT dtr_discount_pct, std_discount_pct FROM pob_settings WHERE company_id = %s',
            (company_id,)) or [{}])[0]

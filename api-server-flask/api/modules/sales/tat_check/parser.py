@@ -255,6 +255,9 @@ def parse_grn(data, filename):
             'sku_name': _s(r.get('Sku')),
             'qty_uploaded': _num(r.get('primary_stock_quantity_Uploaded')),
             'qty_approved': _num(r.get('primary_stock_quantity_Approved')),
+            # what the received stock cost us, GST included (= Ebco's Net Amount x (1 + GST));
+            # the Master Dashboard's margin costs sales from it, oldest GRN first
+            'stock_value': _num(r.get('primary_stock_value')) if 'primary_stock_value' in header else None,
             'uploaded_date': _date(r.get('Uploaded_Date')),
             'approved_date': _date(r.get('Approved_Date')),
         })

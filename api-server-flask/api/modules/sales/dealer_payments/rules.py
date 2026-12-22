@@ -552,6 +552,10 @@ def dealer_summary(d, dbills, payments, cheques, bounced_cheque_keys=(), cleared
         'overdue_os': due_os, 'next_due_date': next_due,
         'oldest_bill_age_days': oldest_age, 'remind': remind,
         'oldest_overdue_days': max(overdue) if overdue else None,
+        # what is left unpaid of bills more than 30 days old (as dealer_outstanding / Order
+        # Fulfilment's "Above 30 days") — the page's Effective O/S over 30 days total
+        'over_30': sum((b['left'] for b in unpaid if b.get('age_days') is not None
+                        and b['age_days'] > WARNING_AFTER_DAYS), ZERO),
         'overdue': [{'days': days, 'amount': amt} for days, amt in sorted(by_days.items(), reverse=True)],
         'action': action, 'wait_till': wait_till,
         'bounces': [{'ref_no': b['ref_no'], 'bill_date': b['bill_date'], 'amount': bounce_amount(b),

@@ -128,6 +128,14 @@ class DealerSalesExecutiveMonthly(Resource):
         return {'success': True, **svc.executive_monthly(svc.ebco_company_id(), request.args.get('month') or None)}, 200
 
 
+@rest_api.route(f'{BASE}/master-dashboard')
+class DealerSalesMasterDashboard(Resource):
+    @_guard
+    def get(self, current_user):
+        return {'success': True, **svc.master_dashboard(svc.ebco_company_id(), request.args.get('from'),
+                                                        request.args.get('to'))}, 200
+
+
 def _dealer_execs_page(cid):
     from api.modules.sales.beat_outstanding import service as bo
     from api.shared.db_manager import mysql_manager

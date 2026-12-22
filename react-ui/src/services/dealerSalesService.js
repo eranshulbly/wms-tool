@@ -56,6 +56,11 @@ export const exportSlabReport = (asOf) =>
 export const getExecutiveMonthly = (month) =>
   data(api.get('dealer-sales/executive-monthly', { params: month ? { month } : {} }));
 
+// Master Dashboard: month by month from `from` to `to` ('2026-09'; none: the last 12 months
+// with data) — totals, trend and every dealer's month by month — and the months with data.
+export const getMasterDashboard = (from, to) =>
+  data(api.get('dealer-sales/master-dashboard', { params: { ...(from ? { from } : {}), ...(to ? { to } : {}) } }));
+
 // The same as an .xlsx (a sheet per executive, and Unassigned; `se`: that executive's
 // sheet only), saved in the browser.
 export const exportExecutiveMonthly = (month, se) =>

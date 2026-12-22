@@ -28,11 +28,18 @@ all values before GST:
   Returns        approved sale returns dated in the month (Sale_Return_Date), pre-GST
                  (Total_Taxable_Value), whatever month the original invoice was.
   Net Fulfilled  Fulfilled − Returns.
-  Margin         on the items fulfilled in the months: Fulfilled − fulfilled qty × our cost
-                 per unit. The cost is the rate on the latest Ebco invoice uploaded in PO
-                 Check (its Net Amount ÷ Qty), else the standard price: MRP less PO
-                 Builder's base (DTR) and standard discounts. A product with neither has no
-                 margin, and its value is left out of Margin % (shown as uncosted).
+  Margin         Fulfilled − our cost of what was invoiced, less the margin of the returns
+                 dated in the months. Each invoice of the GST report is costed by its
+                 products: the Order vs Fulfilment lines billed on it (same Bill No), at our
+                 cost of their units (dealer_sales/fifo.py: the oldest GRN stock first, else
+                 the latest Ebco invoice rate in PO Check, else the standard price). Where
+                 those lines come to more than the invoice's taxable value (DMS adds a bill
+                 and its duplicate together), they are scaled down to it; where they come to
+                 less, the rest of the invoice has no known products and is uncosted, as is
+                 an invoice with no order lines and a unit with no cost. A return takes off
+                 its value less its units at what they cost when sold. Margin % is the
+                 margin over the costed value (uncosted value left out). A month with no
+                 GST report costs the Order vs Fulfilment lines themselves.
 
 A dealer is its cleaned name (one dealer can have several DMS outlet ids, as on the Dealer
 Slab Tracker). It is placed on the latest beat its order lines carry, else on its beat in
@@ -110,6 +117,26 @@ def _rate_factor(line, rates, factors):
     return SL.gst_factor(line, factors)[0]
 
 
+def _cost_into(into, cost_from, value, parts):
+    """Margin, costed and uncosted of `value` (an invoice's, or a line's own) from the order
+    lines billed on it, parts [(their value, their cost, {source: units})]: scaled down to
+    value when they come to more; when to less, the rest of value is uncosted."""
+    total = sum(p[0] for p in parts)
+    scale = min(1.0, value / total) if total > 0 else 1.0
+    rest = value - total * scale
+    if rest > 0.005:
+        into['uncosted'] += rest
+        cost_from['none'] += rest
+    for ex, cost, units in parts:
+        n = sum(units.values()) or 1.0
+        known = ex * (1 - units.get('none', 0) / n) * scale
+        into['margin'] += known - cost * scale
+        into['costed'] += known
+        into['uncosted'] += ex * scale - known
+        for src, u in units.items():
+            cost_from[src] += ex * scale * u / n
+
+
 def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, dealer_execs=None, invoices=None):
     """The report for `months` (['2026-11', '2026-12'], or one), added together.
 
@@ -121,7 +148,9 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
     exec_beats   [{se_name, beat_name}] (Executive Beats)
     outlet_beats {outlet_id: beat_name} (Outlet Master)
     rates        {SKU CODE: GST %} (SKU master)
-    costs        {SKU CODE: (cost per unit, 'invoice' | 'standard')} — our cost, for Margin
+    costs        {(order id, SKU id): (cost of the line's invoiced units, {source: units}),
+                  ('return', return line id): (cost per returned unit, source)}
+                 — fifo.cost_lines, for Margin
     dealer_execs {outlet_id: se_name} — dealers given by hand to another executive
     invoices     ds_invoice rows (GST report): bill_no, bill_date, outlet_id, outlet_name,
                  status, taxable_value — Fulfilled in every month they cover
@@ -140,7 +169,8 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
                                 'costed': 0.0, 'uncosted': 0.0, 'ordered_returns': 0.0})
     order_of_bill_sku = {}                         # (bill, SKU) -> (order date, order id, SKU id)
     excess = defaultdict(float)                    # (order id, SKU id) -> units supplied over the order
-    cost_from = defaultdict(float)                # 'invoice' / 'standard' / 'none' -> fulfilled value
+    cost_from = defaultdict(float)                # 'grn' / 'invoice' / 'standard' / 'none' -> fulfilled value
+    on_bill = defaultdict(list)                    # bill -> [(fulfilled ex GST, cost, {source: units})]
     orders_to = fulfilled_to = returns_to = None
     for l in lines:
         name = SL.clean_name(l['outlet_name'])
@@ -168,19 +198,15 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
             orders_to = max(orders_to or l['order_date'], l['order_date'])
             if not _left_out(l):
                 vals[name]['ordered'] += float(l.get('order_amount') or 0) / _rate_factor(l, rates, factors)
-        if _in(l.get('fulfilled_date'), months):
-            ex = float(l.get('fulfilled_ex_gst') or 0)
-            if month_key(l['fulfilled_date']) not in gst_months:
-                fulfilled_to = max(fulfilled_to or l['fulfilled_date'], l['fulfilled_date'])
-                vals[name]['fulfilled'] += ex
-            cost = costs.get(str(l.get('sku_code') or '').strip().upper())
-            if cost and ex:
-                vals[name]['margin'] += ex - float(l.get('fulfilled_qty') or 0) * cost[0]
-                vals[name]['costed'] += ex
-                cost_from[cost[1]] += ex
-            elif ex:
-                vals[name]['uncosted'] += ex
-                cost_from['none'] += ex
+        ex = float(l.get('fulfilled_ex_gst') or 0)
+        cost = costs.get(line_key)
+        if bill and l.get('fulfilled_date') and ex:
+            on_bill[bill].append((ex, *(cost or (0.0, {'none': 1.0}))))
+        if _in(l.get('fulfilled_date'), months) and month_key(l['fulfilled_date']) not in gst_months:
+            fulfilled_to = max(fulfilled_to or l['fulfilled_date'], l['fulfilled_date'])
+            vals[name]['fulfilled'] += ex
+            if ex:
+                _cost_into(vals[name], cost_from, ex, [(ex, *(cost or (0.0, {'none': 1.0})))])
     for i in invoices:
         if str(i.get('status') or '').lower() != 'active' or not _in(i['bill_date'], months):
             continue
@@ -191,7 +217,9 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
         if oid:
             ids_of[name].add(oid)
         fulfilled_to = max(fulfilled_to or i['bill_date'], i['bill_date'])
-        vals[name]['fulfilled'] += float(i.get('taxable_value') or 0)
+        v = float(i.get('taxable_value') or 0)
+        vals[name]['fulfilled'] += v
+        _cost_into(vals[name], cost_from, v, on_bill.get(str(i.get('bill_no') or '').strip().upper(), []))
     unlinked = 0.0
     for r in sorted(returns, key=lambda r: (r['return_date'], str(r.get('return_no') or ''), str(r.get('line_id') or ''))):
         if str(r.get('return_state') or '').lower() != APPROVED:
@@ -221,6 +249,12 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
         if in_returns:
             returns_to = max(returns_to or r['return_date'], r['return_date'])
             vals[name]['returns'] += v
+            unit = costs.get(('return', str(r.get('line_id'))))
+            if unit:
+                vals[name]['margin'] -= v - float(r.get('return_qty') or 0) * unit[0]
+                vals[name]['costed'] -= v
+            else:
+                vals[name]['uncosted'] -= v
         if in_orders:
             vals[name]['ordered_returns'] += off_order
 
@@ -230,7 +264,7 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
         row['ordered_gross'] = row['ordered']
         row['ordered'] = round(v['ordered'] - v['ordered_returns'], 2)
         row['net'] = round(v['fulfilled'] - v['returns'], 2)
-        row['margin_pct'] = round(v['margin'] / v['costed'], 4) if v['costed'] else None
+        row['margin_pct'] = round(v['margin'] / v['costed'], 4) if v['costed'] > 0 else None
         if not row['ordered_gross'] and not row['fulfilled'] and not row['returns'] and not row['ordered_returns']:
             continue
         b = beat.get(name) or next((SL.clean_beat(outlet_beats[i]) for i in sorted(ids_of[name])
@@ -245,7 +279,7 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
     def totals(rows):
         t = {k: total(rows, k) for k in ('ordered', 'ordered_gross', 'ordered_returns', 'fulfilled', 'returns',
                                          'net', 'margin', 'costed', 'uncosted')}
-        t['margin_pct'] = round(t['margin'] / t['costed'], 4) if t['costed'] else None
+        t['margin_pct'] = round(t['margin'] / t['costed'], 4) if t['costed'] > 0 else None
         return t
 
     sheets = []

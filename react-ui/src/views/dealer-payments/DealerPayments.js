@@ -229,14 +229,8 @@ const ReviewCell = ({ item, onChanged }) => {
   );
 };
 
-const List = ({ title, empty, children, count }) => (
-  <Paper variant="outlined" sx={{ p: 2, borderRadius: 2, height: '100%' }}>
-    <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1 }}>
-      {title} {count ? <Chip size="small" label={count} sx={{ ml: 0.5 }} /> : null}
-    </Typography>
-    {count ? children : <Typography variant="body2" color="textSecondary">{empty}</Typography>}
-  </Paper>
-);
+// Total of one money column over these rows.
+const sumOf = (rows, key) => rows.reduce((t, r) => t + Number(r[key] || 0), 0);
 
 const DealerPayments = () => {
   const theme = useTheme();
@@ -346,27 +340,26 @@ const DealerPayments = () => {
       </Box>
       {error && <Alert severity="error" sx={{ mb: 1 }}>{error}</Alert>}
 
+      {/* Totals of the dealers in the table below (with its filters, when any). */}
       <Grid container spacing={2} sx={{ mb: 2 }}>
-        <Grid item xs={12} md={6}>
-          <List title="PDCs due today / tomorrow (to deposit)" count={(s.pdcs_due || []).length}
-            empty={cheque.connected === false ? 'The cheque system could not be read, so no PDCs are shown.' : 'None.'}>
-            {(s.pdcs_due || []).map((c) => (
-              <Typography key={`${c.cheque_no}-${c.bank}`} variant="body2">
-                {fmtDate(c.cheque_date)} · {c.dealer} · {inr(c.amount)} · {c.bank} #{c.cheque_no}
+        {[
+          ['Tally O/S', sumOf(rows, 'tally_os')],
+          ['Effective O/S', sumOf(rows, 'effective_os')],
+          ['Effective O/S over 30 days', sumOf(rows, 'over_30')]
+        ].map(([label, value]) => (
+          <Grid item xs={12} sm={4} key={label}>
+            <Paper variant="outlined" sx={{ p: 2, borderRadius: 2, height: '100%' }}>
+              <Typography variant="body2" color="textSecondary">
+                {label}
+                {active ? ' (filtered)' : ''}
               </Typography>
-            ))}
-          </List>
-        </Grid>
-        <Grid item xs={12} md={6}>
-          <List title="Stale payments (logged over 5 days ago, not in Tally)" count={(s.stale_payments || []).length} empty="None.">
-            {(s.stale_payments || []).map((p) => (
-              <Typography key={p.id} variant="body2">
-                {fmtDate(p.payment_date)} · {p.dealer} · {inr(p.amount)} · {p.mode}
-                {p.reference ? ` · ${p.reference}` : ''} · {p.days_open} days
+              <Typography variant="h3" sx={{ mt: 0.5 }}>{inr(value)}</Typography>
+              <Typography variant="caption" color="textSecondary">
+                {rows.length} dealer{rows.length === 1 ? '' : 's'}
               </Typography>
-            ))}
-          </List>
-        </Grid>
+            </Paper>
+          </Grid>
+        ))}
       </Grid>
       {cheque.error && <Alert severity="warning" sx={{ mb: 1 }}>{cheque.error}</Alert>}
 
