@@ -50,19 +50,29 @@ const money = (v) => (v ? `₹${nf.format(v)}` : '—');
 const stamp = (iso) =>
   iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
 const markedLabel = (m) => (m ? `Marked${m.marked_by ? ` by ${m.marked_by}` : ''}${m.marked_on ? `, ${stamp(m.marked_on)}` : ''}` : '');
-// A Warning Dealer (Dealer Payments): a bill unpaid more than 30 days since its bill date.
-const warningText = (w) =>
-  `Check with Sir — ${money(w.late_amount)} unpaid over 30 days` +
-  (w.pdcs.length
-    ? ` · ${w.pdcs.map((c) => `PDC dated ${dateLabel(c.cheque_date)}, ${money(c.amount)}`).join(' · ')}`
-    : '');
-const WarningLine = ({ w }) =>
-  w ? (
-    <Typography variant="body2" sx={{ color: 'error.main', fontWeight: 600, mt: 0.25 }}>
-      {warningText(w)}
+// The dealer's outstanding (Dealer Payments, latest Tally Outstanding): in all, and what is
+// unpaid more than 30 days since its bill date — red when there is any — with PDCs held.
+const OutstandingLine = ({ o }) =>
+  o ? (
+    <Typography variant="body2" sx={{ mt: 0.25 }}>
+      Total outstanding <b>{money(o.total)}</b> ·{' '}
+      <Box component="span" sx={o.over_30 > 0 ? { color: 'error.main', fontWeight: 600 } : {}}>
+        Above 30 days {o.over_30 > 0 ? money(o.over_30) : '₹0'}
+        {o.over_30 > 0 && o.oldest_days ? ` (oldest ${o.oldest_days} days)` : ''}
+      </Box>
+      {o.pdcs.length > 0 && (
+        <Typography component="span" variant="body2" color="textSecondary">
+          {' · '}
+          {o.pdcs.map((c) => `PDC dated ${dateLabel(c.cheque_date)}, ${money(c.amount)}`).join(' · ')}
+        </Typography>
+      )}
     </Typography>
-  ) : null;
-WarningLine.propTypes = { w: PropTypes.object };
+  ) : (
+    <Typography variant="body2" color="textSecondary" sx={{ mt: 0.25 }}>
+      No outstanding found in Tally
+    </Typography>
+  );
+OutstandingLine.propTypes = { o: PropTypes.object };
 
 const heldLabel = (h) =>
   h ? `On hold${h.held_by ? ` by ${h.held_by}` : ''}${h.held_on ? `, ${new Date(h.held_on).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}` : '';
@@ -288,7 +298,7 @@ const OrderFulfilment = () => {
                         <Typography component="span" variant="body2" color="textSecondary" sx={{ ml: 1 }}>
                           {o.dealer.district}
                         </Typography>
-                        <WarningLine w={o.dealer.warning} />
+                        <OutstandingLine o={o.dealer.outstanding} />
                       </TableCell>
                       <TableCell sx={{ fontWeight: 600 }}>
                         <Box display="flex" alignItems="center" gap={0.5}>
@@ -349,6 +359,7 @@ const OrderFulfilment = () => {
             <Typography variant="body2" sx={{ ml: 1 }}>
               <b>{shown.orders}</b> order{shown.orders === 1 ? '' : 's'} · Order Amount <b>{money(shown.value)}</b> · Fulfillable{' '}
               <b>{money(shown.fill)}</b> · Not fulfillable <b>{money(shown.value - shown.fill)}</b>
+              {report.outstanding_as_of ? ` · Outstanding as per Tally of ${dateLabel(report.outstanding_as_of)}` : ''}
             </Typography>
           )}
           <TextField
@@ -424,7 +435,7 @@ const OrderFulfilment = () => {
                             </Button>
                           )}
                         </Box>
-                        <WarningLine w={d.warning} />
+                        <OutstandingLine o={d.outstanding} />
                       </TableCell>
                     </TableRow>
                     {d.orders.map((o) => {

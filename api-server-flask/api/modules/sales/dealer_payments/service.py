@@ -811,6 +811,24 @@ def warning_names(company_id, today=None):
     return out
 
 
+def outstanding_names(company_id, today=None):
+    """{name key: {total, over_days, oldest_days, pdcs}} for every dealer with bills in the
+    latest Tally Outstanding (rules.dealer_outstanding), by the names it may go by in the DMS
+    (as warning_names) — for Order Fulfilment to show beside each dealer's orders."""
+    from api.modules.sales.beat_outstanding.parser import OUTLET_ALIASES
+    from api.modules.sales.dealer_payments import beats as B
+    inputs = _export_inputs(company_id, today or today_ist())
+    found = R.dealer_outstanding(inputs['dealers'], inputs['bills'], inputs['payments'], inputs['cheques'],
+                                 inputs['bounced_cheques'].keys(), inputs['cleared'])
+    by_id = {d['dealer_id']: d for d in dealers(company_id)}
+    out = {}
+    for dealer_id, o in found.items():
+        names = B._names(by_id.get(dealer_id, {}))
+        for k in names + [OUTLET_ALIASES[k] for k in names if k in OUTLET_ALIASES]:
+            out.setdefault(k, o)
+    return out, inputs['as_of']
+
+
 def _todays_beats(company_id, today):
     """{executive name (casefolded): [beat]} on the Beat Plan for today (Beat Outstanding's
     upload, read only), and the plan's latest date."""

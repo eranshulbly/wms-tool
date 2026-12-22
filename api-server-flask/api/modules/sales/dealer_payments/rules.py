@@ -630,6 +630,39 @@ def warning_dealers(dealers, bills, payments, cheques, bounced_cheque_keys=(), c
     return out
 
 
+def dealer_outstanding(dealers, bills, payments, cheques, bounced_cheque_keys=(), cleared=(),
+                       days=WARNING_AFTER_DAYS):
+    """{dealer_id: {total, over_days, oldest_days, pdcs}} for every dealer with bills in the
+    latest Outstanding snapshot (aged, age_bills), worked out as warning_dealers does:
+    `total` its Effective O/S (pending less payments not in Tally yet), `over_days` what is
+    left unpaid of its bills more than `days` days old once those payments settle the oldest
+    bills first, `oldest_days` the oldest such bill's age (None: none), and the PDCs held."""
+    bounced = set(bounced_cheque_keys)
+    by_dealer = defaultdict(list)
+    for b in bills:
+        by_dealer[b['dealer_id']].append(b)
+    out = {}
+    for d in dealers:
+        dbills = by_dealer.get(d['dealer_id'])
+        if not dbills or not d.get('active', True):
+            continue
+        received = (sum((p['amount'] for p in payments if p['dealer_id'] == d['dealer_id'] and p['status'] == OPEN),
+                        ZERO)
+                    + sum((c['amount'] for c in cleared if c.get('dealer_id') == d['dealer_id']), ZERO))
+        late = [b for b in settle_oldest_first(dbills, received)
+                if b['left'] > 0 and b.get('age_days') is not None and b['age_days'] > days]
+        held = sorted((c for c in cheques if c.get('dealer_id') == d['dealer_id'] and c['status'] in HELD
+                       and (c['cheque_no'], c['bank']) not in bounced),
+                      key=lambda c: (c['cheque_date'], c['cheque_no']))
+        out[d['dealer_id']] = {
+            'total': sum((b['pending_amt'] for b in dbills), ZERO) - received,
+            'over_days': sum((b['left'] for b in late), ZERO),
+            'oldest_days': max(b['age_days'] for b in late) if late else None,
+            'pdcs': [{'cheque_date': c['cheque_date'], 'amount': c['amount']} for c in held],
+        }
+    return out
+
+
 def pdcs_to_deposit(cheques, today, bounced_cheque_keys=()):
     """HOLDING cheques dated today or tomorrow: the ones to deposit (4)."""
     bounced = set(bounced_cheque_keys)

@@ -200,30 +200,34 @@ def _inputs(company_id):
     return lines, {r['sku_code']: float(r['qty'] or 0) for r in stock_rows}
 
 
-def _warnings():
-    """Dealer Payments' Warning Dealers by DMS name key ({} when it cannot be worked out:
-    the page still shows the orders, without the line)."""
+def _outstanding():
+    """Dealer Payments' outstanding of each dealer by DMS name key, and the Tally
+    Outstanding's date (({}, None) when it cannot be worked out: the page still shows the
+    orders, without the line)."""
     try:
         from api.modules.sales.dealer_payments import service as dp
-        return dp.warning_names(dp.company_id())
+        return dp.outstanding_names(dp.company_id())
     except Exception:
-        logger.exception('order-fulfilment: Warning Dealers could not be read')
-        return {}
+        logger.exception('order-fulfilment: dealer outstanding could not be read')
+        return {}, None
 
 
 def report(company_id):
     lines, stock = _inputs(company_id)
-    return build(lines, stock, holds(company_id), marks(company_id), _warnings())
+    outstanding, as_of = _outstanding()
+    return {**build(lines, stock, holds(company_id), marks(company_id), outstanding),
+            'outstanding_as_of': as_of.isoformat() if as_of else None}
 
 
-def build(lines, stock, held=None, marked=None, warnings=None):
+def build(lines, stock, held=None, marked=None, outstanding=None):
     """The page's report: each dealer with its open orders, the stock check of each.
     `held` {order_id: {held_by, held_on}}: orders on hold, which take no stock; `marked`
-    (marks()) the orders marked to fulfil, which take their stock first; `warnings`
-    {outlet name key: Warning Dealer} (dealer_payments.service.warning_names): a dealer
-    among them gets `warning` — check with the owner before dispatching."""
+    (marks()) the orders marked to fulfil, which take their stock first; `outstanding`
+    {outlet name key: {total, over_days, oldest_days, pdcs}} (dealer_payments.service.
+    outstanding_names): a dealer among them gets `outstanding` — its total outstanding and
+    what is unpaid over 30 days (None: no bills in the Tally Outstanding)."""
     from api.modules.sales.beat_outstanding.parser import name_key
-    warnings = warnings or {}
+    outstanding = outstanding or {}
     held = held or {}
     marked = marked or []
     mark_of = {m['order_id']: m for m in marked}
@@ -239,12 +243,13 @@ def build(lines, stock, held=None, marked=None, warnings=None):
         d = dealers.get(o['outlet_id'])
         if d is None:
             k = name_key(o['outlet_name'])
-            w = warnings.get(k)
+            w = outstanding.get(k)
             d = dealers[o['outlet_id']] = {
                 'outlet_id': o['outlet_id'], 'outlet_name': o['outlet_name'], 'district': o['district'],
                 'orders': [],
-                'warning': {'oldest_days': w['oldest_days'], 'late_amount': float(w['late_amount']),
-                            'pdcs': [{'cheque_date': str(c['cheque_date']), 'amount': float(c['amount'])}
+                'outstanding': {'total': float(w['total']), 'over_30': float(w['over_days']),
+                                'oldest_days': w['oldest_days'],
+                                'pdcs': [{'cheque_date': str(c['cheque_date']), 'amount': float(c['amount'])}
                                      for c in w['pdcs']]} if w else None}
         d['orders'].append({
             'order_id': o['order_id'], 'order_date': o['order_date'].isoformat(),
