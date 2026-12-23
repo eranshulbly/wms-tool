@@ -5,7 +5,7 @@
 //    invoices on no supply sheet yet, each with how many. Dealers on no (active) route
 //    are listed, and their invoices are on the "Unmapped" route (route_id 0): one sheet for
 //    them, or once the dealer is put on a route.
-// 2. Invoices: the route's such invoices, by party; tick the ones going on this sheet and
+// 2. Invoices: the route's such invoices, by party, none ticked at first; tick the ones going on this sheet and
 //    type the cases of each (an invoice that came back from a sheet has its cases filled in).
 // 3. Preview (once every chosen invoice has its cases): the sheet as it will be; nothing changes.
 // 4. Print: the sheet gets its number, its invoices are marked dispatched (Completed), and it
@@ -101,7 +101,7 @@ const SupplySheetByRoute = ({ notify }) => {
         const data = await getRouteInvoices(r.route_id);
         const list = data.success ? data.invoices || [] : [];
         setInvoices(list);
-        setSelected(list.map((i) => i.potential_order_id));
+        setSelected([]); // none ticked until the user picks them
         // came back undelivered from a sheet: its cases are the cases that came back
         setCases(
           Object.fromEntries(list.filter((i) => i.returned_cases != null).map((i) => [i.potential_order_id, String(i.returned_cases)]))
