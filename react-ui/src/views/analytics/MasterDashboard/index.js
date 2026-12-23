@@ -20,7 +20,7 @@ import {
 } from '@material-ui/core';
 import { getMasterDashboard } from '../../../services/dealerSalesService';
 
-// Analytics → Master Dashboard (admin, Ebco). Ordered, Fulfilled, Returns, Net and Margin,
+// Analytics → Master Dashboard (admin, Ebco). Net Ordered, Net Fulfilled and Margin,
 // before GST, month by month (a table), per dealer and per DSR — the DSR Sale Summary's numbers for
 // each month (api/modules/sales/dealer_sales/dashboard.py). An executive or a dealer picked
 // above narrows every number, chart and table on the page.
@@ -40,10 +40,8 @@ const sum = (rows) => {
 };
 
 const COLUMNS = [
-  { key: 'ordered', label: 'Ordered' },
-  { key: 'fulfilled', label: 'Fulfilled' },
-  { key: 'returns', label: 'Returns' },
-  { key: 'net', label: 'Net (Fulfilled − Returns)' },
+  { key: 'ordered', label: 'Net Ordered' },
+  { key: 'net', label: 'Net Fulfilled' },
   { key: 'margin', label: 'Margin' },
   { key: 'margin_pct', label: 'Margin %' }
 ];
@@ -174,8 +172,8 @@ const MasterDashboard = () => {
         Master Dashboard
       </Typography>
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-        Before GST. Ordered is by order date, less the approved returns of those orders; Fulfilled is invoiced in the
-        month; Returns are approved returns dated in the month. The same numbers as DSR Sale Summary, month by month.
+        Before GST. Net Ordered is by order date, less the approved returns of those orders; Net Fulfilled is invoiced in
+        the month less the approved returns dated in it. The same numbers as DSR Sale Summary, month by month.
       </Typography>
 
       {error && (
@@ -247,10 +245,8 @@ const MasterDashboard = () => {
           </Box>
 
           <Box display="flex" flexWrap="wrap" gap={1.5} sx={{ mb: 2 }}>
-            <Tile label="Ordered" value={money(totals.ordered)} note={`${scope}, ${dash.period_label}`} />
-            <Tile label="Fulfilled" value={money(totals.fulfilled)} note={totals.ordered ? `${pct(totals.fulfilled / totals.ordered)} of ordered` : ''} />
-            <Tile label="Returns" value={money(totals.returns)} note={totals.fulfilled ? `${pct(totals.returns / totals.fulfilled)} of fulfilled` : ''} />
-            <Tile label="Net (Fulfilled − Returns)" value={money(totals.net)} />
+            <Tile label="Net Ordered" value={money(totals.ordered)} note={`${scope}, ${dash.period_label}`} />
+            <Tile label="Net Fulfilled" value={money(totals.net)} note={totals.ordered ? `${pct(totals.net / totals.ordered)} of net ordered` : ''} />
             <Tile
               label="Margin"
               value={money(totals.margin)}

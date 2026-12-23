@@ -319,8 +319,11 @@ def sheet_pdf(supply_sheet_id, company_ids):
 
 def awaiting(company_ids, search=''):
     """The invoices waiting for their IRN'd copy: picklist downloaded (order in Picking, its
-    picklist issued and not cancelled), oldest download first. One row per invoice."""
+    picklist issued and not cancelled), oldest download first. One row per invoice. City is
+    the Outlet Master city by GSTIN, as printed on the picklist."""
+    from api.modules.fulfillment.order import picklist
     sql = """SELECT po.potential_order_id, po.vin_number, po.original_order_id, po.company_id,
+                    po.purchaser_sap_code,
                     COALESCE(d.name, po.purchaser_name) AS dealer_name,
                     (SELECT COUNT(*) FROM potential_order_product p
                       WHERE p.potential_order_id = po.potential_order_id) AS n_lines,
@@ -342,6 +345,7 @@ def awaiting(company_ids, search=''):
         params += [f'%{search}%'] * 4
     sql += " ORDER BY pi.issued_at ASC LIMIT 500"
     rows = mysql_manager.execute_query(sql, tuple(params)) or []
+    cities = picklist._city_by_gstin(rows) if rows else {}
     seen, out = set(), []
     for r in rows:
         if r['potential_order_id'] in seen:
@@ -351,6 +355,7 @@ def awaiting(company_ids, search=''):
                     'invoice_number': r['vin_number'] or '',
                     'order_number': r['original_order_id'],
                     'dealer_name': r['dealer_name'] or '',
+                    'city': cities.get(r['potential_order_id'], '') or '',
                     'line_count': r['n_lines'],
                     'issued_at': r['issued_at'].isoformat() + 'Z' if r['issued_at'] else None,
                     'issued_by': r['issued_by'] or ''})

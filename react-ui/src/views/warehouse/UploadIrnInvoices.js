@@ -74,7 +74,7 @@ const UploadIrnInvoices = () => {
 
   const shownWaiting = waiting.filter((w) => {
     const t = waitSearch.trim().toLowerCase();
-    return !t || `${w.invoice_number} ${w.order_number} ${w.dealer_name}`.toLowerCase().includes(t);
+    return !t || `${w.invoice_number} ${w.order_number} ${w.dealer_name} ${w.city || ''}`.toLowerCase().includes(t);
   });
 
   const upload = async (picked) => {
@@ -271,6 +271,7 @@ const UploadIrnInvoices = () => {
                     <TableCell>Invoice No</TableCell>
                     <TableCell>Order No</TableCell>
                     <TableCell>Dealer</TableCell>
+                    <TableCell>City</TableCell>
                     <TableCell align="right">Lines</TableCell>
                     <TableCell>Picklist printed</TableCell>
                   </TableRow>
@@ -281,6 +282,7 @@ const UploadIrnInvoices = () => {
                       <TableCell sx={{ fontWeight: 600 }}>{w.invoice_number || '—'}</TableCell>
                       <TableCell>{w.order_number}</TableCell>
                       <TableCell>{w.dealer_name || '—'}</TableCell>
+                      <TableCell>{w.city || '—'}</TableCell>
                       <TableCell align="right">{w.line_count}</TableCell>
                       <TableCell>
                         {fmtWhen(w.issued_at)}
