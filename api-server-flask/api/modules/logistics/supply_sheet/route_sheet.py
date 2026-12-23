@@ -262,7 +262,7 @@ def _pdf(route_name, rows, cases, sheet_id, approver='', sheet_date=None, previe
     """The sheet: A4 portrait, all bold. Above the table at the top right a QR code of the
     sheet's id (its SS number), the id under it. Then: route | title; date | Driver |
     Approved by; one table Party | Town | Route | Invoice No. | Order No. | Invoice Value | Cases,
-    one row per invoice (a party's name only on its first row), the totals under it. Text
+    one row per invoice (its party and town on every row), the totals under it. Text
     that does not fit its cell is wrapped, then made smaller; the table runs on to more
     pages, its heading repeated."""
     from reportlab.lib.pagesizes import A4
@@ -365,21 +365,17 @@ def _pdf(route_name, rows, cases, sheet_id, approver='', sheet_date=None, previe
     y = heading(y)
 
     h = 9 * mm
-    total_value, total_cases, last = 0, 0, None
+    total_value, total_cases = 0, 0
     for r in rows:
         if y - h < 22 * mm:
             watermark()
             c.showPage(); c.setLineWidth(0.8)
             y = heading(page_h - 12 * mm)
-            last = None
         v = float(r['invoice_value'] or 0)
         n = cases.get(r['potential_order_id'], 0)
         total_value += v
         total_cases += n
-        party = _party(r)
-        first = party.upper() != last
-        last = party.upper()
-        cells = [party if first else '', towns.get(r['potential_order_id'], '') if first else '',
+        cells = [_party(r), towns.get(r['potential_order_id'], ''),
                  route_name, r['invoice_number'], r['original_order_id'] or '', _inr(v), str(n)]
         for k, val in enumerate(cells):
             box(X[k], X[k + 1], y, h); text(X[k], X[k + 1], y, h, val)
