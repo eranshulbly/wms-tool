@@ -320,10 +320,12 @@ def sheet_pdf(supply_sheet_id, company_ids):
 def awaiting(company_ids, search=''):
     """The invoices waiting for their IRN'd copy: picklist downloaded (order in Picking, its
     picklist issued and not cancelled), oldest download first. One row per invoice. City is
-    the Outlet Master city by GSTIN, as printed on the picklist."""
+    the Outlet Master city by GSTIN, as printed on the picklist. Route is the one its supply
+    sheet will go on: the dealer's own route, else its city's (as on the Supply Sheet page)."""
     from api.modules.fulfillment.order import picklist
+    from api.modules.logistics.supply_sheet import routes as R
     sql = """SELECT po.potential_order_id, po.vin_number, po.original_order_id, po.company_id,
-                    po.purchaser_sap_code,
+                    po.purchaser_sap_code, po.dealer_id, d.gstin AS dealer_gstin, d.town AS dealer_town,
                     COALESCE(d.name, po.purchaser_name) AS dealer_name,
                     (SELECT COUNT(*) FROM potential_order_product p
                       WHERE p.potential_order_id = po.potential_order_id) AS n_lines,
@@ -346,16 +348,23 @@ def awaiting(company_ids, search=''):
     sql += " ORDER BY pi.issued_at ASC LIMIT 500"
     rows = mysql_manager.execute_query(sql, tuple(params)) or []
     cities = picklist._city_by_gstin(rows) if rows else {}
+    of_dealer = R.dealer_cities([{'dealer_id': r['dealer_id'], 'name': r['dealer_name'] or '',
+                                  'gstin': r['dealer_gstin'], 'town': r['dealer_town']}
+                                 for r in rows if r['dealer_id'] and not cities.get(r['potential_order_id'])])
+    overrides, city_routes = R.dealer_overrides(), R.city_routes()
     seen, out = set(), []
     for r in rows:
         if r['potential_order_id'] in seen:
             continue
         seen.add(r['potential_order_id'])
+        city = cities.get(r['potential_order_id']) or of_dealer.get(r['dealer_id'], ('', ''))[0]
+        route, _ = R.route_of(r['dealer_id'], city, overrides, city_routes)
         out.append({'potential_order_id': r['potential_order_id'],
                     'invoice_number': r['vin_number'] or '',
                     'order_number': r['original_order_id'],
                     'dealer_name': r['dealer_name'] or '',
                     'city': cities.get(r['potential_order_id'], '') or '',
+                    'route': route['name'] if route and route['is_active'] else '',
                     'line_count': r['n_lines'],
                     'issued_at': r['issued_at'].isoformat() + 'Z' if r['issued_at'] else None,
                     'issued_by': r['issued_by'] or ''})
