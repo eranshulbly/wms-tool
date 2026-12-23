@@ -309,8 +309,7 @@ const SupplySheetByRoute = ({ notify }) => {
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {invoices.map((i, k) => {
-                          const first = k === 0 || invoices[k - 1].dealer_name !== i.dealer_name;
+                        {invoices.map((i) => {
                           return (
                           <TableRow
                             key={i.potential_order_id}
@@ -321,8 +320,8 @@ const SupplySheetByRoute = ({ notify }) => {
                             <TableCell padding="checkbox">
                               <Checkbox checked={selected.includes(i.potential_order_id)} />
                             </TableCell>
-                            <TableCell sx={{ fontWeight: 600 }}>{first ? i.dealer_name : ''}</TableCell>
-                            <TableCell>{first ? i.town || '—' : ''}</TableCell>
+                            <TableCell sx={{ fontWeight: 600 }}>{i.dealer_name}</TableCell>
+                            <TableCell>{i.town || '—'}</TableCell>
                             <TableCell sx={{ fontWeight: 600 }}>
                               {i.invoice_number}
                               {i.returned_from && (
