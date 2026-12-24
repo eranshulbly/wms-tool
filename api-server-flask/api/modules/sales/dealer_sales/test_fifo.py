@@ -124,3 +124,12 @@ def test_return_takes_its_margin_off():
     t = rep['totals']
     assert t['margin'] == pytest.approx(300 - (200 - 140))
     assert t['costed'] == pytest.approx(800)
+
+
+def test_freight_added_to_grn_and_fallback_cost():
+    lots = [grn('A', 10, 1180, date(2026, 10, 1))]
+    out = fifo.cost_lines([sale('1', 'A', 12, date(2026, 10, 9))], lots, RATES, {'A': (90.0, 'invoice')},
+                          freight_pct=3.0)
+    cost, units = out[('1', 'A')]
+    assert cost == pytest.approx((10 * 100 + 2 * 90) * 1.03)
+    assert units == {'grn': 10, 'invoice': 2}

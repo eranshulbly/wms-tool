@@ -340,14 +340,15 @@ def master_dashboard(company_id, start=None, end=None):
 
 def _line_costs(company_id, lines, master, rates, invoices, returns):
     """Our cost of every invoiced order line and approved return, oldest GRN stock first,
-    else _unit_costs — dealer_sales/fifo.py."""
+    else _unit_costs, with freight (fifo.FREIGHT_PCT) added — dealer_sales/fifo.py."""
     from api.modules.sales.dealer_sales import fifo
     from api.modules.sales.tat_check.schema import ensure_grn_value
     ensure_grn_value()
     grn = mysql_manager.execute_query(
         """SELECT bill_no, sku_code, qty_approved, stock_value, uploaded_date, approved_date
              FROM tat_grn WHERE company_id = %s""", (company_id,)) or []
-    return fifo.cost_lines(lines, grn, rates, _unit_costs(company_id, master), invoices, returns)
+    return fifo.cost_lines(lines, grn, rates, _unit_costs(company_id, master), invoices, returns,
+                           freight_pct=fifo.FREIGHT_PCT)
 
 
 def _unit_costs(company_id, master):

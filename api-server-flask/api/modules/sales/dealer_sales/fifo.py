@@ -20,6 +20,9 @@ invoice, a line uses up only its share of what the invoice billed — its units 
 invoice's taxable value ÷ the value of its order lines, when the lines come to more — and
 a line whose bill was cancelled uses up nothing.
 
+Freight: what we pay to bring the stock in (FREIGHT_PCT of its cost) is part of its cost,
+so every unit's cost — GRN lot or fallback — is taken with it added.
+
 An approved return puts its units back into stock on its return date, as a lot at what
 they cost when sold (the order line billed on that bill for that product; else the
 fallback).
@@ -29,6 +32,7 @@ from collections import defaultdict
 from datetime import date
 
 DEFAULT_GST = 18.0
+FREIGHT_PCT = 3.0       # freight we pay on purchases, % of their cost
 APPROVED = 'approved'
 
 
@@ -81,7 +85,7 @@ def _insert(q, lot):
     q.insert(i, lot)
 
 
-def cost_lines(lines, grn_rows, rates, fallback, invoices=(), returns=()):
+def cost_lines(lines, grn_rows, rates, fallback, invoices=(), returns=(), freight_pct=0.0):
     """Our costs, for Margin:
 
       {(order id, SKU id): (cost of all the line's invoiced units, {source: units})}
@@ -97,8 +101,15 @@ def cost_lines(lines, grn_rows, rates, fallback, invoices=(), returns=()):
     invoices  ds_invoice rows: bill_no, status, taxable_value
     returns   ds_return_line rows: line_id, return_date, return_state, return_qty, bill_no,
               sku_code
+    freight_pct  added to every unit's cost (GRN lot and fallback) — FREIGHT_PCT for Margin
     """
     stock = lots(grn_rows, rates)
+    up = 1 + float(freight_pct or 0) / 100
+    if up != 1:
+        for q in stock.values():
+            for lot in q:
+                lot[2] *= up
+        fallback = {sku: (c * up, src) for sku, (c, src) in fallback.items()}
     share = billed_share(lines, invoices)
     line_of = {}                                       # (bill, SKU) -> latest order line key
     events = []

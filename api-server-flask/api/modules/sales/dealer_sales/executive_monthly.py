@@ -32,7 +32,8 @@ all values before GST:
                  dated in the months. Each invoice of the GST report is costed by its
                  products: the Order vs Fulfilment lines billed on it (same Bill No), at our
                  cost of their units (dealer_sales/fifo.py: the oldest GRN stock first, else
-                 the latest Ebco invoice rate in PO Check, else the standard price). Where
+                 the latest Ebco invoice rate in PO Check, else the standard price; 3% freight
+                 added to each). Where
                  those lines come to more than the invoice's taxable value (DMS adds a bill
                  and its duplicate together), they are scaled down to it; where they come to
                  less, the rest of the invoice has no known products and is uncosted, as is
