@@ -217,6 +217,20 @@ class DptWarningDealers(Resource):
         return {'success': True, **svc.warning_dealers(svc.company_id(), read_cheques=read)}, 200
 
 
+@rest_api.route(f'{BASE}/blacklist')
+class DptBlacklist(Resource):
+    # Every signed-in user (not only this module's roles): any screen showing a party marks
+    # the blacklisted ones. Names only — no amounts.
+    @token_required
+    @active_required
+    def get(self, current_user):
+        try:
+            return {'success': True, 'names': svc.blacklisted_names(svc.company_id())}, 200
+        except Exception:
+            logger.exception('dealer-payments blacklist could not be read')
+            return {'success': True, 'names': []}, 200
+
+
 @rest_api.route(f'{BASE}/credit-caps/<string:dealer_id>')
 class DptCreditCap(Resource):
     @_guard

@@ -31,6 +31,7 @@ import { IconFileUpload, IconRefresh } from '@tabler/icons';
 
 import MainCard from '../../ui-component/cards/MainCard';
 import { uploadIrnInvoices, getAwaitingIrn, uploadCancelledInvoices } from '../../services/supplySheetService';
+import BlacklistMark from '../../ui-component/BlacklistMark';
 
 const fmtWhen = (iso) => {
   if (!iso) return '—';
@@ -220,7 +221,7 @@ const UploadIrnInvoices = () => {
                         <TableBody>
                           {report.results.map((r) => (
                             <TableRow key={r.invoice_number} hover>
-                              <TableCell>{r.dealer || '—'}</TableCell>
+                              <TableCell>{r.dealer || '—'}<BlacklistMark name={r.dealer} /></TableCell>
                               <TableCell sx={{ fontWeight: 600 }}>{r.invoice_number}</TableCell>
                               <TableCell>{r.order_number || '—'}</TableCell>
                               <TableCell>
@@ -281,7 +282,7 @@ const UploadIrnInvoices = () => {
                     <TableRow key={w.potential_order_id} hover>
                       <TableCell sx={{ fontWeight: 600 }}>{w.invoice_number || '—'}</TableCell>
                       <TableCell>{w.order_number}</TableCell>
-                      <TableCell>{w.dealer_name || '—'}</TableCell>
+                      <TableCell>{w.dealer_name || '—'}<BlacklistMark name={w.dealer_name} /></TableCell>
                       <TableCell>{w.city || '—'}</TableCell>
                       <TableCell>{w.route || '—'}</TableCell>
                       <TableCell>

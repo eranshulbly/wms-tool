@@ -31,6 +31,7 @@ import { UploadRow } from '../../dms-uploads/DmsFeedUpload';
 import { FEED_DEF, RETURNS_FEED_DEF, feedStatuses } from '../dealerSalesFeeds';
 import { DMS_REPORTS } from '../../../ui-component/DmsReportLink';
 import DealerMoves from './DealerMoves';
+import BlacklistMark from '../../../ui-component/BlacklistMark';
 
 // Every invoice, cancelled ones marked — Fulfilled comes from it (months without it: the
 // Order vs Fulfilment report, which misses invoices with no order behind them).
@@ -346,6 +347,7 @@ const SalesExecutiveMonthly = () => {
                         <TableRow key={d.dealer} hover>
                           <TableCell>
                             {d.dealer}
+                            <BlacklistMark name={d.dealer} townInBrackets />
                             {d.moved && (
                               <Typography component="span" variant="caption" color="primary" sx={{ ml: 1 }}>
                                 moved

@@ -46,6 +46,7 @@ import {
   uploadDmsInventory,
   readBlobError
 } from '../../services/orderService';
+import BlacklistMark from '../../ui-component/BlacklistMark';
 
 // Push a blob at the browser as a download. Shared by the per-order download and the
 // direct converter so both behave identically (and both revoke the URL afterwards).
@@ -516,7 +517,7 @@ const DownloadDmsInput = () => {
                     {pagedOrders.map((o) => (
                       <TableRow key={o.order_id} hover>
                         <TableCell>{o.order_number || `#${o.order_id}`}</TableCell>
-                        <TableCell>{o.dealer_name}</TableCell>
+                        <TableCell>{o.dealer_name}<BlacklistMark name={o.dealer_name} /></TableCell>
                         <TableCell>{o.company_name || '—'}</TableCell>
                         <TableCell>{o.warehouse_name || '—'}</TableCell>
                         <TableCell align="right">{o.item_count}</TableCell>

@@ -24,6 +24,7 @@ import {
 import { IconTrash } from '@tabler/icons';
 
 import { getDealerExecutives, setDealerExecutive } from '../../../services/dealerSalesService';
+import BlacklistMark from '../../../ui-component/BlacklistMark';
 
 const errMsg = (e, fallback) => e?.response?.data?.msg || fallback;
 const fmtWhen = (iso) => {
@@ -80,7 +81,7 @@ const DealerMoves = ({ onChanged }) => {
           renderOption={(props, o) => (
             <li {...props} key={o.outlet_id}>
               <Box minWidth={0}>
-                <Typography variant="body2">{o.outlet_name}</Typography>
+                <Typography variant="body2">{o.outlet_name}<BlacklistMark name={o.outlet_name} /></Typography>
                 <Typography variant="caption" color="textSecondary">
                   {o.outlet_id} · {o.beat_name || 'no beat'}
                 </Typography>
@@ -121,7 +122,8 @@ const DealerMoves = ({ onChanged }) => {
             {page.rows.map((r) => (
               <TableRow key={r.outlet_id} hover>
                 <TableCell>
-                  {r.outlet_name}{' '}
+                  {r.outlet_name}
+                  <BlacklistMark name={r.outlet_name} />{' '}
                   <Typography component="span" variant="caption" color="textSecondary">
                     ({r.outlet_id})
                   </Typography>

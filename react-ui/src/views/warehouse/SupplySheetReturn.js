@@ -32,6 +32,7 @@ import { IconArrowBackUp, IconRefresh } from '@tabler/icons';
 import MainCard from '../../ui-component/cards/MainCard';
 
 import { getRecentSheetReturns, getReturnSheets, recordSheetReturn } from '../../services/supplySheetService';
+import BlacklistMark from '../../ui-component/BlacklistMark';
 
 const fmtMoney = (v) => (v == null ? '—' : `₹${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`);
 const fmtDate = (iso) => {
@@ -288,7 +289,7 @@ const SupplySheetReturnBody = ({ notify }) => {
                       <TableRow key={r.return_id}>
                         <TableCell>{fmtDateTime(r.returned_at)}</TableCell>
                         <TableCell>{r.sheet_number}</TableCell>
-                        <TableCell>{r.party}</TableCell>
+                        <TableCell>{r.party}<BlacklistMark name={r.party} /></TableCell>
                         <TableCell>{r.invoice_number}</TableCell>
                         <TableCell align="right">
                           {r.cases} / {r.sheet_cases ?? '—'}

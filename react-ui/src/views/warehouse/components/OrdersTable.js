@@ -27,6 +27,7 @@ import {
 import { formatDate, getTimeInState } from '../utils';
 import StatusChip from './StatusChip';
 import StatusActionButton from './StatusActionButton';
+import BlacklistMark from '../../../ui-component/BlacklistMark';
 
 /**
  * Paginated orders table.
@@ -151,7 +152,7 @@ const OrdersTable = ({
                   onClick={() => onOrderClick(order)}
                   className={classes?.tableRow}
                 >
-                  <TableCell>{order.dealer_name}</TableCell>
+                  <TableCell>{order.dealer_name}<BlacklistMark name={order.dealer_name} /></TableCell>
                   <TableCell>
                     <Box display="flex" alignItems="center" style={{ gap: '6px', flexWrap: 'wrap' }}>
                       <StatusChip status={order.status} classes={classes} />

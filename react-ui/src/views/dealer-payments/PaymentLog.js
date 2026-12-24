@@ -19,6 +19,7 @@ import {
 import { cancelPayment, errMsg, getPayments, getProof } from '../../services/dealerPaymentsService';
 import PaymentForm from './PaymentForm';
 import { numberMatches } from './DealerPayments';
+import BlacklistMark from '../../ui-component/BlacklistMark';
 
 // Log a payment, and the log itself: every payment with its status. OPEN until Tally posts
 // it (matched automatically), CANCELLED by hand, BOUNCED when Tally reverses it.
@@ -164,7 +165,7 @@ const PaymentLog = () => {
             {!loading && shown.map((p) => (
               <TableRow key={p.id} hover>
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(p.payment_date)}</TableCell>
-                <TableCell>{p.dealer_name}{p.town ? ` (${p.town})` : ''}</TableCell>
+                <TableCell>{p.dealer_name}{p.town ? ` (${p.town})` : ''}<BlacklistMark name={p.dealer_name} /></TableCell>
                 <TableCell>{p.mode}</TableCell>
                 <TableCell align="right">{inr(p.amount)}</TableCell>
                 <TableCell>{p.reference || '—'}{p.note ? <Typography variant="caption" component="div" color="textSecondary">{p.note}</Typography> : null}</TableCell>

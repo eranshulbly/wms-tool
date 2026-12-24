@@ -880,6 +880,22 @@ def set_credit_cap(company_id, dealer_id, cap, user):
     return {'dealer_id': dealer_id, 'cap': value}
 
 
+def blacklisted_names(company_id):
+    """The name keys (beat_outstanding.parser.name_key) of every blacklisted dealer — a Tally
+    dealer with a cap of 0, by every name it goes by in the DMS (as outstanding_names matches
+    them), and the DMS-only dealers blacklisted — for any screen to mark a party by its name."""
+    from api.modules.sales.beat_outstanding.parser import OUTLET_ALIASES
+    from api.modules.sales.dealer_payments import beats as B
+    caps = _caps(company_id)
+    keys = set(dms_blacklist(company_id))
+    for d in dealers(company_id):
+        cap = caps.get(d['dealer_id'])
+        if cap is not None and cap <= 0:
+            names = B._names(d)
+            keys.update(names + [OUTLET_ALIASES[k] for k in names if k in OUTLET_ALIASES])
+    return sorted(keys)
+
+
 def _caps(company_id):
     return {k: v['cap'] for k, v in credit_caps(company_id).items()}
 

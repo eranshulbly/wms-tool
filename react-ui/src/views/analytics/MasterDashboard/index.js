@@ -19,6 +19,7 @@ import {
   Typography
 } from '@material-ui/core';
 import { getMasterDashboard } from '../../../services/dealerSalesService';
+import BlacklistMark from '../../../ui-component/BlacklistMark';
 
 // Analytics → Master Dashboard (admin, Ebco). Net Ordered, Net Fulfilled and Margin,
 // before GST, month by month (a table), per dealer and per DSR — the DSR Sale Summary's numbers for
@@ -318,7 +319,7 @@ const MasterDashboard = () => {
                         setTab(0);
                       }}
                     >
-                      <TableCell>{d.dealer}</TableCell>
+                      <TableCell>{d.dealer}<BlacklistMark name={d.dealer} /></TableCell>
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>{d.executive}</TableCell>
                       <Cells row={d} />
                     </TableRow>

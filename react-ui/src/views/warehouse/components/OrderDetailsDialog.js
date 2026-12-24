@@ -32,6 +32,7 @@ import {
 } from '@tabler/icons';
 import { formatDate, getTimeInState } from '../utils';
 import StatusChip from './StatusChip';
+import BlacklistMark from '../../../ui-component/BlacklistMark';
 
 // Rupees, Indian grouping — matching how every other money figure in the app is rendered.
 // This cell used to read `${product.price}`, which in JSX is a literal '$' followed by the
@@ -200,7 +201,7 @@ const OrderDetailsDialog = ({ open, order, onClose, onStatusUpdate, classes }) =
               </Grid>
               <Grid item xs={12} md={6}>
                 <Typography variant="subtitle2" gutterBottom>Dealer:</Typography>
-                <Typography variant="body1" gutterBottom>{order.dealer_name}</Typography>
+                <Typography variant="body1" gutterBottom>{order.dealer_name}<BlacklistMark name={order.dealer_name} /></Typography>
               </Grid>
               <Grid item xs={12} md={6}>
                 <Typography variant="subtitle2" gutterBottom>Order Date:</Typography>

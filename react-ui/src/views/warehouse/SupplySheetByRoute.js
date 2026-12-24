@@ -37,6 +37,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { getRouteInvoices, getRoutePending, makeRouteSheet } from '../../services/supplySheetService';
 import { readBlobError } from '../../services/orderService';
 import printPdf from '../../utils/printPdf';
+import BlacklistMark from '../../ui-component/BlacklistMark';
 
 const fmtMoney = (v) => (v == null ? '—' : `₹${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`);
 
@@ -320,7 +321,7 @@ const SupplySheetByRoute = ({ notify }) => {
                             <TableCell padding="checkbox">
                               <Checkbox checked={selected.includes(i.potential_order_id)} />
                             </TableCell>
-                            <TableCell sx={{ fontWeight: 600 }}>{i.dealer_name}</TableCell>
+                            <TableCell sx={{ fontWeight: 600 }}>{i.dealer_name}<BlacklistMark name={i.dealer_name} /></TableCell>
                             <TableCell>{i.town || '—'}</TableCell>
                             <TableCell sx={{ fontWeight: 600 }}>
                               {i.invoice_number}

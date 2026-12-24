@@ -24,6 +24,7 @@ import {
 import { IconChevronDown, IconChevronRight, IconPencil, IconTrash } from '@tabler/icons';
 import { errMsg, getWarningDealers, setCreditCap } from '../../services/dealerPaymentsService';
 import CreditCapChip from '../../ui-component/CreditCapChip';
+import { refreshBlacklist } from '../../ui-component/BlacklistMark';
 import { fmtDate, inr } from './DealerDetail';
 
 // Dealer Payments → Warning Dealers: the dealers an admin has given a credit cap — the most
@@ -121,6 +122,7 @@ const WarningDealers = () => {
         setPick(null);
         setAmount('');
         load(false);
+        refreshBlacklist();
       })
       .catch((e) => setToast(errMsg(e, 'Could not save the credit cap.')))
       .finally(() => setSaving(false));

@@ -24,6 +24,7 @@ import { getFeedStatus } from '../../services/tatCheckService';
 import { FEEDS, UploadRow } from '../dms-uploads/DmsFeedUpload';
 import { FEED_DEF as ORDERS_FEED, feedStatuses } from '../analytics/dealerSalesFeeds';
 import CreditCapChip from '../../ui-component/CreditCapChip';
+import BlacklistMark from '../../ui-component/BlacklistMark';
 
 // Order Tracking → Order Fulfilment (Ebco): which open DMS orders the stock can fill, dealer
 // by dealer. Open orders come from the DMS Order vs Fulfilment report, stock from the DMS
@@ -301,7 +302,7 @@ const OrderFulfilment = () => {
                   <Fragment key={o.order_id}>
                     <TableRow hover sx={{ cursor: 'pointer' }} onClick={() => toggleOpen(o.order_id)}>
                       <TableCell>
-                        <b>{o.dealer.outlet_name}</b>
+                        <b>{o.dealer.outlet_name}</b><BlacklistMark name={o.dealer.outlet_name} />
                         <Typography component="span" variant="body2" color="textSecondary" sx={{ ml: 1 }}>
                           {o.dealer.district}
                         </Typography>
@@ -428,6 +429,7 @@ const OrderFulfilment = () => {
                         <Box display="flex" gap={1.5} alignItems="baseline" flexWrap="wrap">
                           <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
                             {d.outlet_name}
+                            <BlacklistMark name={d.outlet_name} />
                           </Typography>
                           <Typography variant="body2" color="textSecondary">
                             {d.district}

@@ -68,6 +68,7 @@ import {
   updateRoute,
   uploadRouteMapping
 } from '../../services/supplySheetService';
+import BlacklistMark from '../../ui-component/BlacklistMark';
 
 const TAB_KEY = 'supplyRoutesTab';
 // The Unmapped "route": the dealers on no route, listed with the routes; not a real route.
@@ -566,7 +567,7 @@ const SupplyRoutes = () => {
                         <TableBody>
                           {detail.dealers.map((d) => (
                             <TableRow key={d.dealer_id} hover>
-                              <TableCell sx={{ fontWeight: 600 }}>{d.name}</TableCell>
+                              <TableCell sx={{ fontWeight: 600 }}>{d.name}<BlacklistMark name={d.name} /></TableCell>
                               <TableCell>{d.town || '—'}</TableCell>
                               <TableCell>{d.gstin || '—'}</TableCell>
                               <TableCell>
@@ -701,7 +702,7 @@ const SupplyRoutes = () => {
                         <TableBody>
                           {detail.dealers.map((d) => (
                             <TableRow key={d.dealer_id} hover>
-                              <TableCell sx={{ fontWeight: 600 }}>{d.name}</TableCell>
+                              <TableCell sx={{ fontWeight: 600 }}>{d.name}<BlacklistMark name={d.name} /></TableCell>
                               <TableCell>{d.town || '—'}</TableCell>
                               <TableCell>
                                 {d.via === 'dealer' ? (
@@ -808,7 +809,7 @@ const SupplyRoutes = () => {
             <TableBody>
               {(unrouted || []).map((d) => (
                 <TableRow key={d.dealer_id}>
-                  <TableCell>{d.name}</TableCell>
+                  <TableCell>{d.name}<BlacklistMark name={d.name} /></TableCell>
                   <TableCell>{d.town || '—'}</TableCell>
                   <TableCell>{d.gstin || '—'}</TableCell>
                   <TableCell align="right">

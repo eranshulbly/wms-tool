@@ -38,6 +38,7 @@ import {
   fetchSubmittedOrderPhoto,
   uploadPartConvertor
 } from '../../services/orderService';
+import BlacklistMark from '../../ui-component/BlacklistMark';
 
 // Submitted Orders — stage 1 of the DMS pipeline. App orders awaiting a part-convertor
 // upload: fresh photo orders (dms_status 'submitted') and orders bounced back from the
@@ -317,7 +318,7 @@ const SubmittedOrders = () => {
                     {pagedOrders.map((o) => (
                       <TableRow key={o.order_id} hover>
                         <TableCell>{o.order_number || `#${o.order_id}`}</TableCell>
-                        <TableCell>{o.dealer_name}</TableCell>
+                        <TableCell>{o.dealer_name}<BlacklistMark name={o.dealer_name} /></TableCell>
                         {/* Who raised the order in the app — blank for any order that
                             predates the field rather than guessing at one. */}
                         <TableCell>{o.sales_executive_name || '—'}</TableCell>

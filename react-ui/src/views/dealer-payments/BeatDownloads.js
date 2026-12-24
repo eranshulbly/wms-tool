@@ -23,6 +23,7 @@ import {
 import { IconChevronDown, IconChevronRight, IconDownload, IconFileZip } from '@tabler/icons';
 import { downloadBeatFile, errMsg, getBeats } from '../../services/dealerPaymentsService';
 import { setDayBeats } from '../../services/beatOutstandingService';
+import BlacklistMark from '../../ui-component/BlacklistMark';
 
 // Beat-wise, laid out as Beat Outstanding: each sales executive gets the Outstanding file of
 // the dealers on the beats they cover TODAY, ticked in their row. The day's beats are Beat
@@ -62,7 +63,7 @@ const Dealers = ({ items, noteHead }) => (
     <TableBody>
       {items.map((d) => (
         <TableRow key={d.dealer_id}>
-          <TableCell>{d.dealer}</TableCell>
+          <TableCell>{d.dealer}<BlacklistMark name={d.dealer} townInBrackets /></TableCell>
           <TableCell align="right" sx={NUM}>{inr(d.tally_os)}</TableCell>
           <TableCell align="right" sx={NUM}>{d.received_not_in_tally ? inr(d.received_not_in_tally) : '—'}</TableCell>
           <TableCell align="right" sx={NUM}>{d.pdc_amount ? inr(d.pdc_amount) : '—'}</TableCell>

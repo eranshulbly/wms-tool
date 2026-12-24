@@ -49,6 +49,8 @@ logger = get_logger(__name__)
 # blocked, or a restricted user is stuck in the app with no way out.
 _ALWAYS_ALLOWED = (
     ('POST', r'^/api/users/logout/?$'),
+    # The blacklisted dealers' names: every screen that shows a party marks them.
+    ('GET', r'^/api/dealer-payments/blacklist/?$'),
 )
 
 # role -> (screen name, allowed (method, path) pairs). A role listed here can reach

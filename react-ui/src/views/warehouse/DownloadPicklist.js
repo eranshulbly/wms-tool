@@ -34,6 +34,7 @@ import MainCard from '../../ui-component/cards/MainCard';
 import { useWarehouse } from '../../context/WarehouseContext';
 import { getPicklistOptions, printPicklists, readBlobError } from '../../services/orderService';
 import printPdf from '../../utils/printPdf';
+import BlacklistMark from '../../ui-component/BlacklistMark';
 
 const formatDate = (iso) => {
   if (!iso) return '—';
@@ -260,7 +261,7 @@ const DownloadPicklist = () => {
                       </TableCell>
                       <TableCell>{o.order_number}</TableCell>
                       <TableCell>{o.invoice_number || '—'}</TableCell>
-                      <TableCell>{o.dealer_name || '—'}</TableCell>
+                      <TableCell>{o.dealer_name || '—'}<BlacklistMark name={o.dealer_name} /></TableCell>
                       <TableCell>{o.town || '—'}</TableCell>
                       <TableCell>{formatDate(o.order_date)}</TableCell>
                       <TableCell align="right">{o.line_count}</TableCell>

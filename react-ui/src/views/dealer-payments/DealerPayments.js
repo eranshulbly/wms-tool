@@ -41,6 +41,7 @@ import DealerDetail, {
   ActionChip, RemindChip, ChequeStatusChip, CHEQUE_STATUS, countedIn, OverdueList, pdcs, Received
 } from './DealerDetail';
 import CreditCapChip from '../../ui-component/CreditCapChip';
+import BlacklistMark from '../../ui-component/BlacklistMark';
 
 // The daily dealer screen (spec 4): who to chase, who to wait for (PDC), who is not due yet,
 // who is clear.
@@ -478,7 +479,7 @@ const DealerPayments = () => {
               <TableRow key={r.dealer_id} hover sx={{ cursor: 'pointer', ...(r.remind ? { bgcolor: '#fff7e6' } : {}) }}
                 onClick={() => setDetail({ id: r.dealer_id, label: r.dealer })}>
                 <TableCell>
-                  <Box component="span" sx={{ color: 'primary.main', fontWeight: 500 }}>{r.dealer}</Box>
+                  <Box component="span" sx={{ color: 'primary.main', fontWeight: 500 }}>{r.dealer}</Box><BlacklistMark name={r.dealer} townInBrackets />
                   {r.cap_status && (
                     <Box sx={{ mt: 0.5 }}>
                       <CreditCapChip status={r.cap_status} cap={r.credit_cap} owed={r.effective_os} showWithin />
@@ -557,7 +558,7 @@ const DealerPayments = () => {
                   <TableRow key={`${c.cheque_no}-${c.bank}`} hover sx={{ cursor: 'pointer' }}
                     onClick={() => setDetail({ id: c.dealer_id, label: c.dealer })}>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(c.cheque_date)}</TableCell>
-                    <TableCell sx={{ color: 'primary.main' }}>{c.dealer}</TableCell>
+                    <TableCell sx={{ color: 'primary.main' }}>{c.dealer}<BlacklistMark name={c.dealer} townInBrackets /></TableCell>
                     <TableCell>{c.cheque_no}</TableCell>
                     <TableCell>{c.bank || '—'}</TableCell>
                     <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{inr(c.amount)}</TableCell>
