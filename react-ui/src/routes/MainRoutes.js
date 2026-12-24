@@ -33,6 +33,7 @@ const ProductUpload = Loadable(lazy(() => import('../views/warehouse/ProductUplo
 // analytics routing
 const SalesExecutiveMonthly = Loadable(lazy(() => import('../views/analytics/SalesExecutiveMonthly')));
 const MasterDashboard = Loadable(lazy(() => import('../views/analytics/MasterDashboard')));
+const UploadReports = Loadable(lazy(() => import('../views/analytics/UploadReports')));
 const SchemeTracker = Loadable(lazy(() => import('../views/analytics/SchemeTracker')));
 
 // admin routing
@@ -79,6 +80,7 @@ const MainRoutes = () => {
                 '/analytics',
                 '/analytics/sales-executive-monthly',
                 '/analytics/master-dashboard',
+                '/analytics/upload-reports',
                 '/analytics/scheme-tracker',
                 // Admin routes
                 '/admin-controls',
@@ -179,6 +181,16 @@ const MainRoutes = () => {
                             <AuthGuard>
                                 <AdminGuard>
                                     <MasterDashboard />
+                                </AdminGuard>
+                            </AuthGuard>
+                        )}
+                    />
+                    <Route
+                        path="/analytics/upload-reports"
+                        render={() => (
+                            <AuthGuard>
+                                <AdminGuard>
+                                    <UploadReports />
                                 </AdminGuard>
                             </AuthGuard>
                         )}

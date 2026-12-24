@@ -9,6 +9,7 @@ import * as serviceWorker from './serviceWorker';
 import App from './App';
 import config from './config';
 import { LOGOUT } from './store/actions';
+import { istResponse } from './utils/istTimes';
 import './assets/scss/style.scss';
 
 // Attach JWT token to every axios request automatically
@@ -28,7 +29,7 @@ axios.interceptors.request.use((cfg) => {
 // Both mean the session is over, so both log out — otherwise the app keeps rendering as
 // if signed in while every request fails.
 axios.interceptors.response.use(
-    (response) => response,
+    istResponse,
     (error) => {
         const res = error && error.response;
         const unauthenticated =

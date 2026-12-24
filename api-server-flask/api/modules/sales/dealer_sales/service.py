@@ -162,6 +162,38 @@ def feed_status(company_id):
             _last_upload(company_id, FEED_INVOICES, 'ds_invoice_upload_log', 'invoices')]
 
 
+def _utc_iso(v):
+    """A stored UTC time for the browser, marked UTC ('Z'); strings pass as they are."""
+    if isinstance(v, datetime):
+        return v.isoformat() + 'Z'
+    return v
+
+
+def sources(company_id):
+    """Every file the analytics reports read and its last upload — what Analytics → Upload
+    Reports uploads and each report page lists: [{key, filename, uploaded_on (UTC, 'Z'),
+    uploaded_by}] (no upload: filename and uploaded_on None). The three dealer-sales
+    feeds, the Outlet Master (Beat Outstanding: beats, so executives), the GRN report (TAT
+    Check: our cost, for Margin) and the SKU master (GST rates and MRPs)."""
+    from api.modules.sales.beat_outstanding import service as BO
+    from api.modules.sales.tat_check import service as TC
+    from api.modules.procurement.po_builder import service as pob
+
+    def row(key, last):
+        last = last or {}
+        return {'key': key, 'filename': last.get('filename') or None,
+                'uploaded_on': _utc_iso(last.get('uploaded_on')), 'uploaded_by': last.get('uploaded_by') or None}
+
+    out = [row(f['feed'], f['last_upload']) for f in feed_status(company_id)]
+    out += [row(f['feed'], f['last_upload']) for f in BO.feed_status(company_id) if f['feed'] == 'outlets']
+    grn = mysql_manager.execute_query(
+        """SELECT filename, uploaded_by, uploaded_on FROM tat_upload_log
+            WHERE company_id = %s AND feed = %s ORDER BY id DESC LIMIT 1""", (company_id, TC.P.FEED_GRN))
+    out.append(row('grn', grn[0] if grn else None))
+    out.append(row('sku_master', pob.current_master(company_id)))
+    return out
+
+
 # ── Dealer Slab Tracker ──────────────────────────────────────────────────────
 
 def slab_report(company_id, as_of=None):

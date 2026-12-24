@@ -8,6 +8,9 @@ const data = (p) => p.then((res) => res.data);
 
 export const getDealerSalesStatus = () => data(api.get('dealer-sales/status'));
 
+// Every file the analytics reports read, with its last upload (file name, when, by whom).
+export const getAnalyticsSources = () => data(api.get('dealer-sales/sources'));
+
 // (feed, file), as the shared upload row (DmsFeedUpload.UploadRow) calls it; one feed only.
 export const uploadDealerSales = (feed, file) => {
   const fd = new FormData();

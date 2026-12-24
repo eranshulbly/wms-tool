@@ -2,6 +2,7 @@ import axios from 'axios';
 import config from '../config';
 import { store } from '../store';
 import { LOGOUT } from '../store/actions';
+import { istResponse } from '../utils/istTimes';
 
 /**
  * Single shared axios instance with auth interceptor.
@@ -34,7 +35,7 @@ const isUnauthenticated = (error) => {
 };
 
 api.interceptors.response.use(
-  (response) => response,
+  istResponse,
   (error) => {
     if (isUnauthenticated(error)) {
       store.dispatch({ type: LOGOUT });

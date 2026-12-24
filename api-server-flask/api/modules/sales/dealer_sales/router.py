@@ -70,6 +70,13 @@ class DealerSalesStatus(Resource):
         return {'success': True, 'feeds': svc.feed_status(svc.ebco_company_id())}, 200
 
 
+@rest_api.route(f'{BASE}/sources')
+class DealerSalesSources(Resource):
+    @_guard(roles=UPLOAD_ROLES)
+    def get(self, current_user):
+        return {'success': True, 'sources': svc.sources(svc.ebco_company_id())}, 200
+
+
 @rest_api.route(f'{BASE}/upload')
 class DealerSalesUpload(Resource):
     @_guard(roles=UPLOAD_ROLES)

@@ -21,28 +21,10 @@ import {
   Typography
 } from '@material-ui/core';
 import { IconDownload } from '@tabler/icons';
-import {
-  exportExecutiveMonthly,
-  getDealerSalesStatus,
-  getExecutiveMonthly,
-  uploadGstInvoices
-} from '../../../services/dealerSalesService';
-import { UploadRow } from '../../dms-uploads/DmsFeedUpload';
-import { FEED_DEF, RETURNS_FEED_DEF, feedStatuses } from '../dealerSalesFeeds';
-import { DMS_REPORTS } from '../../../ui-component/DmsReportLink';
+import { exportExecutiveMonthly, getExecutiveMonthly } from '../../../services/dealerSalesService';
+import { ReportFiles, REPORT_FILES } from '../reportFiles';
 import DealerMoves from './DealerMoves';
 import BlacklistMark from '../../../ui-component/BlacklistMark';
-
-// Every invoice, cancelled ones marked — Fulfilled comes from it (months without it: the
-// Order vs Fulfilment report, which misses invoices with no order behind them).
-const GST_FEED_DEF = {
-  feed: 'gst_invoices',
-  label: 'GST Secondary Sales Tax Report',
-  report: DMS_REPORTS.gst_invoices,
-  accept: '.csv,.xlsx',
-  upload: uploadGstInvoices,
-  replacedText: 'Invoices already here updated (a cancelled one marked so), new ones added; all others kept.'
-};
 
 // Analytics → Sales Executive Monthly (Ebco; in Target Tracker's place). Per sales
 // executive, each dealer's month (or several months, or all, added together) before GST: Net Ordered (by order date,
@@ -72,7 +54,6 @@ const SalesExecutiveMonthly = () => {
   const [pick, setPick] = useState([]); // the months ticked in the box
   const [se, setSe] = useState(''); // '' = every executive
   const [dealer, setDealer] = useState(null); // null = every dealer
-  const [feeds, setFeeds] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [tab, setTab] = useState(0);
@@ -82,14 +63,13 @@ const SalesExecutiveMonthly = () => {
   const load = useCallback((m) => {
     setLoading(true);
     setError('');
-    Promise.all([getExecutiveMonthly(m), getDealerSalesStatus()])
-      .then(([r, s]) => {
+    getExecutiveMonthly(m)
+      .then((r) => {
         setData(r);
         const got = r.report?.months || [];
         const all = (r.months || []).length > 1 && got.length === (r.months || []).length;
         setMonth(all ? 'all' : got.join(','));
         setPick(got);
-        setFeeds(s.feeds || []);
       })
       .catch((e) => setError(errMsg(e, 'Could not load the report.')))
       .finally(() => setLoading(false));
@@ -149,11 +129,7 @@ const SalesExecutiveMonthly = () => {
         their beat in Executive Beats.
       </Typography>
 
-      <Paper variant="outlined" sx={{ px: 2, mb: 2, borderRadius: 2 }}>
-        <UploadRow def={FEED_DEF} statuses={feedStatuses(feeds, FEED_DEF)} onUploaded={() => load(month)} />
-        <UploadRow def={RETURNS_FEED_DEF} statuses={feedStatuses(feeds, RETURNS_FEED_DEF)} onUploaded={() => load(month)} />
-        <UploadRow def={GST_FEED_DEF} statuses={feedStatuses(feeds, GST_FEED_DEF)} onUploaded={() => load(month)} />
-      </Paper>
+      <ReportFiles keys={REPORT_FILES.dsrSaleSummary} />
 
       {error && (
         <Alert severity="error" sx={{ mb: 2 }}>
@@ -165,14 +141,14 @@ const SalesExecutiveMonthly = () => {
           <CircularProgress size={24} />
         </Box>
       )}
-      {!loading && data && !rep && <Alert severity="info">No orders or returns uploaded yet — upload them above.</Alert>}
+      {!loading && data && !rep && <Alert severity="info">No orders or returns uploaded yet — upload them on Analytics → Upload Reports.</Alert>}
 
       {rep && !loading && (
         <>
           {noGst.length > 0 && (
             <Alert severity="warning" sx={{ mb: 2 }}>
               No GST Secondary Sales Tax Report for {noGst.join(', ')}: Fulfilled there is from the Order vs Fulfilment
-              report, which misses invoices with no order behind them. Upload the GST report above.
+              report, which misses invoices with no order behind them. Upload the GST report on Analytics → Upload Reports.
             </Alert>
           )}
           <Box display="flex" alignItems="center" flexWrap="wrap" gap={1.5} sx={{ mb: 2 }}>

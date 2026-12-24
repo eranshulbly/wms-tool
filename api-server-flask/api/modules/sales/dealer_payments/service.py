@@ -549,7 +549,10 @@ def screen(company_id, today=None, include_reviewed=False, read_cheques=False):
         'uploads': last_uploads(company_id),
         'dealer_count': len(dealer_list),
         'cheque_system': {'name': adapter.name, 'connected': bool(adapter.connected and not cheque_error),
-                          'error': cheque_error, 'read_at': cheques_read_at, 'cheques': len(mapped),
+                          'error': cheque_error,
+                          # read_at is IST already: say so, or the page would take it as UTC
+                          'read_at': cheques_read_at.isoformat(timespec='seconds') + '+05:30' if cheques_read_at else None,
+                          'cheques': len(mapped),
                           'other_parties': len({c['party_name'] for c in other})},
         'rows': _with_caps(company_id, R.dealer_rows(dealer_list, bills, pays, mapped, today,
                                                      bounced_cheques.keys(), cleared)),

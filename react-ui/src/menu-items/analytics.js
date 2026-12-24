@@ -1,8 +1,8 @@
 // Analytics menu group — dashboards and reports (built out over time).
 
-import { IconUsers, IconGift, IconChartLine } from '@tabler/icons';
+import { IconUsers, IconGift, IconChartLine, IconUpload } from '@tabler/icons';
 
-const icons = { IconUsers, IconGift, IconChartLine };
+const icons = { IconUsers, IconGift, IconChartLine, IconUpload };
 
 // ==============================|| ANALYTICS MENU ITEMS ||============================== //
 
@@ -39,6 +39,15 @@ const analytics = {
             type: 'item',
             url: '/analytics/scheme-tracker',
             icon: icons.IconGift,
+            breadcrumbs: false
+        },
+        {
+            // Admin only: every file the reports above read, uploaded in one place.
+            id: 'analytics-upload-reports',
+            title: 'Upload Reports',
+            type: 'item',
+            url: '/analytics/upload-reports',
+            icon: icons.IconUpload,
             breadcrumbs: false
         }
     ]

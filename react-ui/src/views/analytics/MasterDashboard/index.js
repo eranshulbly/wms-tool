@@ -21,6 +21,7 @@ import {
 import { getMasterDashboard } from '../../../services/dealerSalesService';
 import BlacklistMark from '../../../ui-component/BlacklistMark';
 import Chart from './ApexChart';
+import { ReportFiles, REPORT_FILES } from '../reportFiles';
 
 // Analytics → Master Dashboard (admin, Ebco). Net Ordered, Net Fulfilled and Margin,
 // before GST, month by month (a table), per dealer and per DSR — the DSR Sale Summary's numbers for
@@ -200,6 +201,13 @@ const MasterDashboard = () => {
       colors: SERIES.map((s) => s.color),
       stroke: { width: 2, curve: 'straight' },
       markers: { size: 4, strokeColors: '#ffffff', strokeWidth: 2 },
+      dataLabels: {
+        enabled: true,
+        formatter: short,
+        offsetY: -6,
+        style: { fontSize: '11px', fontWeight: 500 },
+        background: { enabled: true, borderWidth: 0, opacity: 0.9, padding: 3 }
+      },
       tooltip: { shared: true, y: { formatter: money } }
     },
     series: SERIES.map((s) => ({ name: s.label, data: trend.map((m) => Math.round(m[s.key])) }))
@@ -209,7 +217,13 @@ const MasterDashboard = () => {
     options: {
       ...baseChart(labels),
       colors: [MARGIN_COLOR],
-      plotOptions: { bar: { columnWidth: '40%', borderRadius: 4 } },
+      plotOptions: { bar: { columnWidth: '40%', borderRadius: 4, dataLabels: { position: 'top' } } },
+      dataLabels: {
+        enabled: true,
+        formatter: short,
+        offsetY: -20,
+        style: { fontSize: '12px', fontWeight: 500, colors: ['#364152'] }
+      },
       tooltip: {
         y: {
           formatter: (v, { dataPointIndex }) => `${money(v)} (${pct(trend[dataPointIndex]?.margin_pct)} of costed sales)`
@@ -233,6 +247,8 @@ const MasterDashboard = () => {
         the month less the approved returns dated in it. The same numbers as DSR Sale Summary, month by month.
       </Typography>
 
+      <ReportFiles keys={REPORT_FILES.masterDashboard} />
+
       {error && (
         <Alert severity="error" sx={{ mb: 2 }}>
           {error}
@@ -247,7 +263,7 @@ const MasterDashboard = () => {
 
       {!loading && !dash && !error && (
         <Alert severity="info">
-          No orders, invoices or returns uploaded yet. Upload them on DSR Sale Summary.
+          No orders, invoices or returns uploaded yet. Upload them on Analytics → Upload Reports.
         </Alert>
       )}
 

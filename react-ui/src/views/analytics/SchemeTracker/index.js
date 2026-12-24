@@ -20,9 +20,8 @@ import {
   Typography,
 } from '@material-ui/core';
 import { IconDownload } from '@tabler/icons';
-import { exportSlabReport, getDealerSalesStatus, getSlabReport } from '../../../services/dealerSalesService';
-import { UploadRow } from '../../dms-uploads/DmsFeedUpload';
-import { FEED_DEF, RETURNS_FEED_DEF, feedStatuses } from '../dealerSalesFeeds';
+import { exportSlabReport, getSlabReport } from '../../../services/dealerSalesService';
+import { ReportFiles, REPORT_FILES } from '../reportFiles';
 
 // Analytics → Dealer Slab Tracker (Ebco; in Scheme Tracker's place, same address). Each
 // dealer's ORDER value before GST in Nov / Dec / Jan (by order date, rejected lines left
@@ -125,7 +124,6 @@ const tableColumns = (unmapped, asOf) => {
 
 const SlabTracker = () => {
   const [rep, setRep] = useState(null);
-  const [feeds, setFeeds] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [tab, setTab] = useState(0);
@@ -136,11 +134,8 @@ const SlabTracker = () => {
   const load = useCallback(() => {
     setLoading(true);
     setError('');
-    Promise.all([getSlabReport(asOf === 'latest' ? '' : asOf), getDealerSalesStatus()])
-      .then(([r, s]) => {
-        setRep(r);
-        setFeeds(s.feeds || []);
-      })
+    getSlabReport(asOf === 'latest' ? '' : asOf)
+      .then((r) => setRep(r))
       .catch((e) => setError(errMsg(e, 'Could not load the tracker.')))
       .finally(() => setLoading(false));
   }, [asOf]);
@@ -184,10 +179,7 @@ const SlabTracker = () => {
         latest beat in Executive Beats, unless moved to another executive there.
       </Typography>
 
-      <Paper variant="outlined" sx={{ px: 2, mb: 2, borderRadius: 2 }}>
-        <UploadRow def={FEED_DEF} statuses={feedStatuses(feeds, FEED_DEF)} onUploaded={load} />
-        <UploadRow def={RETURNS_FEED_DEF} statuses={feedStatuses(feeds, RETURNS_FEED_DEF)} onUploaded={load} />
-      </Paper>
+      <ReportFiles keys={REPORT_FILES.slabTracker} />
 
       {error && (
         <Alert severity="error" sx={{ mb: 2 }}>

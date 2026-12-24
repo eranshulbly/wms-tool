@@ -2,7 +2,7 @@
 // (DmsFeedUpload.UploadRow) takes them — on Sales Executive Monthly, Order Fulfilment and
 // the Dealer Slab Tracker.
 
-import { uploadDealerSales, uploadSaleReturns } from '../../services/dealerSalesService';
+import { uploadDealerSales, uploadSaleReturns, uploadGstInvoices } from '../../services/dealerSalesService';
 import { DMS_REPORTS } from '../../ui-component/DmsReportLink';
 
 export const FEED_DEF = {
@@ -21,6 +21,17 @@ export const RETURNS_FEED_DEF = {
   accept: '.csv,.xlsx',
   upload: uploadSaleReturns,
   replacedText: 'Returns already here updated, new ones added; all other returns kept.'
+};
+
+// Every invoice, cancelled ones marked — Fulfilled comes from it (months without it: the
+// Order vs Fulfilment report, which misses invoices with no order behind them).
+export const GST_FEED_DEF = {
+  feed: 'gst_invoices',
+  label: 'GST Secondary Sales Tax Report',
+  report: DMS_REPORTS.gst_invoices,
+  accept: '.csv,.xlsx',
+  upload: uploadGstInvoices,
+  replacedText: 'Invoices already here updated (a cancelled one marked so), new ones added; all others kept.'
 };
 
 // The status rows of one feed, out of /api/dealer-sales/status.
