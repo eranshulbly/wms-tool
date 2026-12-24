@@ -8,6 +8,7 @@ per salesperson and one for Unmapped, laid out as the tracker's spec asks.
 
 Every value is a number, not a formula. Dealer names are as cleaned (upper case)."""
 
+import calendar
 import io
 
 from openpyxl import Workbook
@@ -123,7 +124,7 @@ AMT = '#,##,##0.00;-#,##,##0.00'
 def executive_monthly_workbook(rep):
     """`rep` is service.executive_monthly(...)['report']. One sheet per executive (and
     Unassigned), as the reference report: title, a Total row (SUBTOTAL, so a filter
-    keeps it right), the dealers, then notes. Returns the .xlsx bytes."""
+    keeps it right), the dealers (no notes in the file). Returns the .xlsx bytes."""
     wb = Workbook()
     wb.remove(wb.active)
     taken = set()
@@ -133,30 +134,19 @@ def executive_monthly_workbook(rep):
     else:
         mon, span = '', f"in {rep['month_label']}"
     ordered, net = f'{mon}Net Ordered (Ordered − Returns)', f'{mon}Net Fulfilled (Fulfilled − Returns)'
-    notes = [
-        'Notes:',
-        f"{ordered}: orders placed {span} (order date), excluding rejected lines and lines of Fulfilled orders "
-        "that were not supplied at all; "
-        "full order value incl. lines not yet supplied, less the approved sale returns of those orders (matched by "
-        "bill no and product, whatever month they were returned in; goods invoiced without an order are not taken "
-        "off). GST removed at each product's rate from the SKU master.",
-        f"{mon}Net Fulfilled: amount invoiced {span} (Active invoices in the GST Secondary Sales Tax Report, bill "
-        "date, taxable value; cancelled invoices left out; a month without that report uses the Order vs "
-        "Fulfilment report) minus approved sale returns dated in the same period (pre-GST, whatever month the "
-        "original invoice was).",
-        'Dealers go to the executive who owns their beat in Executive Beats (the latest beat on their orders, '
-        'else their Outlet Master beat), unless moved to another executive by hand.',
-        'Source: Bizom Order vs Fulfilment, GST Secondary Sales Tax and Secondary Sale Return reports; '
-        f"orders through {rep['orders_through'] or '—'}, invoices through {rep['fulfilled_through'] or '—'}, "
-        f"returns through {rep['returns_through'] or '—'}."
-        + (f" No GST report for {', '.join(rep['fulfilled_from']['orders'])}: invoiced from the Order vs "
-           "Fulfilment report." if rep.get('fulfilled_from', {}).get('orders') else ''),
-    ]
     for sheet in rep['sheets']:
         ws = wb.create_sheet(_sheet_name(sheet['name'], taken))
         unassigned = sheet['unassigned']
+        # Several months: each month's Net Ordered and Net Fulfilled (oldest first), then the total.
+        per_month = []
+        for m in sorted(rep.get('by_month') or {}):
+            y, n = (int(x) for x in m.split('-'))
+            lab = f"{calendar.month_abbr[n]} {y}"
+            per_month += [(f'{lab} Net Ordered', f'm:{m}:ordered', 16), (f'{lab} Net Fulfilled', f'm:{m}:net', 16)]
+        if per_month:
+            ordered, net = 'Total Net Ordered', 'Total Net Fulfilled'
         cols = [('Dealer', 'dealer', 44)] + ([('Beat', 'beat', 22)] if unassigned else []) + \
-               [(ordered, 'ordered', 18), (net, 'net', 22)]
+               per_month + [(ordered, 'ordered', 18), (net, 'net', 22)]
         ws.cell(row=1, column=1, value=f"{sheet['name']} – {rep['month_label']} ({rep['period_label']}), "
                                        'all values pre-GST').font = Font(bold=True, size=12)
         first, last = 6, 5 + max(len(sheet['dealers']), 1)
@@ -165,7 +155,7 @@ def executive_monthly_workbook(rep):
             h = ws.cell(row=5, column=col, value=label)
             h.fill, h.font = HEAD_FILL, HEAD_FONT
             h.alignment = Alignment(wrap_text=True, vertical='center')
-            if key in ('ordered', 'net', 'margin'):
+            if key in ('ordered', 'net', 'margin') or key.startswith('m:'):
                 ws.cell(row=2, column=col, value=label).font = Font(bold=True)
                 letter = h.column_letter
                 t = ws.cell(row=3, column=col, value=f'=SUBTOTAL(109,{letter}{first}:{letter}{last})')
@@ -179,7 +169,11 @@ def executive_monthly_workbook(rep):
         for n, r in enumerate(sheet['dealers'], start=first):
             for col, (_label, key, _w) in enumerate(cols, start=1):
                 c = ws.cell(row=n, column=col)
-                if key in ('ordered', 'net', 'margin'):
+                if key.startswith('m:'):
+                    _, m, what = key.split(':')
+                    c.value = _num(rep['by_month'][m].get(r['dealer'], {}).get(what)) or 0
+                    c.number_format = AMT
+                elif key in ('ordered', 'net', 'margin'):
                     c.value, c.number_format = _num(r[key]) or 0, AMT
                 elif key == 'margin_pct':
                     c.value, c.number_format = r.get(key), '0.00%'
@@ -189,8 +183,6 @@ def executive_monthly_workbook(rep):
                         c.data_type = 's'   # a name from the DMS is never a formula
         ws.auto_filter.ref = f'A5:{ws.cell(row=last, column=len(cols)).coordinate}'
         ws.freeze_panes = 'B6'
-        for i, text in enumerate(notes, start=last + 2):
-            ws.cell(row=i, column=1, value=text).font = Font(bold=(i == last + 2), italic=(i > last + 2))
     if not rep['sheets']:
         wb.create_sheet('Report').cell(row=1, column=1, value=f"No data for {rep['month_label']}.")
     buf = io.BytesIO()

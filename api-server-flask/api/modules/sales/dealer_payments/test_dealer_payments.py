@@ -790,10 +790,11 @@ def test_outstanding_xlsx_only_ids_heading_and_notes():
                                   only_ids={'EB-2'}, heading='Nitesh · beats: B', party_notes={'EB-2': 'Beat: B'})
     ws = openpyxl.load_workbook(io.BytesIO(data)).active
     cells = [c for r in ws.iter_rows(values_only=True) for c in r if c is not None]
-    assert 'Nitesh · beats: B' in cells and 'Beat: B' in cells and 'Beta | Ebco | Y' in cells
+    assert 'Nitesh · beats: B' in cells and 'Beta | Ebco | Y' in cells
     assert 'Alpha | Ebco | X' not in cells
-    # the party total says the Effective Outstanding: pending less received-not-in-Tally (none here)
-    assert 'Effective Outstanding: ₹100' in cells
+    # no notes in a downloaded file: no party note, no Note column, no Effective Outstanding line
+    assert 'Beat: B' not in cells and 'Note' not in cells
+    assert not any(isinstance(c, str) and c.startswith('Effective Outstanding') for c in cells)
     empty = build_outstanding_xlsx(as_of=date(2026, 11, 18), dealers=dealers, bills=bills, payments=[], cheques=[],
                                    bounced_cheques={}, cheques_note='n', today=date(2026, 11, 19), only_ids=set())
     cells = [c for r in openpyxl.load_workbook(io.BytesIO(empty)).active.iter_rows(values_only=True) for c in r if c]
@@ -809,10 +810,11 @@ def test_outstanding_xlsx_effective_takes_off_received_not_pdcs():
     data = build_outstanding_xlsx(as_of=date(2026, 11, 18), dealers=dealers, bills=bills,
                                   payments=[_pay(1, 'EB-2', D('5000'), date(2026, 11, 19))], cheques=[pdc],
                                   bounced_cheques={}, cheques_note='n', today=date(2026, 11, 19))
-    notes = [r[10] for r in openpyxl.load_workbook(io.BytesIO(data)).active.iter_rows(values_only=True)
-             if r[2] and str(r[2]).startswith('Total (')]
-    # 1,25,000 pending less the 5,000 not in Tally; the 20,000 PDC is not taken off
-    assert notes[0].startswith('Effective Outstanding: ₹1,20,000') and 'not in Tally' not in notes[0]
+    totals = [r for r in openpyxl.load_workbook(io.BytesIO(data)).active.iter_rows(values_only=True)
+              if r[2] and str(r[2]).startswith('Total (')]
+    # the party total: 1,25,000 pending, 5,000 received not in Tally, the 20,000 PDC held — no note
+    assert totals[0][5] == 125000 and totals[0][6] == 5000 and totals[0][7] == 20000
+    assert len(totals[0]) == 10
 
 
 def test_outstanding_xlsx_two_sheets():

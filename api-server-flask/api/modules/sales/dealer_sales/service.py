@@ -280,7 +280,7 @@ def _em_inputs(company_id):
     return lines, returns, invoices, rest
 
 
-def executive_monthly(company_id, month=None):
+def executive_monthly(company_id, month=None, by_month=False):
     """Sales Executive Monthly: per executive, each dealer's Ordered and Net Fulfilled
     (Fulfilled − Returns) in `month` — '2026-12', several ('2026-11,2026-12'), 'all', or
     none for the latest with data — pre-GST, months added together —
@@ -300,9 +300,18 @@ def executive_monthly(company_id, month=None):
             raise DealerSalesError(f"No orders, invoices or returns in {', '.join(missing)}.")
     else:
         chosen = [months[0]]
-    return {'months': [{'month': m, 'label': EM.month_label(m)} for m in months],
-            'report': EM.build(lines, returns, rest['exec_beats'], rest['outlet_beats'], rest['rates'], chosen,
-                               rest['costs'], rest['dealer_execs'], invoices)}
+    report = EM.build(lines, returns, rest['exec_beats'], rest['outlet_beats'], rest['rates'], chosen,
+                      rest['costs'], rest['dealer_execs'], invoices)
+    if by_month and len(chosen) > 1:
+        # For the download: each month on its own too — {month: {dealer: {ordered, net}}}, each
+        # month built alone, so its numbers are exactly that month's DSR Sale Summary.
+        report['by_month'] = {}
+        for m in sorted(chosen):
+            one = EM.build(lines, returns, rest['exec_beats'], rest['outlet_beats'], rest['rates'], [m],
+                           rest['costs'], rest['dealer_execs'], invoices)
+            report['by_month'][m] = {d['dealer']: {'ordered': d['ordered'], 'net': d['net']}
+                                     for sh in one['sheets'] for d in sh['dealers']}
+    return {'months': [{'month': m, 'label': EM.month_label(m)} for m in months], 'report': report}
 
 
 def master_dashboard(company_id, start=None, end=None):

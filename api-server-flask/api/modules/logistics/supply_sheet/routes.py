@@ -409,22 +409,12 @@ def export_xlsx():
     for o in outlets:
         w3.append([o['outlet_id'], o['outlet_name'], normalize_gstin(o['gstin']) or '', o['city'] or '',
                    o['beat_name'] or ''])
-    w4 = wb.create_sheet('How to use')
-    for line in [
-        ['Edit the Routes sheet and upload it back: it REPLACES the whole route mapping.'],
-        ['One row per dealer: Route, and the dealer by Dealer ID, GSTIN or Dealer Name.'],
-        ['A dealer not yet in the system: copy its row from "Outlets not yet dealers" (Outlet Id, name, GSTIN).'],
-        ['A dealer can be on one route only. A route not in the file becomes inactive.'],
-        ['Dealers left out of the file are taken off their route.'],
-    ]:
-        w4.append(line)
     for sheet in (ws, w2, w3):
         for cell in sheet[1]:
             cell.font = Font(bold=True)
         for i, width in enumerate([24, 11, 44, 18, 18], 1):
             sheet.column_dimensions[get_column_letter(i)].width = width
         sheet.freeze_panes = 'A2'
-    w4.column_dimensions['A'].width = 110
     buf = BytesIO()
     wb.save(buf)
     return buf.getvalue()

@@ -571,14 +571,9 @@ def _tally_sheet(ws, group, period, dealers, who_line, days_head, days_key, red_
         c.font = bold if is_bold else plain
 
     red = Font(color='B91C1C')
-    note = Font(italic=True, color='7A869A')
     for d in sorted(dealers, key=lambda x: x['party_name'].lower()):
         ws.append(['', '', d['party_name']])
         ws.cell(ws.max_row, 3).font = bold
-        if d.get('reason'):
-            # unassigned dealers only: why no executive has this party
-            c = ws.cell(ws.max_row, 4, d['reason'] + (f" ({d['beat_name']})" if d.get('beat_name') else ''))
-            c.font = note
         for b in d['bills']:
             days = b[days_key]
             ws.append([datetime.strptime(b['bill_date'], '%Y-%m-%d').date(), b['ref_no'], '', None, None,

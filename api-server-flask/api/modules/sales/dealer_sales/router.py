@@ -171,7 +171,8 @@ class DealerSalesDealerExecutives(Resource):
 class DealerSalesExecutiveMonthlyExport(Resource):
     @_guard
     def get(self, current_user):
-        out = svc.executive_monthly(svc.ebco_company_id(), request.args.get('month') or None)
+        out = svc.executive_monthly(svc.ebco_company_id(), request.args.get('month') or None,
+                                    by_month=True)
         rep = out['report']
         if not rep:
             return {'success': False, 'msg': 'No orders or returns uploaded yet.'}, 400

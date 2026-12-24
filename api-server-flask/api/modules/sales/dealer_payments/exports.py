@@ -106,7 +106,7 @@ def build_outstanding_xlsx(*, as_of, dealers, bills, payments, cheques, bounced_
     `cleared` the cleared cheques Tally has no receipt for yet (rules.cleared_not_in_tally).
 
     For one executive's file: `only_ids` the dealers to show, `heading` a line under the title
-    (whose list this is), `party_notes` {dealer_id: text} beside each party's name. `sheets`
+    (whose list this is); `party_notes` is no longer written (no notes in a downloaded file). `sheets`
     [{title, only_ids, heading, party_notes}]: one sheet for each, in place of the one.
     `view` 'ageing': each sheet in the Ageing view (fill_ageing) instead of bill by bill."""
     by_id = {d['dealer_id']: d for d in dealers}
@@ -125,14 +125,14 @@ def build_outstanding_xlsx(*, as_of, dealers, bills, payments, cheques, bounced_
         summaries = {d['dealer_id']: R.dealer_summary(d, bills_by.get(d['dealer_id'], []), payments, cheques,
                                                       bounced_cheques.keys(), cleared) for d in shown}
         as_of_txt = as_of.strftime('%d-%b-%y') if as_of else 'no Outstanding upload yet'
-        subtitle = f'Tally as of {as_of_txt} · PDCs: {cheques_note} · downloaded {today.strftime("%d-%b-%y")}'
+        subtitle = f'Tally as of {as_of_txt} · downloaded {today.strftime("%d-%b-%y")}'
 
         row = _title(ws, [f'{company} — Bills outstanding (dealer-wise)'.lstrip(' —')]
                      + ([heading] if heading else []) + [subtitle])
         titles = ['Date', 'Ref. No.', "Party's Name", 'Type', 'Opening Amount', 'Pending Amount',
-                  'Received, not in Tally', 'PDCs held', 'Due on', 'Overdue by days', 'Note']
+                  'Received, not in Tally', 'PDCs held', 'Due on', 'Overdue by days']
         ncol = len(titles)
-        _header(ws, row, titles, [11, 14, 46, 15, 16, 16, 16, 16, 11, 10, 40])
+        _header(ws, row, titles, [11, 14, 46, 15, 16, 16, 16, 16, 11, 10])
         row += 1
         grand = {'pending': R.ZERO, 'received': R.ZERO, 'pdc': R.ZERO}
         for d in shown:
@@ -141,15 +141,12 @@ def build_outstanding_xlsx(*, as_of, dealers, bills, payments, cheques, bounced_
             # first (settled_lines): a bill a credit paid off, and a used-up credit, are not listed.
             dbills = R.settled_lines(bills_by.get(d['dealer_id'], []))
             ws.cell(row=row, column=3, value=d['tally_ledger_name']).font = BOLD
-            if party_notes and party_notes.get(d['dealer_id']):
-                ws.cell(row=row, column=11, value=party_notes[d['dealer_id']]).font = Font(italic=True, color='7A869A')
             for col in range(1, ncol + 1):
                 ws.cell(row=row, column=col).fill = PARTY_FILL
             row += 1
             for b in dbills:
                 vals = {1: b['bill_date'], 2: b['ref_no'], 4: KIND_LABEL.get(b['kind'], b['kind'] or ''),
-                        5: _f(b['opening_amt']), 6: _f(b['pending_amt']), 9: b['due_on'], 10: b['overdue_days'],
-                        11: R.BOUNCE_LABEL if b['kind'] == KIND_BOUNCE else None}
+                        5: _f(b['opening_amt']), 6: _f(b['pending_amt']), 9: b['due_on'], 10: b['overdue_days']}
                 for col, v in vals.items():
                     ws.cell(row=row, column=col, value=v)
                 for col in (1, 9):
@@ -164,18 +161,6 @@ def build_outstanding_xlsx(*, as_of, dealers, bills, payments, cheques, bounced_
                                 (8, s['pdc_amount'] or None, MONEY)):
                 c = ws.cell(row=row, column=col, value=_f(v))
                 c.number_format, c.font = fmt, BOLD
-            # Effective Outstanding: Pending Amount less what was received but is not in Tally
-            # yet. PDCs held are not taken off.
-            notes = [f"Effective Outstanding: {_inr(s['tally_os'] - (s['received_not_in_tally'] or R.ZERO))}"]
-            if s['cleared_cheques']:
-                notes.append(f"{s['cleared_cheques']} cleared cheque{'s' if s['cleared_cheques'] != 1 else ''} not in Tally")
-            if s['pdc_count']:
-                notes.append(f"{s['pdc_count']} PDC{'s' if s['pdc_count'] != 1 else ''}, next "
-                             f"{s['next_pdc_date'].strftime('%d-%b-%y')}")
-            if d.get('exclude_from_chase'):
-                notes.append('Excluded from chase')
-            if notes:
-                ws.cell(row=row, column=11, value='; '.join(notes)).font = Font(italic=True)
             for col in range(1, ncol + 1):
                 ws.cell(row=row, column=col).border = TOTAL_TOP
             grand['pending'] += s['tally_os']
@@ -202,11 +187,9 @@ def build_outstanding_xlsx(*, as_of, dealers, bills, payments, cheques, bounced_
         row = _title(ws, [f'{company} — Group Outstandings, ageing-wise'.lstrip(' —')]
                      + ([heading] if heading else [])
                      + [f'Tally as of {as_of_txt} · aged by bill date to {today.strftime("%d-%b-%y")} · '
-                        f'downloaded {today.strftime("%d-%b-%y")}',
-                        'Debit amounts are less what was received but is not in Tally yet (logged payments, '
-                        'cleared PDCs), oldest first.'])
+                        f'downloaded {today.strftime("%d-%b-%y")}'])
         groups = ['Pending Bills'] + [t for _upto, t in AGEING]
-        notes = bool(party_notes)
+        notes = False                                  # no notes in a downloaded file
         last = 1 + 2 * len(groups)                     # the last amount column
         ncol = last + (1 if notes else 0)
         # Two heading rows, as Tally: the group over its Debit | Credit.
