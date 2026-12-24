@@ -20,6 +20,7 @@ import {
 } from '@material-ui/core';
 import { getMasterDashboard } from '../../../services/dealerSalesService';
 import BlacklistMark from '../../../ui-component/BlacklistMark';
+import Chart from './ApexChart';
 
 // Analytics → Master Dashboard (admin, Ebco). Net Ordered, Net Fulfilled and Margin,
 // before GST, month by month (a table), per dealer and per DSR — the DSR Sale Summary's numbers for
@@ -29,6 +30,14 @@ import BlacklistMark from '../../../ui-component/BlacklistMark';
 const nf = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
 const money = (v) => (v === null || v === undefined ? '' : `₹${nf.format(v)}`);
 const pct = (v) => (v === null || v === undefined ? '–' : `${(v * 100).toFixed(1)}%`);
+// ₹ in lakh / crore for chart axes, where full figures do not fit.
+const short = (v) => {
+  const a = Math.abs(v);
+  if (a >= 1e7) return `₹${(v / 1e7).toFixed(1)} Cr`;
+  if (a >= 1e5) return `₹${(v / 1e5).toFixed(1)} L`;
+  if (a >= 1e3) return `₹${(v / 1e3).toFixed(0)} K`;
+  return `₹${nf.format(v)}`;
+};
 const errMsg = (e, fallback) => e?.response?.data?.msg || fallback;
 
 const KEYS = ['ordered', 'fulfilled', 'returns', 'net', 'margin', 'costed', 'uncosted'];
@@ -46,6 +55,22 @@ const COLUMNS = [
   { key: 'margin', label: 'Margin' },
   { key: 'margin_pct', label: 'Margin %' }
 ];
+
+// Fixed series colours (categorical slots 1–2, in order): a series keeps its colour.
+const SERIES = [
+  { key: 'ordered', label: 'Net Ordered', color: '#257de0' },
+  { key: 'net', label: 'Net Fulfilled', color: '#f47230' }
+];
+const MARGIN_COLOR = '#257de0';
+
+const baseChart = (labels) => ({
+  chart: { toolbar: { show: false }, zoom: { enabled: false }, fontFamily: 'inherit' },
+  xaxis: { categories: labels },
+  yaxis: { labels: { formatter: short } },
+  grid: { borderColor: '#eeeeee', strokeDashArray: 3 },
+  dataLabels: { enabled: false },
+  legend: { position: 'top', horizontalAlign: 'left' }
+});
 
 const Tile = ({ label, value, note }) => (
   <Paper variant="outlined" sx={{ p: 2, borderRadius: 2, flex: '1 1 160px', minWidth: 160 }}>
@@ -164,6 +189,37 @@ const MasterDashboard = () => {
     return Object.entries(by).map(([name, rows]) => ({ name, dealers: rows.length, ...sum(rows) }));
   }, [inView]);
 
+  const labels = trend.map((m) => {
+    const [y, mo] = m.month.split('-');
+    return `${new Date(Number(y), Number(mo) - 1, 1).toLocaleString('en-IN', { month: 'short' })} '${y.slice(2)}`;
+  });
+
+  const amountsChart = {
+    options: {
+      ...baseChart(labels),
+      colors: SERIES.map((s) => s.color),
+      stroke: { width: 2, curve: 'straight' },
+      markers: { size: 4, strokeColors: '#ffffff', strokeWidth: 2 },
+      tooltip: { shared: true, y: { formatter: money } }
+    },
+    series: SERIES.map((s) => ({ name: s.label, data: trend.map((m) => Math.round(m[s.key])) }))
+  };
+
+  const marginChart = {
+    options: {
+      ...baseChart(labels),
+      colors: [MARGIN_COLOR],
+      plotOptions: { bar: { columnWidth: '40%', borderRadius: 4 } },
+      tooltip: {
+        y: {
+          formatter: (v, { dataPointIndex }) => `${money(v)} (${pct(trend[dataPointIndex]?.margin_pct)} of costed sales)`
+        }
+      },
+      legend: { show: false }
+    },
+    series: [{ name: 'Margin', data: trend.map((m) => Math.round(m.margin)) }]
+  };
+
   const monthOptions = [...months].reverse(); // oldest first
   const scope = [se, dealer?.dealer].filter(Boolean).join(' · ') || 'All dealers';
 
@@ -265,6 +321,16 @@ const MasterDashboard = () => {
 
           {tab === 0 && (
             <>
+              <Box display="flex" flexWrap="wrap" gap={2} sx={{ mb: 2 }}>
+                <Paper variant="outlined" sx={{ p: 2, borderRadius: 2, flex: '2 1 480px', minWidth: 0 }}>
+                  <Typography variant="h5">Net Ordered and Net Fulfilled by month</Typography>
+                  <Chart type="line" height={300} options={amountsChart.options} series={amountsChart.series} />
+                </Paper>
+                <Paper variant="outlined" sx={{ p: 2, borderRadius: 2, flex: '1 1 320px', minWidth: 0 }}>
+                  <Typography variant="h5">Margin by month</Typography>
+                  <Chart type="bar" height={300} options={marginChart.options} series={marginChart.series} />
+                </Paper>
+              </Box>
               <TableContainer component={Paper} variant="outlined" sx={{ borderRadius: 2 }}>
                 <Table size="small">
                   <TableHead>
