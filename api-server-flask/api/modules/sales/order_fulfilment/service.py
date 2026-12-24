@@ -194,6 +194,17 @@ def _inputs(company_id):
     if lines and not any(float(l['order_qty'] or 0) for l in lines):
         raise OrderFulfilmentError('The open orders here were uploaded before quantities were kept — upload '
                                    'the Order vs Fulfilment report again.')
+    # The town shown is the outlet's city in the Outlet Master; DMS's district is the order's
+    # beat's (an outlet ordered on the Bareilly beat says BAREILLY whatever its own town).
+    # Kept only for an outlet not in the Outlet Master.
+    cities = {str(r['outlet_id']): r['city'] for r in mysql_manager.execute_query(
+        """SELECT outlet_id, MIN(city) AS city FROM bo_outlet
+            WHERE company_id = %s AND outlet_id <> '' AND city IS NOT NULL AND city <> ''
+            GROUP BY outlet_id""", (company_id,)) or []}
+    for l in lines:
+        city = cities.get(str(l['outlet_id'] or ''))
+        if city:
+            l['district'] = ' '.join(city.split()).upper()
     stock_rows = mysql_manager.execute_query(
         'SELECT sku_code, SUM(stock_qty) AS qty FROM tat_inventory WHERE company_id = %s GROUP BY sku_code',
         (company_id,)) or []

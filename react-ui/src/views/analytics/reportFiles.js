@@ -68,7 +68,7 @@ export const useAnalyticsSources = () => {
   return [sources, load];
 };
 
-// A report page's files: name, file name and when it was last uploaded. Read only.
+// A report page's files: each one's name and when it was last uploaded. Read only.
 export const ReportFiles = ({ keys }) => {
   const [sources] = useAnalyticsSources();
   const label = (k) => ANALYTICS_FILES.find((f) => f.def.feed === k)?.def.label || k;
@@ -102,14 +102,9 @@ export const ReportFiles = ({ keys }) => {
                 …
               </Typography>
             ) : s?.uploaded_on ? (
-              <>
-                <Typography variant="body2" sx={{ fontFamily: 'monospace', fontSize: '0.8rem', flex: '1 1 260px', minWidth: 0, wordBreak: 'break-all' }}>
-                  {s.filename || '—'}
-                </Typography>
-                <Typography variant="body2" sx={{ color: '#b91c1c', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                  {fmtUploaded(s.uploaded_on)}
-                </Typography>
-              </>
+              <Typography variant="body2" sx={{ color: '#b91c1c', fontWeight: 600, whiteSpace: 'nowrap', ml: 'auto' }}>
+                {fmtUploaded(s.uploaded_on)}
+              </Typography>
             ) : (
               <Typography variant="body2" sx={{ color: '#b91c1c', fontWeight: 600 }}>
                 Not uploaded yet
