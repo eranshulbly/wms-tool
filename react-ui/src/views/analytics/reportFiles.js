@@ -38,7 +38,7 @@ export const ANALYTICS_FILES = [
 // The files each report reads (keys of ANALYTICS_FILES' feeds).
 export const REPORT_FILES = {
   masterDashboard: ['order_fulfilment', 'sale_returns', 'gst_invoices', 'outlets', 'grn', 'sku_master'],
-  dsrSaleSummary: ['order_fulfilment', 'sale_returns', 'gst_invoices', 'outlets', 'grn', 'sku_master'],
+  dsrSaleSummary: ['order_fulfilment', 'sale_returns', 'gst_invoices', 'outlets', 'sku_master'],
   slabTracker: ['order_fulfilment', 'sale_returns', 'outlets', 'sku_master']
 };
 
