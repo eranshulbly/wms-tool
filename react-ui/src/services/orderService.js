@@ -1,7 +1,8 @@
 import api from './api';
 
-export const getOrders = (warehouseId, companyId, status = null) => {
+export const getOrders = (warehouseId, companyId, status = null, limit = null) => {
   const params = {};
+  if (limit) params.limit = limit;
   // 'all' (or empty) => omit the filter so the backend aggregates across everything.
   if (warehouseId && warehouseId !== 'all') params.warehouse_id = warehouseId;
   if (companyId && companyId !== 'all') params.company_id = companyId;

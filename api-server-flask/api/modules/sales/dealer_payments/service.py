@@ -780,9 +780,85 @@ def credit_caps(company_id):
     return {r['dealer_id']: {'cap': r['cap'], 'set_by': r['set_by'], 'set_on': r['set_on']} for r in rows}
 
 
+DMS_PREFIX = 'dms:'
+ZERO_CAP = Decimal('0')
+
+
+def _tally_keys(company_id):
+    """Every name key the Tally dealers go by in the DMS (as outstanding_names matches them)."""
+    from api.modules.sales.beat_outstanding.parser import OUTLET_ALIASES
+    from api.modules.sales.dealer_payments import beats as B
+    keys = set()
+    for d in dealers(company_id):
+        names = B._names(d)
+        keys.update(names + [OUTLET_ALIASES[k] for k in names if k in OUTLET_ALIASES])
+    return keys
+
+
+def dms_only_dealers(company_id):
+    """{name key: {name, town}}: the DMS dealers — outlets on the Order vs Fulfilment orders
+    and in the Outlet Master — whose name no Tally dealer goes by."""
+    from api.modules.sales.beat_outstanding.parser import name_key
+    rows = (mysql_manager.execute_query(
+        'SELECT outlet_name AS name, MAX(district) AS town FROM ds_order_line WHERE company_id = %s '
+        'GROUP BY outlet_name', (company_id,)) or []) + _outlets_named(company_id)
+    tally = _tally_keys(company_id)
+    out = {}
+    for r in rows:
+        k = name_key(r['name'])
+        if k and k not in tally and k not in out:
+            out[k] = {'name': ' '.join((r['name'] or '').split()), 'town': (r.get('town') or '').strip()}
+    return out
+
+
+def _outlets_named(company_id):
+    try:
+        return mysql_manager.execute_query(
+            'SELECT outlet_name AS name, city AS town FROM bo_outlet WHERE company_id = %s',
+            (company_id,)) or []
+    except Exception:
+        return []
+
+
+def dms_blacklist(company_id):
+    """{name key: {name, town, set_by, set_on}} — DMS dealers not in Tally, blacklisted."""
+    rows = mysql_manager.execute_query(
+        'SELECT outlet_key, outlet_name, town, set_by, set_on FROM dpt_dms_blacklist WHERE company_id = %s',
+        (company_id,)) or []
+    return {r['outlet_key']: {'name': r['outlet_name'], 'town': r['town'], 'set_by': r['set_by'],
+                              'set_on': r['set_on']} for r in rows}
+
+
+def _set_dms_blacklist(company_id, key, cap, user):
+    if cap is None or str(cap).strip() == '':
+        mysql_manager.execute_query('DELETE FROM dpt_dms_blacklist WHERE company_id = %s AND outlet_key = %s',
+                                    (company_id, key), fetch=False)
+        return {'dealer_id': DMS_PREFIX + key, 'cap': None}
+    try:
+        value = Decimal(str(cap).replace(',', '').strip())
+    except (InvalidOperation, ValueError):
+        value = None
+    if value != 0:
+        raise DealerPaymentsError('This dealer is not in Tally, so it has no outstanding to cap — it can '
+                                  'only be blacklisted (cap 0).')
+    found = dms_only_dealers(company_id).get(key) or dms_blacklist(company_id).get(key)
+    if not found:
+        raise DealerPaymentsError('No such dealer.')
+    mysql_manager.execute_query(
+        """INSERT INTO dpt_dms_blacklist (company_id, outlet_key, outlet_name, town, set_by)
+           VALUES (%s, %s, %s, %s, %s)
+           ON DUPLICATE KEY UPDATE outlet_name = VALUES(outlet_name), town = VALUES(town),
+                                   set_by = VALUES(set_by), set_on = CURRENT_TIMESTAMP""",
+        (company_id, key, found['name'][:255], (found.get('town') or '')[:100], (user or '')[:100]), fetch=False)
+    return {'dealer_id': DMS_PREFIX + key, 'cap': Decimal('0')}
+
+
 def set_credit_cap(company_id, dealer_id, cap, user):
-    """Set a dealer's credit cap (₹; 0 = blacklisted), or take it off (cap None)."""
+    """Set a dealer's credit cap (₹; 0 = blacklisted), or take it off (cap None). A DMS
+    dealer not in Tally ("dms:<name key>") can only be blacklisted."""
     dealer_id = str(dealer_id or '').strip()
+    if dealer_id.startswith(DMS_PREFIX):
+        return _set_dms_blacklist(company_id, dealer_id[len(DMS_PREFIX):], cap, user)
     if not any(d['dealer_id'] == dealer_id for d in dealers(company_id)):
         raise DealerPaymentsError('No such dealer.')
     if cap is None or str(cap).strip() == '':
@@ -840,11 +916,25 @@ def warning_dealers(company_id, today=None, read_cheques=False):
         w['beat'] = (p or {}).get('beat_name') or ''
         w['unassigned_why'] = '' if p else (unassigned.get(w['dealer_id']) or note)
         w['set_by'], w['set_on'] = caps[w['dealer_id']]['set_by'], caps[w['dealer_id']]['set_on']
+    # DMS dealers not in Tally, blacklisted: first, with nothing owed (no Tally bills).
+    label = lambda n, t: f"{n} ({t})" if t else n
+    black = dms_blacklist(company_id)
+    dms = [{'dealer_id': DMS_PREFIX + k, 'dealer': label(b['name'], b['town']), 'dms_only': True,
+            'cap': ZERO_CAP, 'status': R.BLACKLISTED, 'effective_os': ZERO_CAP, 'over_by': ZERO_CAP,
+            'oldest_days': None, 'bills': [], 'pdcs': [], 'pdc_amount': ZERO_CAP,
+            'executives': [], 'beat': '', 'unassigned_why': 'Not in Tally (DMS only)',
+            'set_by': b['set_by'], 'set_on': b['set_on']}
+           for k, b in sorted(black.items(), key=lambda kv: kv[1]['name'].casefold())]
+    picker = [{'dealer_id': d['dealer_id'], 'dealer': label(d['dealer_name'], d.get('town'))}
+              for d in inputs['dealers']]
+    only = dms_only_dealers(company_id)
+    for k, b in black.items():
+        only.setdefault(k, {'name': b['name'], 'town': b['town']})
+    picker += [{'dealer_id': DMS_PREFIX + k, 'dealer': label(o['name'], o['town']), 'dms_only': True}
+               for k, o in only.items()]
     return {'tally_as_of': inputs['as_of'], 'today': inputs['today'],
-            'cheques_note': inputs['cheques_note'], 'dealers': found,
-            'all_dealers': [{'dealer_id': d['dealer_id'],
-                             'dealer': f"{d['dealer_name']} ({d['town']})" if d.get('town') else d['dealer_name']}
-                            for d in sorted(inputs['dealers'], key=lambda d: (d['dealer_name'] or '').casefold())]}
+            'cheques_note': inputs['cheques_note'], 'dealers': dms + found,
+            'all_dealers': sorted(picker, key=lambda d: d['dealer'].casefold())}
 
 
 def outstanding_names(company_id, today=None):
@@ -863,6 +953,10 @@ def outstanding_names(company_id, today=None):
         names = B._names(by_id.get(dealer_id, {}))
         for k in names + [OUTLET_ALIASES[k] for k in names if k in OUTLET_ALIASES]:
             out.setdefault(k, o)
+    # DMS dealers not in Tally, blacklisted on Warning Dealers: flagged by their own name.
+    for k in dms_blacklist(company_id):
+        out.setdefault(k, {'total': ZERO_CAP, 'over_days': ZERO_CAP, 'oldest_days': None, 'pdcs': [],
+                           'cap': ZERO_CAP, 'cap_status': R.BLACKLISTED, 'dms_only': True})
     return out, inputs['as_of']
 
 

@@ -13,9 +13,22 @@ import {
   completeDispatch
 } from '../../services/orderService';
 
-import FilterControls from './components/FilterControls';
 import OrdersTable from './components/OrdersTable';
+import { ORDER_STATUS_DATA } from './constants/statuses';
+import { formatDate, getTimeInState } from './utils';
 import OrderDetailsDialog from './components/OrderDetailsDialog';
+
+// Every order is loaded (not the API's default 100) so the search covers them all.
+const ALL_ORDERS = 20000;
+
+// The text each column shows, as searched.
+const SEARCH_TEXT = {
+  dealer: (o) => o.dealer_name || '',
+  status: (o) => ORDER_STATUS_DATA[o.status]?.label || o.status || '',
+  orderDate: (o) => formatDate(o.order_date) || '',
+  timeInStatus: (o) => getTimeInState(o.current_state_time) || '',
+  assignedTo: (o) => o.assigned_to || ''
+};
 
 const OrderManagement = () => {
   const classes = useOrderManagementStyles();
@@ -28,18 +41,12 @@ const OrderManagement = () => {
     return orderStates.map((name) => name.toLowerCase().replace(/ /g, '-'));
   }, [user]);
 
-  const {
-    warehouses,
-    companies,
-    selectedWarehouse: warehouse,
-    setSelectedWarehouse: setWarehouse,
-    selectedCompany: company,
-    setSelectedCompany: setCompany
-  } = useWarehouse();
+  const { selectedCompany: company } = useWarehouse();
 
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [filteredOrders, setFilteredOrders] = useState([]);
-  const [totalOrders, setTotalOrders] = useState(0);
+  // No warehouse / status filter: every order the user may see, searched column by column.
+  const statusFilter = 'all';
+  const [allOrders, setAllOrders] = useState([]);
+  const [search, setSearch] = useState({});
   const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(25);
@@ -47,12 +54,11 @@ const OrderManagement = () => {
   const [orderDetailsOpen, setOrderDetailsOpen] = useState(false);
 
   const fetchOrders = useCallback(async (resetPage = false) => {
-    if (!warehouse || !company) return;
+    if (!company) return;
 
     setLoading(true);
     try {
-      const apiStatus = statusFilter !== 'all' ? statusFilter : null;
-      const response = await getOrders(warehouse, company, apiStatus);
+      const response = await getOrders('all', company, null, ALL_ORDERS);
 
       if (response.success) {
         const processed = (response.orders || []).map((order) => ({
@@ -62,22 +68,21 @@ const OrderManagement = () => {
           dealer_name: order.dealer_name || 'Unknown Dealer',
           assigned_to: order.assigned_to || 'Unassigned'
         }));
-        setFilteredOrders(processed);
-        setTotalOrders(response.total ?? processed.length);
+        setAllOrders(processed);
         if (resetPage) setPage(0);
       } else {
         showSnackbar('Error fetching orders: ' + response.msg, 'error');
-        setFilteredOrders([]);
+        setAllOrders([]);
       }
     } catch (error) {
       console.error('Error fetching orders:', error);
       showSnackbar('Error fetching orders', 'error');
-      setFilteredOrders([]);
+      setAllOrders([]);
     } finally {
       setLoading(false);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [warehouse, company, statusFilter]);
+  }, [company]);
 
   useEffect(() => { fetchOrders(true); }, [fetchOrders]);
 
@@ -201,6 +206,19 @@ const OrderManagement = () => {
     }
   };
 
+  // Each column's search box: the row's text in that column contains what is typed.
+  const filteredOrders = useMemo(() => {
+    const terms = Object.entries(search).filter(([, v]) => v && v.trim());
+    if (!terms.length) return allOrders;
+    return allOrders.filter((o) =>
+      terms.every(([col, v]) => (SEARCH_TEXT[col] ? SEARCH_TEXT[col](o) : '').toLowerCase().includes(v.trim().toLowerCase()))
+    );
+  }, [allOrders, search]);
+  const onSearch = (col, value) => {
+    setSearch((s) => ({ ...s, [col]: value }));
+    setPage(0);
+  };
+
   const pagedOrders = filteredOrders.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage);
 
   return (
@@ -212,22 +230,11 @@ const OrderManagement = () => {
         </Typography>
       </Grid>
 
-      <FilterControls
-        warehouses={warehouses}
-        companies={companies}
-        warehouse={warehouse}
-        company={company}
-        statusFilter={statusFilter}
-        onWarehouseChange={(e) => setWarehouse(e.target.value)}
-        onCompanyChange={(e) => setCompany(e.target.value)}
-        onStatusFilterChange={(e) => setStatusFilter(e.target.value)}
-        allowedStatuses={allowedStatuses}
-        classes={classes}
-      />
-
       <OrdersTable
         orders={pagedOrders}
-        totalCount={totalOrders}
+        totalCount={filteredOrders.length}
+        search={search}
+        onSearch={onSearch}
         page={page}
         rowsPerPage={rowsPerPage}
         onPageChange={(e, newPage) => setPage(newPage)}

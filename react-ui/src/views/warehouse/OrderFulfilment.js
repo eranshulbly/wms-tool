@@ -54,7 +54,12 @@ const markedLabel = (m) => (m ? `Marked${m.marked_by ? ` by ${m.marked_by}` : ''
 // The dealer's outstanding (Dealer Payments, latest Tally Outstanding): in all, and what is
 // unpaid more than 30 days since its bill date — red when there is any — with PDCs held.
 const OutstandingLine = ({ o }) =>
-  o ? (
+  o?.dms_only ? (
+    <Typography variant="body2" sx={{ mt: 0.25 }}>
+      <CreditCapChip status={o.cap_status} cap={o.cap} owed={o.total} sx={{ mr: 1 }} />
+      Not in Tally — blacklisted on Warning Dealers
+    </Typography>
+  ) : o ? (
     <Typography variant="body2" sx={{ mt: 0.25 }}>
       <CreditCapChip status={o.cap_status} cap={o.cap} owed={o.total} showWithin sx={{ mr: 1 }} />
       Total outstanding <b>{money(o.total)}</b> ·{' '}

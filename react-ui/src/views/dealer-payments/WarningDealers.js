@@ -109,7 +109,8 @@ const WarningDealers = () => {
   const choose = (d) => {
     setPick(d);
     const w = d && capOf[d.dealer_id];
-    setAmount(w ? String(Number(w.cap)) : '');
+    // a DMS dealer not in Tally can only be blacklisted
+    setAmount(d?.dms_only ? '0' : w ? String(Number(w.cap)) : '');
   };
 
   const save = (dealerId, cap, done) => {
@@ -134,7 +135,8 @@ const WarningDealers = () => {
       </Typography>
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
         Dealers with a credit cap: the most their Effective O/S (Tally outstanding less payments not in Tally yet) may be. A cap of ₹0 means
-        blacklisted. <b>Check with Sir before dispatching any new order to a blacklisted or over-cap dealer.</b>{' '}
+        blacklisted. A dealer only in the DMS (not in Tally) can be blacklisted too: its orders are flagged on Order Fulfilment by its
+        DMS name. <b>Check with Sir before dispatching any new order to a blacklisted or over-cap dealer.</b>{' '}
         {rep?.tally_as_of ? `Outstanding from the Tally Outstanding of ${fmtDate(rep.tally_as_of)}, counted to today (${fmtDate(rep.today)}).` : ''}
       </Typography>
 
@@ -164,7 +166,7 @@ const WarningDealers = () => {
               size="small"
               sx={{ minWidth: 340, flex: '1 1 340px' }}
               options={rep?.all_dealers || []}
-              getOptionLabel={(d) => d.dealer}
+              getOptionLabel={(d) => (d.dms_only ? `${d.dealer} · DMS only, not in Tally` : d.dealer)}
               isOptionEqualToValue={(a, b) => a.dealer_id === b.dealer_id}
               value={pick}
               onChange={(_, d) => choose(d)}
@@ -175,7 +177,8 @@ const WarningDealers = () => {
               label="Credit cap (₹)"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              helperText="0 = blacklisted"
+              disabled={!!pick?.dms_only}
+              helperText={pick?.dms_only ? 'Not in Tally: can only be blacklisted' : '0 = blacklisted'}
               sx={{ width: 200 }}
               inputProps={{ inputMode: 'decimal' }}
             />
@@ -251,13 +254,22 @@ const WarningDealers = () => {
                         <Box display="flex" alignItems="center" gap={0.5}>
                           {open[w.dealer_id] ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
                           {w.dealer}
+                          {w.dms_only && <Chip size="small" variant="outlined" label="DMS only" sx={{ ml: 0.5 }} />}
                         </Box>
                         <Box sx={{ mt: 0.5, ml: 2.5 }}>
                           <CreditCapChip status={w.status} cap={w.cap} owed={w.effective_os} showWithin />
                         </Box>
                       </TableCell>
                       <TableCell title={w.unassigned_why || w.beat}>
-                        {w.executives.length ? execLabel(w) : <Chip size="small" label="Unassigned" variant="outlined" />}
+                        {w.executives.length ? (
+                          execLabel(w)
+                        ) : w.dms_only ? (
+                          <Typography variant="body2" color="textSecondary">
+                            Not in Tally
+                          </Typography>
+                        ) : (
+                          <Chip size="small" label="Unassigned" variant="outlined" />
+                        )}
                       </TableCell>
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                         {Number(w.cap) === 0 ? '₹0 (blacklisted)' : inr(w.cap)}
@@ -280,7 +292,7 @@ const WarningDealers = () => {
                       </TableCell>
                       {isAdmin && (
                         <TableCell sx={{ whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()}>
-                          <IconButton size="small" title="Change the cap" onClick={() => choose({ dealer_id: w.dealer_id, dealer: w.dealer })}>
+                          <IconButton size="small" title="Change the cap" onClick={() => choose({ dealer_id: w.dealer_id, dealer: w.dealer, dms_only: w.dms_only })}>
                             <IconPencil size={16} />
                           </IconButton>
                           <IconButton
@@ -321,7 +333,7 @@ const WarningDealers = () => {
                             </Table>
                           ) : (
                             <Typography variant="body2" color="textSecondary">
-                              No unpaid bill in the Tally Outstanding.
+                              {w.dms_only ? 'Not in Tally — no bills to show.' : 'No unpaid bill in the Tally Outstanding.'}
                             </Typography>
                           )}
                           {!w.executives.length && w.unassigned_why && (

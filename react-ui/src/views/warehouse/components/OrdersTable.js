@@ -15,6 +15,7 @@ import {
   Typography,
   Skeleton,
   Chip,
+  TextField,
   Tooltip
 } from '@material-ui/core';
 import { IconFileInvoice } from '@tabler/icons';
@@ -40,6 +41,8 @@ import StatusActionButton from './StatusActionButton';
  *   onOrderClick      — (order) => void
  *   onStatusUpdate    — (order, action, data?) => void  — pass undefined to hide Actions column
  *   allowedStatuses   — string[] | null
+ *   search / onSearch — per-column search text {columnId: text} and its setter; shows a
+ *                       search box under each column header when onSearch is given
  *   classes           — makeStyles classes
  */
 const OrdersTable = ({
@@ -53,6 +56,8 @@ const OrdersTable = ({
   statusFilter,
   onOrderClick,
   onStatusUpdate,
+  search,
+  onSearch,
   classes
 }) => {
   // Internal pagination used only when the caller does not supply page/rowsPerPage
@@ -97,6 +102,23 @@ const OrdersTable = ({
                 <TableCell key={col.id}>{col.label}</TableCell>
               ))}
             </TableRow>
+            {onSearch && (
+              <TableRow>
+                {columns.map((col) => (
+                  <TableCell key={col.id} sx={{ top: 57, py: 1 }}>
+                    {col.id !== 'actions' && (
+                      <TextField
+                        size="small"
+                        fullWidth
+                        placeholder={`Search ${col.label.toLowerCase()}`}
+                        value={(search && search[col.id]) || ''}
+                        onChange={(e) => onSearch(col.id, e.target.value)}
+                      />
+                    )}
+                  </TableCell>
+                ))}
+              </TableRow>
+            )}
           </TableHead>
           <TableBody>
             {loading ? (
@@ -113,7 +135,9 @@ const OrdersTable = ({
               <TableRow>
                 <TableCell colSpan={columns.length} align="center">
                   <Typography variant="subtitle1">
-                    {statusFilter === 'all'
+                    {search && Object.values(search).some((v) => v && v.trim())
+                      ? 'No order matches the search'
+                      : statusFilter === 'all'
                       ? 'No orders found'
                       : `No orders with status: ${statusFilter}`}
                   </Typography>

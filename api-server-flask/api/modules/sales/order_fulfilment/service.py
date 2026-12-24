@@ -276,6 +276,7 @@ def build(lines, stock, held=None, marked=None, outstanding=None):
                                 'oldest_days': w['oldest_days'],
                                 'cap': float(w['cap']) if w.get('cap') is not None else None,
                                 'cap_status': w.get('cap_status'),
+                                'dms_only': bool(w.get('dms_only')),
                                 'pdcs': [{'cheque_date': str(c['cheque_date']), 'amount': float(c['amount'])}
                                      for c in w['pdcs']]} if w else None}
         d['orders'].append({

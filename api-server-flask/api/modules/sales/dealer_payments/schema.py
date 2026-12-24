@@ -205,3 +205,19 @@ CREATE TABLE IF NOT EXISTS dpt_credit_cap (
     PRIMARY KEY (company_id, dealer_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 """, order=129)
+
+
+# A DMS dealer that is not in Tally, blacklisted on Warning Dealers (service.set_credit_cap,
+# dealer id "dms:<name key>"): Order Fulfilment flags its orders by the outlet name key. Only
+# blacklisting — with no Tally bills its Effective O/S is 0, so a cap above 0 would never trip.
+register_table("dpt_dms_blacklist", """
+CREATE TABLE IF NOT EXISTS dpt_dms_blacklist (
+    company_id    INT NOT NULL,
+    outlet_key    VARCHAR(255) NOT NULL,
+    outlet_name   VARCHAR(255) NOT NULL,
+    town          VARCHAR(100) NOT NULL DEFAULT '',
+    set_by        VARCHAR(100) NOT NULL DEFAULT '',
+    set_on        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (company_id, outlet_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+""", order=130)
