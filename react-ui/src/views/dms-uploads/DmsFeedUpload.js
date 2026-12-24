@@ -95,21 +95,19 @@ export const acceptsFile = (file, accept) => {
   const exts = (accept || '').split(',').map((x) => x.trim().toLowerCase()).filter((x) => x.startsWith('.'));
   return !exts.length || exts.some((x) => file.name.toLowerCase().endsWith(x));
 };
-export const wrongTypeText = (file, accept) =>
-  `${file.name} is not a ${accept.split(',').map((x) => x.trim()).join(' or ')} file — nothing was uploaded.`;
+export const wrongTypeText = (_file, accept) =>
+  `That file is not a ${accept.split(',').map((x) => x.trim()).join(' or ')} file — nothing was uploaded.`;
 
 // Picking a file uploads it at once — no separate Upload button. A file of the wrong type is
 // refused here; one in the wrong layout is refused by the server (nothing is changed).
 export const UploadRow = ({ def, statuses, onUploaded }) => {
   const classes = useStyles();
-  const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
   const inputId = `feed-upload-${def.feed}`;
 
   const upload = async (picked) => {
     if (!picked) return;
-    setFile(picked);
     setMsg(null);
     if (!acceptsFile(picked, def.accept)) {
       setMsg({ type: 'error', text: wrongTypeText(picked, def.accept) });
@@ -128,7 +126,6 @@ export const UploadRow = ({ def, statuses, onUploaded }) => {
         text: `Loaded ${counts}${whose}${warn}. ${def.replacedText || 'Previous upload replaced.'}`,
         warnings: res.result.warnings || [],
       });
-      setFile(null);
       onUploaded();
     } catch (e) {
       setMsg({ type: 'error', text: errMsg(e, 'Upload failed — nothing was changed.') });
@@ -176,11 +173,6 @@ export const UploadRow = ({ def, statuses, onUploaded }) => {
                 {busy ? 'Uploading…' : 'Upload file'}
               </Button>
             </label>
-            {file && (
-              <Typography variant="body2" className={classes.mono}>
-                {file.name}
-              </Typography>
-            )}
           </Box>
         </Grid>
       </Grid>
