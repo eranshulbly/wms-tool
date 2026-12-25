@@ -103,3 +103,19 @@ CREATE TABLE IF NOT EXISTS product_discount (
     UNIQUE KEY uq_product_discount (company_id, product_code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 """, order=122)
+
+# Minimum Selling Qty: a product sold only in whole boxes (screws: 2 packets of 300 = 600
+# a box) is billed in multiples of this quantity, in the invoice's own unit. Upload Orders
+# refuses an invoice with a line that is not a multiple (check.py).
+register_table("product_min_qty", """
+CREATE TABLE IF NOT EXISTS product_min_qty (
+    id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    company_id    INT           NOT NULL,
+    product_code  VARCHAR(100)  NOT NULL,
+    min_qty       DECIMAL(12,3) NOT NULL,
+    updated_by    VARCHAR(100)  NOT NULL DEFAULT '',
+    updated_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_product_min_qty (company_id, product_code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+""", order=123)

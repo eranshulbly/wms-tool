@@ -1,5 +1,7 @@
 // Why an invoice was refused on Upload Orders: the lines billed with discounts other than
-// those set in Dealer Discounts (api/modules/sales/dealer_discounts/check.py).
+// those set in Dealer Discounts, or not in multiples of a product's Minimum Selling Qty
+// (api/modules/sales/dealer_discounts/check.py). `unit` is what follows the invoice's
+// value ('%' when not given; '' for a quantity).
 import React from 'react';
 import { Alert, Table, TableBody, TableCell, TableHead, TableRow } from '@material-ui/core';
 
@@ -11,7 +13,7 @@ const DiscountIssues = ({ msg, issues }) => (
                 <TableHead>
                     <TableRow>
                         <TableCell>Item</TableCell>
-                        <TableCell>Discount</TableCell>
+                        <TableCell>Check</TableCell>
                         <TableCell align="right">On invoice</TableCell>
                         <TableCell>Allowed</TableCell>
                     </TableRow>
@@ -25,7 +27,10 @@ const DiscountIssues = ({ msg, issues }) => (
                                 {x.item_name}
                             </TableCell>
                             <TableCell>{x.check}</TableCell>
-                            <TableCell align="right">{x.applied}%</TableCell>
+                            <TableCell align="right">
+                                {x.applied}
+                                {x.unit ?? '%'}
+                            </TableCell>
                             <TableCell>{x.allowed}</TableCell>
                         </TableRow>
                     ))}

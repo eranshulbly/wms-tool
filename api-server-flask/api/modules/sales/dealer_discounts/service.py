@@ -530,6 +530,90 @@ def product_discount_map(cid, codes):
     return {r['product_code'].strip().upper(): r['discount_pct'] for r in product_discounts(cid, codes)}
 
 
+# ── Minimum Selling Qty per product ─────────────────────────────────────────
+
+def _qty(value):
+    """A Minimum Selling Qty: a number above 0 (whole, or up to 3 decimals); None when blank."""
+    if value is None or str(value).strip() == '':
+        return None
+    try:
+        q = round(float(str(value).strip()), 3)
+    except ValueError:
+        raise DealerDiscountError('Enter the Minimum Selling Qty as a number, e.g. 600.')
+    if not q > 0:
+        raise DealerDiscountError('The Minimum Selling Qty must be more than 0.')
+    return q
+
+
+def product_min_qtys(cid=None, codes=None):
+    """Every product with a Minimum Selling Qty: product, its name, the qty, who set it
+    and when. `codes` limits it to those products. Ordered by product."""
+    cid = cid or company_id()
+    sql = """SELECT product_code, min_qty, updated_by, updated_at
+               FROM product_min_qty WHERE company_id = %s"""
+    args = [cid]
+    if codes is not None:
+        if not codes:
+            return []
+        sql += f" AND product_code IN ({','.join(['%s'] * len(codes))})"
+        args += list(codes)
+    rows = mysql_manager.execute_query(sql + ' ORDER BY product_code', tuple(args)) or []
+    names = {}
+    found = sorted({r['product_code'] for r in rows})
+    for k in range(0, len(found), 500):
+        chunk = found[k:k + 500]
+        names.update({r['sku_code'].upper(): r['description'] or '' for r in _master_items(
+            cid, f"i.sku_code IN ({','.join(['%s'] * len(chunk))})", (*chunk, ''), 5000)})
+    return [{
+        'product_code': r['product_code'],
+        'description': names.get(r['product_code'].upper(), ''),
+        'min_qty': float(r['min_qty']),
+        'updated_by': r['updated_by'] or '',
+        'updated_at': r['updated_at'].isoformat() + 'Z' if r['updated_at'] else None,
+    } for r in rows]
+
+
+def add_product_min_qtys(product_codes, min_qty, user):
+    """Sell these products only in multiples of `min_qty` (adding them, or changing those
+    already set). All or nothing: one unknown product and nothing is saved."""
+    cid = company_id()
+    if not isinstance(product_codes, list) or not product_codes:
+        raise DealerDiscountError('Choose at least one product.')
+    q = _qty(min_qty)
+    if q is None:
+        raise DealerDiscountError('Enter the Minimum Selling Qty.')
+    codes = [c for c in _product_codes(cid, product_codes) if c != ALL_PRODUCTS]
+    if not codes:
+        raise DealerDiscountError('Choose at least one product.')
+    now, who = datetime.utcnow(), (user or '')[:100]
+    with mysql_manager.get_cursor() as cur:
+        cur.executemany(
+            """INSERT INTO product_min_qty (company_id, product_code, min_qty, updated_by, updated_at)
+               VALUES (%s, %s, %s, %s, %s)
+               ON DUPLICATE KEY UPDATE min_qty = VALUES(min_qty), updated_by = VALUES(updated_by),
+                                       updated_at = VALUES(updated_at)""",
+            [(cid, code[:100], q, who, now) for code in codes])
+    return len(codes)
+
+
+def set_product_min_qty(product_code, min_qty, user):
+    """Change one product's Minimum Selling Qty, or remove it (None / '') so any quantity
+    may be billed again."""
+    cid = company_id()
+    q = _qty(min_qty)
+    if q is None:
+        mysql_manager.execute_query(
+            'DELETE FROM product_min_qty WHERE company_id = %s AND product_code = %s',
+            (cid, (product_code or '').strip()), fetch=False)
+        return
+    add_product_min_qtys([product_code], q, user)
+
+
+def product_min_qty_map(cid, codes):
+    """{CODE: Minimum Selling Qty} for these products — what check.py reads."""
+    return {r['product_code'].strip().upper(): r['min_qty'] for r in product_min_qtys(cid, codes)}
+
+
 # ── scheme discounts (SD % per product) ──────────────────────────────────────
 
 def _rows_of(data, filename):

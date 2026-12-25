@@ -146,6 +146,25 @@ class ProductDiscounts(Resource):
         return {'success': True, 'rows': svc.product_discounts()}, 200
 
 
+@rest_api.route(f'{BASE}/product-min-qty')
+class ProductMinQty(Resource):
+    @_admin
+    def get(self, current_user):
+        return {'success': True, 'rows': svc.product_min_qtys()}, 200
+
+    @_admin
+    def post(self, current_user):
+        body = request.get_json(silent=True) or {}
+        n = svc.add_product_min_qtys(body.get('product_codes'), body.get('min_qty'), _who(current_user))
+        return {'success': True, 'saved': n, 'rows': svc.product_min_qtys()}, 200
+
+    @_admin
+    def put(self, current_user):
+        body = request.get_json(silent=True) or {}
+        svc.set_product_min_qty(body.get('product_code'), body.get('min_qty'), _who(current_user))
+        return {'success': True, 'rows': svc.product_min_qtys()}, 200
+
+
 @rest_api.route(f'{BASE}/products')
 class DealerDiscountProducts(Resource):
     @_admin

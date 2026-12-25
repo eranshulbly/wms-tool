@@ -63,7 +63,11 @@ const UploadResultCard = ({ result, onReset, successLabel, errorFilename, extraS
     let Icon, iconClass, title;
     if (!success) {
         Icon = ErrorOutlineIcon; iconClass = classes.errorIcon;
-        title = result.discount_issues?.length ? 'Wrong discounts applied' : 'Processing Failed';
+        title = result.discount_issues?.length
+            ? result.discount_issues.every((x) => x.check === 'Quantity')
+                ? 'Wrong quantities'
+                : 'Wrong discounts applied'
+            : 'Processing Failed';
     } else if (hasErrors) {
         Icon = WarningIcon; iconClass = classes.warningIcon;
         title = 'Completed with Errors';

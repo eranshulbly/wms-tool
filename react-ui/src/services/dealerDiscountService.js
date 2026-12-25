@@ -62,3 +62,13 @@ export const addProductDiscounts = (productCodes, discountPct) =>
 // discountPct: a number, or null to remove it (each dealer's own Discount % again)
 export const setProductDiscount = (productCode, discountPct) =>
   data(api.put('dealer-discounts/product-discounts', { product_code: productCode, discount_pct: discountPct }));
+
+// Minimum Selling Qty per product: billed only in multiples of it (whole boxes) on Upload Orders.
+export const getProductMinQtys = () => data(api.get('dealer-discounts/product-min-qty'));
+
+export const addProductMinQtys = (productCodes, minQty) =>
+  data(api.post('dealer-discounts/product-min-qty', { product_codes: productCodes, min_qty: minQty }));
+
+// minQty: a number, or null to remove it (any quantity may be billed again)
+export const setProductMinQty = (productCode, minQty) =>
+  data(api.put('dealer-discounts/product-min-qty', { product_code: productCode, min_qty: minQty }));

@@ -15,12 +15,17 @@ its picklist can be printed.
                    product's SD % (the scheme file); a product in none must have none (0).
   Cash Discount %  the invoice's Cash Discount, as a % of its Total, must be the dealer's
                    Cash Discount % — none set means none may be given.
+  Quantity         a product with a Minimum Selling Qty (sold only in whole boxes, e.g.
+                   600 screws) must be billed in multiples of it; the refusal says the
+                   quantity to bill instead (the next multiple up). Checked for every
+                   party, in the Outlet Master or not: it is the product's rule.
 
 The dealer is found in the Outlet Master by the buyer's GSTIN, else by name; a party that
 is not there (a new one) is not checked at all — its invoice uploads as it is. Ebco only:
 Dealer Discounts is Ebco's, so other companies' uploads pass through unchecked.
 """
 import logging
+import math
 
 from api.shared.db_manager import mysql_manager
 
@@ -92,6 +97,43 @@ def _dealer_sd(cid, outlet_id, codes):
     return {r['product_code'].strip().upper(): float(r['sd_pct']) for r in rows}
 
 
+def _qty_txt(v):
+    return f'{v:,.3f}'.rstrip('0').rstrip('.')
+
+
+def _qty_issues(cid, inv, codes):
+    """The lines billed in a quantity that is not a multiple of their product's Minimum
+    Selling Qty, each with the quantity to bill: the next multiple up."""
+    from api.modules.sales.dealer_discounts import service as dd
+    msq = dd.product_min_qty_map(cid, codes)
+    if not msq:
+        return []
+    out = []
+    for _, r in inv.iterrows():
+        code = _s(r.get('Part #'))
+        step = msq.get(code.upper())
+        if not step:
+            continue
+        qty = _f(r.get('Reserved Qty'))
+        boxes = qty / step
+        if abs(boxes - round(boxes)) <= 1e-6 and round(boxes) >= 1:
+            continue
+        want = max(1, math.ceil(boxes - 1e-6)) * step
+        out.append({'item_code': code, 'item_name': _s(r.get('Part Description')), 'check': 'Quantity',
+                    'applied': _qty_txt(qty), 'unit': '',
+                    'allowed': f'multiples of {_qty_txt(step)} only — bill {_qty_txt(want)}'})
+    return out
+
+
+def _refusal_msg(invoice_no, party, issues):
+    qty = any(i['check'] == 'Quantity' for i in issues)
+    disc = any(i['check'] != 'Quantity' for i in issues)
+    what = ('Wrong discounts and quantities' if qty and disc
+            else 'Wrong quantities' if qty else 'Wrong discounts applied')
+    return (f'{what} on invoice {invoice_no} ({party}). Fix them in the DMS and upload the invoice '
+            f'again, then print the picklist — nothing was uploaded.')
+
+
 def _refuse(msg, issues=None):
     return ({'success': False, 'msg': msg, 'discount_issues': issues or [],
              'processed_count': 0, 'error_count': 0}, 400)
@@ -117,14 +159,18 @@ def check_invoice_discounts(df, company_id):
     party = _s(first.get('Account Name'))
     gstin = _s(first.get('Code'))
 
+    codes = sorted({_s(c).upper() for c in inv['Part #'] if _s(c)})
+    qty_issues = _qty_issues(cid, inv, codes)
+
     dealer = _find_dealer(cid, gstin, party)
     if not dealer:
-        # A party not in the Outlet Master (a new one): no checks, the upload goes ahead.
+        # A party not in the Outlet Master (a new one): discounts not checked — but a
+        # product's Minimum Selling Qty is, as it is the product's rule, not the dealer's.
         logger.info('Invoice %s: %s (GSTIN %s) not in the Outlet Master; discounts not checked',
                     invoice_no, party, gstin)
+        if qty_issues:
+            return _refuse(_refusal_msg(invoice_no, party, qty_issues), qty_issues)
         return None
-
-    codes = sorted({_s(c).upper() for c in inv['Part #'] if _s(c)})
     product_disc = dd.product_discount_map(cid, codes)
 
     setting = dd._settings(cid).get(dealer['outlet_id']) or {}
@@ -145,7 +191,7 @@ def check_invoice_discounts(df, company_id):
     by_disc = dd.sd_by_discount(cid, codes)
     disc_key = round(expected_disc, 2) if expected_disc is not None else None
 
-    issues = []
+    issues = list(qty_issues)
     for _, r in inv.iterrows():
         code = _s(r.get('Part #'))
         desc = _s(r.get('Part Description'))
@@ -186,9 +232,6 @@ def check_invoice_discounts(df, company_id):
 
     if not issues:
         return None
-    logger.info('Invoice refused: wrong discounts', extra={
+    logger.info('Invoice refused: wrong discounts or quantities', extra={
         'invoice_number': invoice_no, 'outlet_id': dealer['outlet_id'], 'issues': len(issues)})
-    return _refuse(
-        f'Wrong discounts applied on invoice {invoice_no} ({dealer["outlet_name"]}). Fix them '
-        f'in the DMS and upload the invoice again, then print the picklist — nothing was '
-        f'uploaded.', issues)
+    return _refuse(_refusal_msg(invoice_no, dealer['outlet_name'], issues), issues)
