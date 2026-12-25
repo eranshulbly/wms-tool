@@ -47,7 +47,6 @@ import {
 import DealerSdTab from './DealerSdTab';
 import SdByDiscountTab from './SdByDiscountTab';
 import ProductDiscountTab from './ProductDiscountTab';
-import MinQtyTab from './MinQtyTab';
 
 const fmtWhen = (iso) => {
   if (!iso) return '—';
@@ -172,7 +171,6 @@ const DealerDiscounts = () => {
   const [dealerSdCount, setDealerSdCount] = useState(null);
   const [sdRuleCount, setSdRuleCount] = useState(null);
   const [productDiscCount, setProductDiscCount] = useState(null);
-  const [minQtyCount, setMinQtyCount] = useState(null);
   const [result, setResult] = useState(null); // { severity, text, warnings }
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
 
@@ -352,11 +350,6 @@ const DealerDiscounts = () => {
           label={productDiscCount == null ? 'Product Discount %' : `Product Discount % (${productDiscCount})`}
           sx={{ textTransform: 'none' }}
         />
-        <Tab
-          value="min-qty"
-          label={minQtyCount == null ? 'Minimum Selling Qty' : `Minimum Selling Qty (${minQtyCount})`}
-          sx={{ textTransform: 'none' }}
-        />
       </Tabs>
 
       {view === 'dealers' && (
@@ -504,7 +497,6 @@ const DealerDiscounts = () => {
       {view === 'dealer-sd' && <DealerSdTab dealers={dealers} notify={notify} onCount={setDealerSdCount} />}
       {view === 'sd-by-discount' && <SdByDiscountTab dealers={dealers} notify={notify} onCount={setSdRuleCount} />}
       {view === 'product-discount' && <ProductDiscountTab notify={notify} onCount={setProductDiscCount} />}
-      {view === 'min-qty' && <MinQtyTab notify={notify} onCount={setMinQtyCount} />}
 
       <Snackbar
         open={snackbar.open}

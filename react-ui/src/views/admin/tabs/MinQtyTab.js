@@ -1,4 +1,4 @@
-// Admin → Dealer Discounts → Minimum Selling Qty: products sold only in whole boxes (e.g.
+// Admin → Minimum Selling Qty (views/admin/MinQtyPage.js): products sold only in whole boxes (e.g.
 // screws: 2 packets of 300 = 600 a box). Upload Orders refuses a tax invoice with a line of
 // such a product that is not a multiple of it, and says the quantity to bill (the next
 // multiple up) — api/modules/sales/dealer_discounts/check.py.

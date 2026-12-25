@@ -1,4 +1,4 @@
-import { IconSettings, IconFileSpreadsheet, IconDiscount2, IconPercentage } from '@tabler/icons';
+import { IconSettings, IconFileSpreadsheet, IconDiscount2, IconPercentage, IconBox } from '@tabler/icons';
 
 const adminMenu = {
     id: 'admin',
@@ -41,6 +41,15 @@ const adminMenu = {
             type: 'item',
             url: '/dealer-discounts',
             icon: IconPercentage,
+            breadcrumbs: false,
+        },
+        // Products sold only in whole boxes (views/admin/MinQtyPage.js).
+        {
+            id: 'min-selling-qty',
+            title: 'Minimum Selling Qty',
+            type: 'item',
+            url: '/min-selling-qty',
+            icon: IconBox,
             breadcrumbs: false,
         },
         // TAT Check's three files (inventory, dispatch & pending, GRN) are uploaded on the
