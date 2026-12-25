@@ -1146,6 +1146,40 @@ class DmsInventory(Resource):
         }, 200
 
 
+@rest_api.route('/api/orders/sku-locations')
+class SkuLocations(Resource):
+    """SKU Location page: every product with its bin (product_location, learned from the
+    stock sheet on Download DMS Input — platform/catalog/pack_location.py), stock on hand
+    (temp_inventory) and case size. Read-only; the whole list (a few hundred products),
+    searched in the browser. Same permission as the picklist, which prints these bins."""
+
+    @token_required
+    @active_required
+    def get(self, current_user):
+        rows = mysql_manager.execute_query(
+            """SELECT p.product_string AS code, COALESCE(NULLIF(p.name, ''), p.description, '') AS name,
+                      w.name AS warehouse, pl.bin_location, pl.updated_at AS location_updated,
+                      ti.quantity AS stock, pu.factor_to_base AS units_per_case
+               FROM product p
+               LEFT JOIN product_location pl ON pl.product_id = p.product_id
+               LEFT JOIN warehouse w ON w.warehouse_id = pl.warehouse_id
+               LEFT JOIN temp_inventory ti ON ti.part_number = p.product_string
+               LEFT JOIN product_uom pu ON pu.product_id = p.product_id AND pu.uom_code = 'CASE'
+               ORDER BY CASE WHEN pl.bin_location IS NULL OR pl.bin_location = '' THEN 1 ELSE 0 END,
+                        pl.bin_location, p.product_string""") or []
+        num = lambda v: None if v is None else float(v)
+        return {'success': True, 'items': [{
+            'code': r['code'],
+            'name': r['name'],
+            'warehouse': r['warehouse'],
+            'bin_location': r['bin_location'] or '',
+            'location_updated': (r['location_updated'].isoformat(timespec='seconds')
+                                 if r['location_updated'] else None),
+            'stock': num(r['stock']),
+            'units_per_case': num(r['units_per_case']),
+        } for r in rows]}, 200
+
+
 @rest_api.route('/api/orders/dealers')
 class OrderDealerOptions(Resource):
     """Active dealers, for the dealer picker when raising an order by hand.

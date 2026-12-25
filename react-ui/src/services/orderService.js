@@ -104,6 +104,9 @@ export const downloadDmsFile = (orderId) =>
 // is refused when the last upload is older than the server's window.
 export const getDmsInventory = () => api.get('orders/inventory').then((res) => res.data);
 
+// SKU Location page: every product with its bin, stock on hand and case size.
+export const getSkuLocations = () => api.get('orders/sku-locations').then((res) => res.data);
+
 // Apply a stock sheet (PART# | QTY). A full snapshot: parts the sheet omits are set to 0.
 //
 // The warehouse travels with it because a sheet may also carry bin locations, and a bin

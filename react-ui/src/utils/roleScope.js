@@ -44,6 +44,7 @@ export const SCOPED_ROLES = {
             'upload-invoices',
             'manage-orders',
             'download-picklist',
+            'sku-locations',
             'upload-irn-invoices',
             'supply-sheet',
             'supply-sheet-return',
@@ -63,6 +64,7 @@ export const SCOPED_ROLES = {
             '/warehouse/upload-invoices',
             '/warehouse/manage-orders',
             '/warehouse/download-picklist',
+            '/warehouse/sku-locations',
             '/warehouse/upload-irn-invoices',
             '/warehouse/supply-sheet',     // and Supply Sheet Return, and Routes (/warehouse/supply-sheet/routes)
             '/tat-check',

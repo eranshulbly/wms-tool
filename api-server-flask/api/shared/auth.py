@@ -104,6 +104,8 @@ _ROLE_SCOPES = {
         # Download Picklist
         ('GET',  r'^/api/orders/picklist/options/?$'),
         ('GET',  r'^/api/orders/picklist/?$'),
+        # SKU Location: each product's bin, stock and case size (read only).
+        ('GET',  r'^/api/orders/sku-locations/?$'),
         # Upload IRN'd invoices: closes their picking (the order goes Dispatch Ready).
         ('POST', r'^/api/supply-sheet/irn-upload/?$'),
         ('GET',  r'^/api/supply-sheet/invoice-sheets/?$'),
