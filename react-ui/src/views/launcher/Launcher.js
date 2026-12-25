@@ -136,7 +136,8 @@ const Launcher = () => {
             color: theme.palette.secondary.dark,
             tint: theme.palette.secondary.light,
             path: '/po-check',
-            // Same access as the backend (procurement/po_check/router.py): admin only.
+            // Same access as the backend (procurement/po_check/router.py): admin, and the
+            // Ebco ops manager (view only), whose tiles come from utils/roleScope.js.
             show: isAdmin
         }
     ];

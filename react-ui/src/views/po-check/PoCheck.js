@@ -1,9 +1,10 @@
-// PO Check (Ebco; admin only): upload Ebco's SAP tax invoice PDFs and see every line —
+// PO Check (Ebco; admin, and the Ebco ops manager who sees, searches and downloads but cannot upload): upload Ebco's SAP tax invoice PDFs and see every line —
 // SKU, Qty, Base Discount (1 − Rate ÷ MRP, SKU master), Trade Discount (the invoice's
 // Discount %), and the value without and with GST — with its invoice's number, date and
 // SAP Ref. Re-uploading an invoice replaces it. Rules: api/modules/procurement/po_check.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSelector } from 'react-redux';
 import {
   Alert,
   Box,
@@ -42,6 +43,8 @@ const COLS = [
 ];
 
 const PoCheck = () => {
+  // The Ebco ops manager sees, searches and downloads the lines; only admin uploads.
+  const canUpload = useSelector((state) => state.account?.user?.role) === 'admin';
   const [rows, setRows] = useState([]);
   const [invoices, setInvoices] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -124,15 +127,19 @@ const PoCheck = () => {
 
       <Paper variant="outlined" sx={{ p: 2, mb: 2, borderRadius: 2 }}>
         <Box display="flex" alignItems="center" flexWrap="wrap" gap={1.5}>
-          <input ref={fileRef} type="file" accept=".pdf,application/pdf" multiple hidden onChange={onFiles} />
-          <Button
-            variant="contained"
-            onClick={() => fileRef.current && fileRef.current.click()}
-            disabled={uploading}
-            startIcon={uploading ? <CircularProgress size={16} color="inherit" /> : <IconUpload size={18} />}
-          >
-            Upload invoice PDFs
-          </Button>
+          {canUpload && (
+            <>
+              <input ref={fileRef} type="file" accept=".pdf,application/pdf" multiple hidden onChange={onFiles} />
+              <Button
+                variant="contained"
+                onClick={() => fileRef.current && fileRef.current.click()}
+                disabled={uploading}
+                startIcon={uploading ? <CircularProgress size={16} color="inherit" /> : <IconUpload size={18} />}
+              >
+                Upload invoice PDFs
+              </Button>
+            </>
+          )}
           <Typography variant="body2" color="textSecondary">
             {invoices.length
               ? `${invoices.length} invoice${invoices.length === 1 ? '' : 's'} · latest ${dateLabel(invoices[0].invoice_date)}`
@@ -180,7 +187,7 @@ const PoCheck = () => {
           <CircularProgress size={24} />
         </Box>
       ) : rows.length === 0 ? (
-        <Alert severity="info">No invoices yet — upload Ebco&apos;s tax invoice PDFs above.</Alert>
+        <Alert severity="info">{canUpload ? 'No invoices yet — upload Ebco’s tax invoice PDFs above.' : 'No invoices uploaded yet.'}</Alert>
       ) : (
         <Paper variant="outlined" sx={{ borderRadius: 2 }}>
           <Box display="flex" alignItems="center" gap={1} sx={{ px: 2, pt: 1.5 }}>

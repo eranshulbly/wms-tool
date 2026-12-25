@@ -25,10 +25,15 @@ logger = get_logger(__name__)
 BASE = '/api/po-check'
 
 
-def _admin(f):
+# Who may see the lines (and download them): admin, and the Ebco ops manager (allowed the
+# same GETs in shared/auth.py). Uploading invoices stays admin only.
+VIEW_ROLES = ('admin', 'ebco_opsmanager')
+
+
+def _admin(f, roles=('admin',)):
     @wraps(f)
     def wrapper(self, current_user, *args, **kwargs):
-        if not current_user or current_user.role != 'admin':
+        if not current_user or current_user.role not in roles:
             return {'success': False, 'msg': 'Admin access required.'}, 403
         try:
             return f(self, current_user, *args, **kwargs)
@@ -38,6 +43,10 @@ def _admin(f):
             logger.exception('po-check %s %s failed', request.method, request.path)
             return {'success': False, 'msg': 'Something went wrong — nothing was changed. See logs.'}, 500
     return token_required(active_required(wrapper))
+
+
+def _viewer(f):
+    return _admin(f, VIEW_ROLES)
 
 
 def _who(user):
@@ -55,21 +64,21 @@ class PoCheckUpload(Resource):
 
 @rest_api.route(f'{BASE}/lines')
 class PoCheckLines(Resource):
-    @_admin
+    @_viewer
     def get(self, current_user):
         return {'success': True, 'lines': svc.lines()}, 200
 
 
 @rest_api.route(f'{BASE}/invoices')
 class PoCheckInvoices(Resource):
-    @_admin
+    @_viewer
     def get(self, current_user):
         return {'success': True, 'invoices': svc.invoices()}, 200
 
 
 @rest_api.route(f'{BASE}/export')
 class PoCheckExport(Resource):
-    @_admin
+    @_viewer
     def get(self, current_user):
         name = f'Ebco_Invoiced_SKU_Discounts_{date.today():%d-%b-%Y}.xlsx'
         return send_file(io.BytesIO(svc.workbook(svc.lines())), as_attachment=True, download_name=name,
