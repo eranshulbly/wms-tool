@@ -37,6 +37,16 @@ const fmtDate = (iso) =>
     : '—';
 const norm = (s) => String(s || '').toLowerCase();
 
+// The columns, and what each one's search box matches: the text as shown, so a date is
+// searched as "18 Dec" and a quantity as "1,200".
+const COLUMNS = [
+  { key: 'code', label: 'SKU Code', text: (x) => x.code },
+  { key: 'name', label: 'Name', text: (x) => x.name },
+  { key: 'location', label: 'Location', text: (x) => x.bin_location || 'No location' },
+  { key: 'po', label: 'Latest PO Invoice', text: (x) => fmtDate(x.last_po_invoice_date) },
+  { key: 'stock', label: 'Qty in Stock', align: 'right', text: (x) => fmtNum(x.stock) }
+];
+
 const SkuLocations = () => {
   const [items, setItems] = useState([]);
   const [stockUploadedOn, setStockUploadedOn] = useState(null);
@@ -45,6 +55,7 @@ const SkuLocations = () => {
   const [search, setSearch] = useState('');
   const [missingOnly, setMissingOnly] = useState(false);
   const [inStockOnly, setInStockOnly] = useState(false);
+  const [colFilters, setColFilters] = useState({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -72,9 +83,14 @@ const SkuLocations = () => {
       if (missingOnly && x.bin_location) return false;
       if (inStockOnly && !(x.stock > 0)) return false;
       const text = `${norm(x.code)} ${norm(x.name)} ${norm(x.bin_location)}`;
-      return words.every((w) => text.includes(w));
+      if (!words.every((w) => text.includes(w))) return false;
+      return COLUMNS.every((c) => {
+        const f = norm(colFilters[c.key]).trim();
+        return !f || norm(c.text(x)).includes(f);
+      });
     });
-  }, [items, search, missingOnly, inStockOnly]);
+  }, [items, search, missingOnly, inStockOnly, colFilters]);
+  const anyColFilter = Object.values(colFilters).some((v) => String(v || '').trim());
 
   return (
     <MainCard title="SKU Location">
@@ -104,6 +120,11 @@ const SkuLocations = () => {
           control={<Checkbox size="small" checked={inStockOnly} onChange={(e) => setInStockOnly(e.target.checked)} />}
           label="In stock only"
         />
+        {anyColFilter && (
+          <Button size="small" onClick={() => setColFilters({})}>
+            Clear column searches
+          </Button>
+        )}
         <Box flexGrow={1} />
         <Typography variant="body2" color="textSecondary">
           {shown.length} shown
@@ -128,11 +149,21 @@ const SkuLocations = () => {
           <Table size="small" stickyHeader>
             <TableHead>
               <TableRow>
-                <TableCell>SKU Code</TableCell>
-                <TableCell>Name</TableCell>
-                <TableCell>Location</TableCell>
-                <TableCell>Latest PO Invoice</TableCell>
-                <TableCell align="right">Qty in Stock</TableCell>
+                {COLUMNS.map((c) => (
+                  <TableCell key={c.key} align={c.align || 'left'} sx={{ verticalAlign: 'top' }}>
+                    <Box sx={{ fontWeight: 600, mb: 0.5 }}>{c.label}</Box>
+                    <TextField
+                      size="small"
+                      variant="standard"
+                      placeholder="Search"
+                      value={colFilters[c.key] || ''}
+                      onChange={(e) => setColFilters((f) => ({ ...f, [c.key]: e.target.value }))}
+                      inputProps={{ style: { textAlign: c.align || 'left' } }}
+                      sx={{ minWidth: 80 }}
+                      fullWidth
+                    />
+                  </TableCell>
+                ))}
               </TableRow>
             </TableHead>
             <TableBody>

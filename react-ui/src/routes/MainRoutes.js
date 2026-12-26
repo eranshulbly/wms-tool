@@ -363,7 +363,7 @@ const MainRoutes = () => {
                         path="/po-check"
                         render={() => (
                             <AuthGuard>
-                                <AdminGuard alsoRoles={EXTRA_ROLES_FOR_PATH['/po-check']}>
+                                <AdminGuard>
                                     <PoCheck />
                                 </AdminGuard>
                             </AuthGuard>

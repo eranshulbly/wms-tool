@@ -25,9 +25,8 @@ logger = get_logger(__name__)
 BASE = '/api/po-check'
 
 
-# Who may see the lines (and download them): admin, and the Ebco ops manager (allowed the
-# same GETs in shared/auth.py). Uploading invoices stays admin only.
-VIEW_ROLES = ('admin', 'ebco_opsmanager')
+# Who may see the lines (and download them): admin only, as for uploading.
+VIEW_ROLES = ('admin',)
 
 
 def _admin(f, roles=('admin',)):

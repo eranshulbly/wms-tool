@@ -149,10 +149,6 @@ _ROLE_SCOPES = {
         ('GET',  r'^/api/tat-check/status/?$'),
         ('GET',  r'^/api/tat-check/export/?$'),
         ('POST', r'^/api/tat-check/upload/?$'),
-        # PO Check: see, search and download the invoice lines. Uploading stays admin only.
-        ('GET',  r'^/api/po-check/lines/?$'),
-        ('GET',  r'^/api/po-check/invoices/?$'),
-        ('GET',  r'^/api/po-check/export/?$'),
         # Beat Outstanding, the Outstanding page in full: the report, its downloads, the
         # Outlet Master upload, and an executive's beats for today (set by hand: there is no
         # Beat Plan upload). Executive Beats (exec-beats) stays admin only.

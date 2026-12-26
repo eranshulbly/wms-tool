@@ -35,7 +35,7 @@ export const SCOPED_ROLES = {
         // Payments in full. Lands on the launcher, which shows exactly the tiles in
         // `tiles`, and keeps the sidebar's Home link to move between them.
         home: '/home',
-        tiles: ['orders', 'supply', 'tat-check', 'dealer-payments', 'po-check', 'sku-location'],
+        tiles: ['orders', 'supply', 'tat-check', 'dealer-payments', 'sku-location'],
         menuIds: [
             'launcher',             // Home
             'default',              // Dashboard
@@ -68,9 +68,7 @@ export const SCOPED_ROLES = {
             '/tat-check',
             // Every Dealer Payments page (the server allows the same: shared/auth.py).
             '/dealer-payments',
-            // PO Check: the table and its download; uploading stays admin only.
-            '/po-check',
-            // SKU Location: bins, stock and case sizes (read only).
+            // SKU Location: locations, latest PO invoice dates and stock (read only).
             '/sku-location'
         ],
         // Admin-only actions this role may also take. The server allows the same:
@@ -85,8 +83,7 @@ export const SCOPED_ROLES = {
 // checks the same in the page's own router (e.g. sales/dealer_payments/router.py).
 export const EXTRA_ROLES_FOR_PATH = {
     '/warehouse/order-fulfilment': ['ebco_opsmanager'],
-    '/dealer-payments': ['ebco_opsmanager'],
-    '/po-check': ['ebco_opsmanager']
+    '/dealer-payments': ['ebco_opsmanager']
 };
 
 // Kept under its old name so nothing that imported it breaks. The two original entries
