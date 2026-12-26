@@ -50,7 +50,6 @@ export const SCOPED_ROLES = {
             'supply-routes',
             'dealer-payments-outstanding',
             'dealer-payments-screen',
-            'dealer-payments-warning',
             'dealer-payments-log',
             'dealer-payments-history',
             'dealer-payments-executive-beats'

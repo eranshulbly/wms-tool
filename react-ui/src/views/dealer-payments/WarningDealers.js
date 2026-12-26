@@ -22,16 +22,17 @@ import {
   Typography
 } from '@material-ui/core';
 import { IconChevronDown, IconChevronRight, IconPencil, IconTrash } from '@tabler/icons';
-import { errMsg, getWarningDealers, setCreditCap } from '../../services/dealerPaymentsService';
+import { errMsg, getWarningDealers, setCreditCap, setDealerNote } from '../../services/dealerPaymentsService';
 import CreditCapChip from '../../ui-component/CreditCapChip';
 import { refreshBlacklist } from '../../ui-component/BlacklistMark';
 import { fmtDate, inr } from './DealerDetail';
 
-// Dealer Payments → Warning Dealers: the dealers an admin has given a credit cap — the most
+// Admin → Warning Dealers: the dealers an admin has given a credit cap — the most
 // their Effective O/S (Tally outstanding less payments not in Tally yet) may be; 0 =
 // blacklisted. Blacklisted and over-cap dealers are flagged here, on Dealer Payments and on
 // Order Fulfilment. Effective O/S is worked out afresh each time the page opens (cheques read
-// then too) — sales/dealer_payments rules.warning_dealers. Only an admin sets caps.
+// then too) — sales/dealer_payments rules.warning_dealers. Only an admin sets caps, and
+// writes the note beside each (why it is capped, what was agreed — service.set_dealer_note).
 
 const ALL = '__all__';
 const NONE = '__none__';
@@ -57,7 +58,7 @@ const PdcList = ({ w }) =>
 
 PdcList.propTypes = { w: PropTypes.object.isRequired };
 
-const COLS = ['Dealer', 'Sales executive', 'Credit cap', 'Effective O/S', 'Over the cap by', 'Oldest unpaid bill', 'PDCs held', 'Set by'];
+const COLS = ['Dealer', 'Sales executive', 'Credit cap', 'Effective O/S', 'Over the cap by', 'Oldest unpaid bill', 'PDCs held', 'Notes', 'Set by'];
 const RIGHT = new Set([2, 3, 4, 5]);
 
 const WarningDealers = () => {
@@ -72,6 +73,7 @@ const WarningDealers = () => {
   const [open, setOpen] = useState({});
   const [pick, setPick] = useState(null); // the dealer in the Set credit cap box
   const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
 
@@ -112,19 +114,24 @@ const WarningDealers = () => {
     const w = d && capOf[d.dealer_id];
     // a DMS dealer not in Tally can only be blacklisted
     setAmount(d?.dms_only ? '0' : w ? String(Number(w.cap)) : '');
+    setNote(w?.note || '');
   };
 
-  const save = (dealerId, cap, done) => {
+  // `withNote`: also save the note box, when it changed (the cap's own Set / Change button).
+  const save = (dealerId, cap, done, withNote = false) => {
     setSaving(true);
+    const noteChanged = withNote && note.trim() !== (capOf[dealerId]?.note || '').trim();
     setCreditCap(dealerId, cap)
+      .then(() => (noteChanged ? setDealerNote(dealerId, note) : null))
       .then(() => {
         setToast(done);
         setPick(null);
         setAmount('');
+        setNote('');
         load(false);
         refreshBlacklist();
       })
-      .catch((e) => setToast(errMsg(e, 'Could not save the credit cap.')))
+      .catch((e) => setToast(errMsg(e, 'Could not save the credit cap or the note.')))
       .finally(() => setSaving(false));
   };
 
@@ -161,7 +168,7 @@ const WarningDealers = () => {
       {isAdmin ? (
         <Paper variant="outlined" sx={{ p: 2, borderRadius: 2, mb: 2 }}>
           <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1.5 }}>
-            Set a credit cap
+            Set a credit cap and a note
           </Typography>
           <Box display="flex" gap={1.5} flexWrap="wrap" alignItems="center">
             <Autocomplete
@@ -190,7 +197,7 @@ const WarningDealers = () => {
               disabled={!pick || !amountOk || saving}
               onClick={() => {
                 const cap = Number(amount.replace(/,/g, ''));
-                save(pick.dealer_id, cap, cap === 0 ? `${pick.dealer} blacklisted.` : `Credit cap of ${inr(cap)} set for ${pick.dealer}.`);
+                save(pick.dealer_id, cap, cap === 0 ? `${pick.dealer} blacklisted.` : `Credit cap of ${inr(cap)} set for ${pick.dealer}.`, true);
               }}
             >
               {pick && capOf[pick.dealer_id] ? 'Change cap' : 'Set cap'}
@@ -202,6 +209,19 @@ const WarningDealers = () => {
             )}
             {saving && <CircularProgress size={20} />}
           </Box>
+          <TextField
+            size="small"
+            label="Notes"
+            placeholder="Why this cap, what was agreed with the dealer…"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            disabled={!pick}
+            multiline
+            minRows={2}
+            fullWidth
+            inputProps={{ maxLength: 2000 }}
+            sx={{ mt: 1.5 }}
+          />
         </Paper>
       ) : (
         <Alert severity="info" sx={{ mb: 2 }}>
@@ -286,6 +306,22 @@ const WarningDealers = () => {
                       <TableCell>
                         <PdcList w={w} />
                       </TableCell>
+                      <TableCell sx={{ minWidth: 180, maxWidth: 320 }}>
+                        {w.note ? (
+                          <>
+                            <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                              {w.note}
+                            </Typography>
+                            <Typography variant="caption" color="textSecondary">
+                              {[w.note_by, w.note_on ? fmtDate(w.note_on) : ''].filter(Boolean).join(' · ')}
+                            </Typography>
+                          </>
+                        ) : (
+                          <Typography variant="body2" color="textSecondary">
+                            —
+                          </Typography>
+                        )}
+                      </TableCell>
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>
                         <Typography variant="body2">{w.set_by || '—'}</Typography>
                         <Typography variant="caption" color="textSecondary">
@@ -294,7 +330,14 @@ const WarningDealers = () => {
                       </TableCell>
                       {isAdmin && (
                         <TableCell sx={{ whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()}>
-                          <IconButton size="small" title="Change the cap" onClick={() => choose({ dealer_id: w.dealer_id, dealer: w.dealer, dms_only: w.dms_only })}>
+                          <IconButton
+                            size="small"
+                            title="Change the cap or the note"
+                            onClick={() => {
+                              choose({ dealer_id: w.dealer_id, dealer: w.dealer, dms_only: w.dms_only });
+                              window.scrollTo({ top: 0, behavior: 'smooth' });
+                            }}
+                          >
                             <IconPencil size={16} />
                           </IconButton>
                           <IconButton

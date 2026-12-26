@@ -95,6 +95,9 @@ export const getWarningDealers = (readCheques = true) =>
   data(api.get('dealer-payments/warning-dealers', { params: readCheques ? {} : { cheques: '0' } }));
 // A dealer's credit cap in ₹ (0 = blacklisted); cap null takes it off. Admin only.
 export const setCreditCap = (dealerId, cap) => data(api.put(`dealer-payments/credit-caps/${encodeURIComponent(dealerId)}`, { cap }));
+// A dealer's note on Warning Dealers (admin); blank clears it.
+export const setDealerNote = (dealerId, note) =>
+  data(api.put(`dealer-payments/dealer-notes/${encodeURIComponent(dealerId)}`, { note }));
 // One executive's file (se = name, or 'Unassigned'); without se, all of them as a .zip.
 // ageing: the same files in the ageing view.
 export const downloadBeatFile = (se, ageing = false) =>

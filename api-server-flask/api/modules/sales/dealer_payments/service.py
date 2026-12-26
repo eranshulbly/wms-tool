@@ -883,6 +883,43 @@ def set_credit_cap(company_id, dealer_id, cap, user):
     return {'dealer_id': dealer_id, 'cap': value}
 
 
+NOTE_MAX = 2000
+
+
+def dealer_notes(company_id):
+    """{dealer_id: {note, set_by, set_on}} — the notes written on Warning Dealers."""
+    rows = mysql_manager.execute_query(
+        'SELECT dealer_id, note, set_by, set_on FROM dpt_dealer_note WHERE company_id = %s',
+        (company_id,)) or []
+    return {r['dealer_id']: {'note': r['note'], 'set_by': r['set_by'], 'set_on': r['set_on']} for r in rows}
+
+
+def set_dealer_note(company_id, dealer_id, note, user):
+    """Write a dealer's note on Warning Dealers, or clear it (blank). Any dealer the page
+    can pick: a Tally dealer, or a DMS dealer not in Tally ("dms:<name key>")."""
+    dealer_id = str(dealer_id or '').strip()
+    if not dealer_id:
+        raise DealerPaymentsError('No such dealer.')
+    if dealer_id.startswith(DMS_PREFIX):
+        key = dealer_id[len(DMS_PREFIX):]
+        if key not in dms_only_dealers(company_id) and key not in dms_blacklist(company_id):
+            raise DealerPaymentsError('No such dealer.')
+    elif not any(d['dealer_id'] == dealer_id for d in dealers(company_id)):
+        raise DealerPaymentsError('No such dealer.')
+    text = str(note or '').strip()
+    if not text:
+        mysql_manager.execute_query('DELETE FROM dpt_dealer_note WHERE company_id = %s AND dealer_id = %s',
+                                    (company_id, dealer_id), fetch=False)
+        return {'dealer_id': dealer_id, 'note': ''}
+    if len(text) > NOTE_MAX:
+        raise DealerPaymentsError(f'The note is too long: at most {NOTE_MAX} characters.')
+    mysql_manager.execute_query(
+        """INSERT INTO dpt_dealer_note (company_id, dealer_id, note, set_by) VALUES (%s, %s, %s, %s)
+           ON DUPLICATE KEY UPDATE note = VALUES(note), set_by = VALUES(set_by), set_on = CURRENT_TIMESTAMP""",
+        (company_id, dealer_id, text, (user or '')[:100]), fetch=False)
+    return {'dealer_id': dealer_id, 'note': text}
+
+
 def blacklisted_names(company_id):
     """The name keys (beat_outstanding.parser.name_key) of every blacklisted dealer — a Tally
     dealer with a cap of 0, by every name it goes by in the DMS (as outstanding_names matches
@@ -951,6 +988,10 @@ def warning_dealers(company_id, today=None, read_cheques=False):
         only.setdefault(k, {'name': b['name'], 'town': b['town']})
     picker += [{'dealer_id': DMS_PREFIX + k, 'dealer': label(o['name'], o['town']), 'dms_only': True}
                for k, o in only.items()]
+    notes = dealer_notes(company_id)
+    for w in dms + found:
+        n = notes.get(w['dealer_id']) or {}
+        w['note'], w['note_by'], w['note_on'] = n.get('note') or '', n.get('set_by') or '', n.get('set_on')
     return {'tally_as_of': inputs['as_of'], 'today': inputs['today'],
             'cheques_note': inputs['cheques_note'], 'dealers': dms + found,
             'all_dealers': sorted(picker, key=lambda d: d['dealer'].casefold())}

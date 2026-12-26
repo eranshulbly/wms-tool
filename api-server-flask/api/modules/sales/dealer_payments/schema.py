@@ -221,3 +221,19 @@ CREATE TABLE IF NOT EXISTS dpt_dms_blacklist (
     PRIMARY KEY (company_id, outlet_key)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 """, order=130)
+
+
+# A note on a dealer, written by an admin on Warning Dealers beside its credit cap
+# (service.set_dealer_note) — why it is capped or blacklisted, what was agreed. dealer_id as
+# on dpt_credit_cap, or "dms:<name key>" for a DMS dealer not in Tally. No row = no note.
+# Kept when the cap is taken off, so setting a cap again brings the note back.
+register_table("dpt_dealer_note", """
+CREATE TABLE IF NOT EXISTS dpt_dealer_note (
+    company_id    INT NOT NULL,
+    dealer_id     VARCHAR(300)  NOT NULL,
+    note          TEXT          NOT NULL,
+    set_by        VARCHAR(100)  NOT NULL DEFAULT '',
+    set_on        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (company_id, dealer_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+""", order=131)

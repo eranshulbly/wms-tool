@@ -1,4 +1,4 @@
-import { IconSettings, IconFileSpreadsheet, IconDiscount2, IconPercentage, IconBox } from '@tabler/icons';
+import { IconSettings, IconFileSpreadsheet, IconDiscount2, IconPercentage, IconBox, IconAlertTriangle } from '@tabler/icons';
 
 const adminMenu = {
     id: 'admin',
@@ -50,6 +50,15 @@ const adminMenu = {
             type: 'item',
             url: '/pack-size',
             icon: IconBox,
+            breadcrumbs: false,
+        },
+        // Credit caps and notes per dealer (views/dealer-payments/WarningDealers.js). Admin only.
+        {
+            id: 'warning-dealers',
+            title: 'Warning Dealers',
+            type: 'item',
+            url: '/warning-dealers',
+            icon: IconAlertTriangle,
             breadcrumbs: false,
         },
         // TAT Check's three files (inventory, dispatch & pending, GRN) are uploaded on the

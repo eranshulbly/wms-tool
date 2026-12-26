@@ -96,6 +96,7 @@ const MainRoutes = () => {
                 '/dealer-payments/executive-beats',
                 '/dealer-payments/outstanding',
                 '/dealer-payments/warning-dealers',
+                '/warning-dealers',
                 '/po-builder',
                 '/tat-check',
                 '/po-check',
@@ -265,11 +266,14 @@ const MainRoutes = () => {
                             </AuthGuard>
                         )}
                     />
+                    {/* Warning Dealers is an Admin page (menu-items/admin.js), admin only; its old
+                        address still opens it. */}
+                    <Redirect exact from="/dealer-payments/warning-dealers" to="/warning-dealers" />
                     <Route
-                        path="/dealer-payments/warning-dealers"
+                        path="/warning-dealers"
                         render={() => (
                             <AuthGuard>
-                                <AdminGuard alsoRoles={EXTRA_ROLES_FOR_PATH['/dealer-payments']}>
+                                <AdminGuard>
                                     <DptWarningDealers />
                                 </AdminGuard>
                             </AuthGuard>

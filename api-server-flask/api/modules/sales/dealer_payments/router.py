@@ -28,6 +28,8 @@ out itself. Admin and the Ebco ops manager on Ebco.
   GET  /api/dealer-payments/uploads             the last upload of each Tally file
   GET  /api/dealer-payments/warning-dealers     dealers with a bill unpaid more than 30 days since
                                                its bill date (latest Tally Outstanding), their PDCs
+  PUT  /api/dealer-payments/dealer-notes/<id>   {note}: a dealer's note on Warning Dealers
+                                                (admin; blank clears it)
   GET  /api/dealer-payments/beats               per sales executive (Beat Outstanding's
                                                 Executive Beats): dealers and totals
   GET  /api/dealer-payments/export/beats        all executives' files (.zip); ?se=<name> one
@@ -241,6 +243,18 @@ class DptCreditCap(Resource):
         body = request.get_json(silent=True) or {}
         return {'success': True, **svc.set_credit_cap(svc.company_id(), dealer_id, body.get('cap'),
                                                       _user(current_user))}, 200
+
+
+@rest_api.route(f'{BASE}/dealer-notes/<string:dealer_id>')
+class DptDealerNote(Resource):
+    @_guard
+    def put(self, current_user, dealer_id):
+        # Admin only, as for credit caps. {note}: blank clears it.
+        if current_user.role != 'admin':
+            return {'success': False, 'msg': 'Only an admin can write a dealer note.'}, 403
+        body = request.get_json(silent=True) or {}
+        return {'success': True, **svc.set_dealer_note(svc.company_id(), dealer_id, body.get('note'),
+                                                       _user(current_user))}, 200
 
 
 @rest_api.route(f'{BASE}/beats')
