@@ -1148,10 +1148,11 @@ class DmsInventory(Resource):
 
 @rest_api.route('/api/orders/sku-locations')
 class SkuLocations(Resource):
-    """SKU Location tile: every product with its bin and case size (product_location /
-    product_uom, learned from the stock sheet on Download DMS Input —
-    platform/catalog/pack_location.py) and its stock from the DMS Inventory Report uploaded
-    on TAT Check (tat_inventory, Ebco's), with that upload's time. A SKU in stock in the
+    """SKU Location tile: every product with its bin (product_location, learned from the
+    stock sheet on Download DMS Input — platform/catalog/pack_location.py), the date of
+    the latest Ebco tax invoice it was on in PO Check (po_check_line / po_check_invoice),
+    and its stock from the DMS Inventory Report uploaded on TAT Check (tat_inventory,
+    Ebco's), with that upload's time. A SKU in stock in the
     Inventory Report but not in the product master is listed too, with no bin. Read-only; the whole
     list (a few hundred products), searched in the browser. The two sources are merged here
     rather than joined in SQL: their tables were created with different collations."""
@@ -1162,17 +1163,15 @@ class SkuLocations(Resource):
         from api.modules.sales.tat_check import service as tat
         rows = mysql_manager.execute_query(
             """SELECT p.product_string AS code, COALESCE(NULLIF(p.name, ''), p.description, '') AS name,
-                      pl.bin_location, pl.updated_at AS location_updated,
-                      pu.factor_to_base AS units_per_case
+                      pl.bin_location
                FROM product p
                LEFT JOIN product_location pl ON pl.product_id = p.product_id
-               LEFT JOIN product_uom pu ON pu.product_id = p.product_id AND pu.uom_code = 'CASE'
             """) or []
         try:
             company_id = tat.ebco_company_id()
         except tat.TatCheckError:
             company_id = None
-        stock, uploaded_on = {}, None
+        stock, uploaded_on, po_dates = {}, None, {}
         if company_id is not None:
             for r in mysql_manager.execute_query(
                     'SELECT sku_code, sku_name, stock_qty FROM tat_inventory WHERE company_id = %s',
@@ -1182,12 +1181,19 @@ class SkuLocations(Resource):
                     prev = stock.get(k)
                     stock[k] = {'name': r['sku_name'] or '',
                                 'qty': float(r['stock_qty'] or 0) + (prev['qty'] if prev else 0)}
+            for r in mysql_manager.execute_query(
+                    """SELECT l.sku_code, MAX(i.invoice_date) AS d
+                       FROM po_check_line l JOIN po_check_invoice i ON i.id = l.invoice_id
+                       WHERE i.company_id = %s AND i.invoice_date IS NOT NULL
+                       GROUP BY l.sku_code""", (company_id,)) or []:
+                k = (r['sku_code'] or '').strip().upper()
+                if k and (k not in po_dates or r['d'] > po_dates[k]):
+                    po_dates[k] = r['d']
             last = mysql_manager.execute_query(
                 "SELECT uploaded_on FROM tat_upload_log WHERE company_id = %s AND feed = 'inventory' "
                 "ORDER BY id DESC LIMIT 1", (company_id,))
             if last and last[0]['uploaded_on']:
                 uploaded_on = last[0]['uploaded_on'].isoformat(timespec='seconds')
-        num = lambda v: None if v is None else float(v)
         items, seen = [], set()
         for r in rows:
             k = (r['code'] or '').strip().upper()
@@ -1199,18 +1205,17 @@ class SkuLocations(Resource):
                 'code': r['code'],
                 'name': r['name'] or (s['name'] if s else ''),
                 'bin_location': r['bin_location'] or '',
-                'location_updated': (r['location_updated'].isoformat(timespec='seconds')
-                                     if r['location_updated'] else None),
+                'last_po_invoice_date': po_dates[k].isoformat() if k in po_dates else None,
                 # Not in the Inventory Report: none in stock (it lists every SKU it holds).
                 'stock': s['qty'] if s else (0.0 if stock else None),
-                'units_per_case': num(r['units_per_case']),
             })
         # SKUs in the Inventory Report that are not in the product master: only those with
         # stock (the report lists thousands of SKUs at 0).
         for k, s in stock.items():
             if k not in seen and s['qty'] > 0:
-                items.append({'code': k, 'name': s['name'], 'bin_location': '', 'location_updated': None,
-                              'stock': s['qty'], 'units_per_case': None})
+                items.append({'code': k, 'name': s['name'], 'bin_location': '',
+                              'last_po_invoice_date': po_dates[k].isoformat() if k in po_dates else None,
+                              'stock': s['qty']})
         # By bin (the order the picklist walks the warehouse), products with no bin last.
         items.sort(key=lambda x: (not x['bin_location'], x['bin_location'], x['code']))
         return {'success': True, 'items': items, 'stock_uploaded_on': uploaded_on}, 200

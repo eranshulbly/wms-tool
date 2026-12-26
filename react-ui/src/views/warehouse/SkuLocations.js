@@ -1,9 +1,9 @@
-// SKU Location (its own tile on Home) — where each product is kept (its bin), with stock
-// and case size.
+// SKU Location (its own tile on Home) — per SKU: code, name, location (its bin), the date
+// of the latest Ebco tax invoice it was on (PO Check), and qty in stock.
 //
-// Bins and case sizes come from the stock sheet uploaded on Download DMS Input (its
-// location and pack columns); the picklist prints the same bins. Stock is the DMS
-// Inventory Report uploaded on TAT Check, shown with that upload's time. Read only: the whole list loads once and is searched
+// Locations come from the stock sheet uploaded on Download DMS Input (its location
+// column); the picklist prints the same bins. Stock is the DMS Inventory Report uploaded on
+// TAT Check, shown with that upload's time. Read only: the whole list loads once and is searched
 // here, by code, name or bin. "No location only" lists products with no bin yet — the ones
 // a picker cannot find from the picklist.
 
@@ -79,8 +79,8 @@ const SkuLocations = () => {
   return (
     <MainCard title="SKU Location">
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-        Where each product is kept. Bins and case sizes come from the stock sheet uploaded on Download DMS Input, and the picklist prints
-        the same bins. {items.length > 0 && `${located} of ${items.length} products have a bin.`}
+        Where each product is kept. Locations come from the stock sheet uploaded on Download DMS Input, and the picklist prints the same
+        bins. Latest PO Invoice is the latest Ebco tax invoice uploaded in PO Check with that SKU. {items.length > 0 && `${located} of ${items.length} products have a bin.`}
       </Typography>
       <Typography variant="body2" sx={{ mb: 2, fontWeight: 500 }}>
         Stock: DMS Inventory Report uploaded on TAT Check
@@ -90,7 +90,7 @@ const SkuLocations = () => {
       <Box display="flex" gap={2} alignItems="center" flexWrap="wrap" mb={2}>
         <TextField
           size="small"
-          label="Search code, name or bin"
+          label="Search code, name or location"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           sx={{ minWidth: 340 }}
@@ -128,17 +128,18 @@ const SkuLocations = () => {
           <Table size="small" stickyHeader>
             <TableHead>
               <TableRow>
-                <TableCell>Bin</TableCell>
-                <TableCell>Code</TableCell>
+                <TableCell>SKU Code</TableCell>
                 <TableCell>Name</TableCell>
-                <TableCell align="right">Stock</TableCell>
-                <TableCell align="right">Per case</TableCell>
-                <TableCell>Bin updated</TableCell>
+                <TableCell>Location</TableCell>
+                <TableCell>Latest PO Invoice</TableCell>
+                <TableCell align="right">Qty in Stock</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {shown.map((x) => (
                 <TableRow key={`${x.code}-${x.warehouse || ''}`} hover>
+                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{x.code}</TableCell>
+                  <TableCell>{x.name || '—'}</TableCell>
                   <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
                     {x.bin_location || (
                       <Typography variant="body2" component="span" sx={{ color: '#b91c1c' }}>
@@ -146,16 +147,13 @@ const SkuLocations = () => {
                       </Typography>
                     )}
                   </TableCell>
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{x.code}</TableCell>
-                  <TableCell>{x.name || '—'}</TableCell>
+                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(x.last_po_invoice_date)}</TableCell>
                   <TableCell align="right">{fmtNum(x.stock)}</TableCell>
-                  <TableCell align="right">{fmtNum(x.units_per_case)}</TableCell>
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{x.bin_location ? fmtDate(x.location_updated) : '—'}</TableCell>
                 </TableRow>
               ))}
               {shown.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={6} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                  <TableCell colSpan={5} align="center" sx={{ py: 4, color: 'text.secondary' }}>
                     No product matches.
                   </TableCell>
                 </TableRow>
