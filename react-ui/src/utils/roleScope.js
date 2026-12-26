@@ -35,7 +35,7 @@ export const SCOPED_ROLES = {
         // Payments in full. Lands on the launcher, which shows exactly the tiles in
         // `tiles`, and keeps the sidebar's Home link to move between them.
         home: '/home',
-        tiles: ['orders', 'supply', 'tat-check', 'dealer-payments', 'po-check'],
+        tiles: ['orders', 'supply', 'tat-check', 'dealer-payments', 'po-check', 'sku-location'],
         menuIds: [
             'launcher',             // Home
             'default',              // Dashboard
@@ -44,7 +44,6 @@ export const SCOPED_ROLES = {
             'upload-invoices',
             'manage-orders',
             'download-picklist',
-            'sku-locations',
             'upload-irn-invoices',
             'supply-sheet',
             'supply-sheet-return',
@@ -64,14 +63,15 @@ export const SCOPED_ROLES = {
             '/warehouse/upload-invoices',
             '/warehouse/manage-orders',
             '/warehouse/download-picklist',
-            '/warehouse/sku-locations',
             '/warehouse/upload-irn-invoices',
             '/warehouse/supply-sheet',     // and Supply Sheet Return, and Routes (/warehouse/supply-sheet/routes)
             '/tat-check',
             // Every Dealer Payments page (the server allows the same: shared/auth.py).
             '/dealer-payments',
             // PO Check: the table and its download; uploading stays admin only.
-            '/po-check'
+            '/po-check',
+            // SKU Location: bins, stock and case sizes (read only).
+            '/sku-location'
         ],
         // Admin-only actions this role may also take. The server allows the same:
         // UPLOAD_ROLES in sales/tat_check/router.py and this role's list in shared/auth.py.

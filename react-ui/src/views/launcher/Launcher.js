@@ -19,7 +19,8 @@ import {
     IconShoppingCart,
     IconClock,
     IconCurrencyRupee,
-    IconFileInvoice
+    IconFileInvoice,
+    IconMapPin
 } from '@tabler/icons';
 
 import { scopeForRole } from '../../utils/roleScope';
@@ -138,6 +139,18 @@ const Launcher = () => {
             path: '/po-check',
             // Same access as the backend (procurement/po_check/router.py): admin, and the
             // Ebco ops manager (view only), whose tiles come from utils/roleScope.js.
+            show: isAdmin
+        },
+        {
+            key: 'sku-location',
+            title: 'SKU Location',
+            description: "Find a product's bin, with its stock and case size.",
+            icon: IconMapPin,
+            color: theme.palette.primary.dark,
+            tint: theme.palette.primary.light,
+            path: '/sku-location',
+            // Admin, and the Ebco ops manager, whose tiles come from utils/roleScope.js. The
+            // API (GET /api/orders/sku-locations) allows the same: shared/auth.py.
             show: isAdmin
         }
     ];

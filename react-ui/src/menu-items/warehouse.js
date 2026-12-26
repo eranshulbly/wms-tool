@@ -1,8 +1,8 @@
 // Order Tracking menu group — order upload, invoicing, and the manage/track table.
 
-import { IconFileUpload, IconTable, IconDashboard, IconClipboardList, IconChecklist, IconMapPin } from '@tabler/icons';
+import { IconFileUpload, IconTable, IconDashboard, IconClipboardList, IconChecklist } from '@tabler/icons';
 
-const icons = { IconFileUpload, IconTable, IconDashboard, IconClipboardList, IconChecklist, IconMapPin };
+const icons = { IconFileUpload, IconTable, IconDashboard, IconClipboardList, IconChecklist };
 
 // ==============================|| ORDER TRACKING MENU ITEMS ||============================== //
 
@@ -43,15 +43,6 @@ const warehouse = {
             type: 'item',
             url: '/warehouse/download-picklist',
             icon: icons.IconClipboardList,
-            breadcrumbs: false
-        },
-        {
-            // Each product's bin, stock and case size (views/warehouse/SkuLocations.js).
-            id: 'sku-locations',
-            title: 'SKU Location',
-            type: 'item',
-            url: '/warehouse/sku-locations',
-            icon: icons.IconMapPin,
             breadcrumbs: false
         },
         {

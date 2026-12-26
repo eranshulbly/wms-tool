@@ -1,7 +1,9 @@
-// SKU Location — where each product is kept (its bin), with stock on hand and case size.
+// SKU Location (its own tile on Home) — where each product is kept (its bin), with stock
+// and case size.
 //
-// Bins come from the stock sheet uploaded on Download DMS Input (a location column);
-// the picklist prints the same bins. Read only: the whole list loads once and is searched
+// Bins and case sizes come from the stock sheet uploaded on Download DMS Input (its
+// location and pack columns); the picklist prints the same bins. Stock is the DMS
+// Inventory Report uploaded on TAT Check, shown with that upload's time. Read only: the whole list loads once and is searched
 // here, by code, name or bin. "No location only" lists products with no bin yet — the ones
 // a picker cannot find from the picklist.
 
@@ -26,6 +28,7 @@ import { IconRefresh } from '@tabler/icons';
 
 import MainCard from '../../ui-component/cards/MainCard';
 import { getSkuLocations } from '../../services/orderService';
+import { fmtUploaded } from '../analytics/reportFiles';
 
 const fmtNum = (v) => (v == null ? '—' : Number(v).toLocaleString('en-IN', { maximumFractionDigits: 3 }));
 const fmtDate = (iso) =>
@@ -36,6 +39,7 @@ const norm = (s) => String(s || '').toLowerCase();
 
 const SkuLocations = () => {
   const [items, setItems] = useState([]);
+  const [stockUploadedOn, setStockUploadedOn] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
@@ -48,6 +52,7 @@ const SkuLocations = () => {
     try {
       const data = await getSkuLocations();
       setItems(data.items || []);
+      setStockUploadedOn(data.stock_uploaded_on || null);
     } catch (e) {
       setError(e?.response?.data?.msg || 'Could not load SKU locations.');
     } finally {
@@ -74,8 +79,12 @@ const SkuLocations = () => {
   return (
     <MainCard title="SKU Location">
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-        Where each product is kept. Bins come from the stock sheet uploaded on Download DMS Input (its location column), and the picklist
-        prints the same bins. {items.length > 0 && `${located} of ${items.length} products have a bin.`}
+        Where each product is kept. Bins and case sizes come from the stock sheet uploaded on Download DMS Input, and the picklist prints
+        the same bins. {items.length > 0 && `${located} of ${items.length} products have a bin.`}
+      </Typography>
+      <Typography variant="body2" sx={{ mb: 2, fontWeight: 500 }}>
+        Stock: DMS Inventory Report uploaded on TAT Check
+        {stockUploadedOn ? ` — ${fmtUploaded(stockUploadedOn)}` : ' — not uploaded yet'}
       </Typography>
 
       <Box display="flex" gap={2} alignItems="center" flexWrap="wrap" mb={2}>

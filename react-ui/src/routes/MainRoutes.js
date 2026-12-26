@@ -71,7 +71,6 @@ const MainRoutes = () => {
                 '/warehouse/order-fulfilment',
                 '/warehouse/download-dms',
                 '/warehouse/download-picklist',
-                '/warehouse/sku-locations',
                 '/warehouse/upload-irn-invoices',
                 '/warehouse/upload-orders',
                 '/warehouse/manage-orders',
@@ -100,6 +99,7 @@ const MainRoutes = () => {
                 '/po-builder',
                 '/tat-check',
                 '/po-check',
+                '/sku-location',
             ]}
         >
             <MainLayout>
@@ -122,7 +122,6 @@ const MainRoutes = () => {
                     />
                     <Route path="/warehouse/download-dms" render={() => <AuthGuard><DownloadDmsInput /></AuthGuard>} />
                     <Route path="/warehouse/download-picklist" render={() => <AuthGuard><DownloadPicklist /></AuthGuard>} />
-                    <Route path="/warehouse/sku-locations" render={() => <AuthGuard><SkuLocations /></AuthGuard>} />
                     <Route path="/warehouse/upload-irn-invoices" render={() => <AuthGuard><UploadIrnInvoices /></AuthGuard>} />
                     <Route path="/warehouse/upload-orders" render={() => <AuthGuard><OrderUpload /></AuthGuard>} />
                     <Route path="/warehouse/manage-orders" render={() => <AuthGuard><OrderManagement /></AuthGuard>} />
@@ -357,6 +356,9 @@ const MainRoutes = () => {
                     {/* TAT Check — stock / in transit / in PO for a SKU. Any logged-in user
                         can check; the files it reads are uploaded from the Admin menu. */}
                     <Route path="/tat-check" render={() => <AuthGuard><TatCheck /></AuthGuard>} />
+                    {/* SKU Location — a product's bin, stock and case size. Admin and the Ebco ops
+                        manager (utils/roleScope.js); the API allows the same (shared/auth.py). */}
+                    <Route path="/sku-location" render={() => <AuthGuard><SkuLocations /></AuthGuard>} />
                     <Route
                         path="/po-check"
                         render={() => (
