@@ -279,9 +279,11 @@ const WarningDealers = () => {
                           {w.dealer}
                           {w.dms_only && <Chip size="small" variant="outlined" label="DMS only" sx={{ ml: 0.5 }} />}
                         </Box>
-                        <Box sx={{ mt: 0.5 }}>
-                          <CreditCapChip status={w.status} cap={w.cap} owed={w.effective_os} showWithin />
-                        </Box>
+                        {w.status === 'over_cap' && (
+                          <Box sx={{ mt: 0.5 }}>
+                            <CreditCapChip status={w.status} cap={w.cap} owed={w.effective_os} />
+                          </Box>
+                        )}
                       </TableCell>
                       <TableCell title={w.unassigned_why || w.beat}>
                         {w.executives.length ? (

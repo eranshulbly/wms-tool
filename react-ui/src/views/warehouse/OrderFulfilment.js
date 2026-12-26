@@ -38,12 +38,14 @@ import BlacklistMark from '../../ui-component/BlacklistMark';
 const INVENTORY_FEED = FEEDS.find((f) => f.feed === 'inventory');
 
 const STATUS = {
-  full: { label: 'Can fill', color: 'success', hint: 'Every item is in stock' },
-  partial: { label: 'Partly', color: 'warning', hint: 'Some items are in stock, some short' },
-  none: { label: 'Nothing in stock', color: 'default', hint: 'None of its items is in stock' },
+  full: { label: 'Can fill', short: 'Full', color: 'success', hint: 'Every item is in stock' },
+  partial: { label: 'Partly', short: 'Partial', color: 'warning', hint: 'Some items are in stock, some short' },
+  none: { label: 'Nothing in stock', short: 'None', color: 'default', hint: 'None of its items is in stock' },
   held: { label: 'On hold', color: 'secondary', hint: 'Takes no stock until released' },
   marked: { label: 'Marked to fulfil', color: 'success', hint: 'Takes its stock first, until DMS shows it billed' },
 };
+// A marked order's stock: full (every line in stock), partial (some of it), none.
+const stockOf = (o) => (o.line_count && o.lines_full === o.line_count ? 'full' : o.fill_value > 0 ? 'partial' : 'none');
 const DMS_STATE = { placed: 'Placed', accepted: 'Accepted', partialfulfilled: 'Part fulfilled' };
 
 const nf = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
@@ -51,7 +53,6 @@ const qf = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 const money = (v) => (v ? `₹${nf.format(v)}` : '—');
 const stamp = (iso) =>
   iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
-const markedLabel = (m) => (m ? `Marked${m.marked_by ? ` by ${m.marked_by}` : ''}${m.marked_on ? `, ${stamp(m.marked_on)}` : ''}` : '');
 // The dealer's outstanding (Dealer Payments, latest Tally Outstanding): in all, and what is
 // unpaid more than 30 days since its bill date — red when there is any — with PDCs held.
 const OutstandingLine = ({ o }) =>
@@ -303,29 +304,21 @@ const OrderFulfilment = () => {
             <Table size="small">
               <TableHead>
                 <TableRow>
-                  {['Dealer', 'Order', 'Date', 'Lines in stock', 'Order Amount', 'To send', 'Marked', ''].map((h, i) => (
-                    <TableCell key={h || i} align={i >= 3 && i <= 5 ? 'right' : 'left'} sx={{ fontWeight: 600 }}>
+                  {['Dealer', 'Order', 'Stock', ''].map((h, i) => (
+                    <TableCell key={h || i} sx={{ fontWeight: 600 }}>
                       {h}
                     </TableCell>
                   ))}
                 </TableRow>
               </TableHead>
               <TableBody>
-                {marked.map((o) => (
+                {marked.map((o) => {
+                  const st = STATUS[stockOf(o)];
+                  return (
                   <Fragment key={o.order_id}>
                     <TableRow hover sx={{ cursor: 'pointer' }} onClick={() => toggleOpen(o.order_id)}>
                       <TableCell>
-                        <b>{o.dealer.outlet_name}</b><BlacklistMark name={o.dealer.outlet_name} />
-                        <Typography component="span" variant="body2" color="textSecondary" sx={{ ml: 1 }}>
-                          {o.dealer.district}
-                        </Typography>
-                        {o.dealer.dsr && (
-                          <Typography component="span" variant="body2" sx={{ ml: 1, fontWeight: 600 }}>
-                            {o.dealer.dsr}
-                          </Typography>
-                        )}
-                        <OutstandingLine o={o.dealer.outstanding} />
-                        <NoteLine n={o.dealer.note} />
+                        <b>{o.dealer.outlet_name}</b>
                       </TableCell>
                       <TableCell sx={{ fontWeight: 600 }}>
                         <Box display="flex" alignItems="center" gap={0.5}>
@@ -333,13 +326,9 @@ const OrderFulfilment = () => {
                           {o.order_id}
                         </Box>
                       </TableCell>
-                      <TableCell>{dateLabel(o.order_date)}</TableCell>
-                      <TableCell align="right">
-                        {o.lines_full} of {o.line_count}
+                      <TableCell>
+                        <Chip size="small" color={st.color} label={st.short} title={st.hint} />
                       </TableCell>
-                      <TableCell align="right">{money(o.value)}</TableCell>
-                      <TableCell align="right">{money(o.fill_value)}</TableCell>
-                      <TableCell sx={{ color: 'text.secondary', whiteSpace: 'nowrap' }}>{markedLabel(o.mark)}</TableCell>
                       <TableCell align="right" onClick={(e) => e.stopPropagation()}>
                         <Button
                           size="small"
@@ -355,13 +344,14 @@ const OrderFulfilment = () => {
                     </TableRow>
                     {open[o.order_id] && (
                       <TableRow>
-                        <TableCell colSpan={8} sx={{ bgcolor: '#fafbfc', py: 1 }}>
+                        <TableCell colSpan={4} sx={{ bgcolor: '#fafbfc', py: 1 }}>
                           <LinesTable lines={o.lines} fillLabel="To send" />
                         </TableCell>
                       </TableRow>
                     )}
                   </Fragment>
-                ))}
+                  );
+                })}
               </TableBody>
             </Table>
           </TableContainer>
