@@ -608,12 +608,15 @@ def _received(dealer_id, payments, cleared):
             + sum((c['amount'] for c in cleared if c.get('dealer_id') == dealer_id), ZERO))
 
 
-def warning_dealers(dealers, bills, payments, cheques, caps, bounced_cheque_keys=(), cleared=()):
-    """Every dealer with a credit cap (`caps` {dealer_id: cap}), with its Effective O/S
+def warning_dealers(dealers, bills, payments, cheques, caps, bounced_cheque_keys=(), cleared=(), also=()):
+    """Every dealer with a credit cap (`caps` {dealer_id: cap}) — and every dealer in `also`
+    (those with only a note: no cap, status None, over by 0) — with its Effective O/S
     (Tally's pending less payments not in Tally yet — open payments logged, cleared cheques),
     its status (cap_status), what it is over the cap by, its unpaid bills (credits and those
     payments settling the oldest first) and the PDCs held. Blacklisted first, then over the
-    cap (most over first), then within it. A dealer with no bills in the Outstanding owes 0."""
+    cap (most over first), then within it, then those with no cap. A dealer with no bills in
+    the Outstanding owes 0."""
+    also = set(also)
     bounced = set(bounced_cheque_keys)
     by_dealer = defaultdict(list)
     for b in bills:
@@ -621,7 +624,7 @@ def warning_dealers(dealers, bills, payments, cheques, caps, bounced_cheque_keys
     out = []
     for d in dealers:
         cap = caps.get(d['dealer_id'])
-        if cap is None:
+        if cap is None and d['dealer_id'] not in also:
             continue
         dbills = by_dealer.get(d['dealer_id'], [])
         received = _received(d['dealer_id'], payments, cleared)
@@ -637,7 +640,7 @@ def warning_dealers(dealers, bills, payments, cheques, caps, bounced_cheque_keys
             'cap': cap,
             'status': cap_status(effective, cap),
             'effective_os': effective,
-            'over_by': max(ZERO, effective - cap),
+            'over_by': max(ZERO, effective - cap) if cap is not None else ZERO,
             'oldest_days': max(ages) if ages else None,
             'bills': [{'ref_no': b['ref_no'], 'bill_date': b['bill_date'], 'days': b.get('age_days'),
                        'amount': b['left']} for b in unpaid],
@@ -645,7 +648,7 @@ def warning_dealers(dealers, bills, payments, cheques, caps, bounced_cheque_keys
                       'bank': c['bank'], 'status': c['status']} for c in held],
             'pdc_amount': sum((c['amount'] for c in held), ZERO),
         })
-    out.sort(key=lambda w: (_CAP_ORDER[w['status']], -w['over_by'], w['dealer']))
+    out.sort(key=lambda w: (_CAP_ORDER.get(w['status'], len(_CAP_ORDER)), -w['over_by'], w['dealer']))
     return out
 
 

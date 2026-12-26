@@ -92,7 +92,7 @@ const WarningDealers = () => {
 
   const dealers = useMemo(() => rep?.dealers || [], [rep]);
   const capOf = useMemo(() => Object.fromEntries(dealers.map((w) => [w.dealer_id, w])), [dealers]);
-  const warnings = useMemo(() => dealers.filter((w) => w.status !== 'within_cap'), [dealers]);
+  const warnings = useMemo(() => dealers.filter((w) => w.status === 'blacklisted' || w.status === 'over_cap'), [dealers]);
 
   const execs = useMemo(() => {
     const names = new Set();
@@ -109,20 +109,25 @@ const WarningDealers = () => {
     );
   }, [dealers, warnings, show, exec, search]);
 
+  // The cap a listed dealer has now (null: none — it may be listed for its note alone).
+  const capNow = (dealerId) => {
+    const c = capOf[dealerId]?.cap;
+    return c === null || c === undefined ? null : Number(c);
+  };
+
   const choose = (d) => {
     setPick(d);
     const w = d && capOf[d.dealer_id];
-    // a DMS dealer not in Tally can only be blacklisted
-    setAmount(d?.dms_only ? '0' : w ? String(Number(w.cap)) : '');
+    const c = d ? capNow(d.dealer_id) : null;
+    setAmount(c === null ? '' : String(c));
     setNote(w?.note || '');
   };
 
-  // `withNote`: also save the note box, when it changed (the cap's own Set / Change button).
-  const save = (dealerId, cap, done, withNote = false) => {
+  // Run the writes one after another, then reload. `steps`: functions returning a promise.
+  const run = (steps, done) => {
     setSaving(true);
-    const noteChanged = withNote && note.trim() !== (capOf[dealerId]?.note || '').trim();
-    setCreditCap(dealerId, cap)
-      .then(() => (noteChanged ? setDealerNote(dealerId, note) : null))
+    steps
+      .reduce((p, step) => p.then(step), Promise.resolve())
       .then(() => {
         setToast(done);
         setPick(null);
@@ -135,7 +140,38 @@ const WarningDealers = () => {
       .finally(() => setSaving(false));
   };
 
-  const amountOk = amount.trim() !== '' && !Number.isNaN(Number(amount.replace(/,/g, ''))) && Number(amount.replace(/,/g, '')) >= 0;
+  // The box: a cap, a note, or both — each optional. A blank cap is no cap (taken off if it
+  // had one); a DMS dealer not in Tally can only be blacklisted (0) or have none.
+  const capText = amount.replace(/,/g, '').trim();
+  const capVal = capText === '' ? null : Number(capText);
+  const capValid = capText === '' || (Number.isFinite(capVal) && capVal >= 0 && (!pick?.dms_only || capVal === 0));
+  const capChanged = !!pick && capVal !== capNow(pick.dealer_id);
+  const noteChanged = !!pick && note.trim() !== (capOf[pick.dealer_id]?.note || '').trim();
+  const canSave = !!pick && capValid && (capChanged || noteChanged) && !saving;
+
+  const saveBox = () => {
+    const id = pick.dealer_id;
+    const steps = [];
+    const said = [];
+    if (capChanged) {
+      steps.push(() => setCreditCap(id, capVal));
+      said.push(capVal === null ? 'credit cap taken off' : capVal === 0 ? 'blacklisted' : `credit cap ${inr(capVal)}`);
+    }
+    if (noteChanged) {
+      steps.push(() => setDealerNote(id, note));
+      said.push(note.trim() ? 'note saved' : 'note removed');
+    }
+    run(steps, `${pick.dealer}: ${said.join(', ')}.`);
+  };
+
+  // A row's bin: off the page altogether — cap and note both.
+  const removeRow = (w) => {
+    if (!window.confirm(`Remove ${w.dealer} from Warning Dealers (its credit cap and its note)?`)) return;
+    const steps = [];
+    if (capNow(w.dealer_id) !== null) steps.push(() => setCreditCap(w.dealer_id, null));
+    if (w.note) steps.push(() => setDealerNote(w.dealer_id, ''));
+    run(steps, `${w.dealer} removed from Warning Dealers.`);
+  };
 
   return (
     <Box>
@@ -143,7 +179,7 @@ const WarningDealers = () => {
         Warning Dealers
       </Typography>
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-        Dealers with a credit cap: the most their Effective O/S (Tally outstanding less payments not in Tally yet) may be. A cap of ₹0 means
+        Dealers with a credit cap, a note, or both. The cap is the most their Effective O/S (Tally outstanding less payments not in Tally yet) may be. A cap of ₹0 means
         blacklisted. A dealer only in the DMS (not in Tally) can be blacklisted too: its orders are flagged on Order Fulfilment by its
         DMS name. <b>Check with Sir before dispatching any new order to a blacklisted or over-cap dealer.</b>{' '}
         {rep?.tally_as_of ? `Outstanding from the Tally Outstanding of ${fmtDate(rep.tally_as_of)}, counted to today (${fmtDate(rep.today)}).` : ''}
@@ -168,7 +204,7 @@ const WarningDealers = () => {
       {isAdmin ? (
         <Paper variant="outlined" sx={{ p: 2, borderRadius: 2, mb: 2 }}>
           <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1.5 }}>
-            Set a credit cap and a note
+            Set a credit cap, a note, or both
           </Typography>
           <Box display="flex" gap={1.5} flexWrap="wrap" alignItems="center">
             <Autocomplete
@@ -186,27 +222,14 @@ const WarningDealers = () => {
               label="Credit cap (₹)"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              disabled={!!pick?.dms_only}
-              helperText={pick?.dms_only ? 'Not in Tally: can only be blacklisted' : '0 = blacklisted'}
+              error={!!pick && !capValid}
+              helperText={pick?.dms_only ? 'Not in Tally: 0 to blacklist, or blank' : 'Optional · 0 = blacklisted'}
               sx={{ width: 200 }}
               inputProps={{ inputMode: 'decimal' }}
             />
-            <Button
-              variant="contained"
-              disableElevation
-              disabled={!pick || !amountOk || saving}
-              onClick={() => {
-                const cap = Number(amount.replace(/,/g, ''));
-                save(pick.dealer_id, cap, cap === 0 ? `${pick.dealer} blacklisted.` : `Credit cap of ${inr(cap)} set for ${pick.dealer}.`, true);
-              }}
-            >
-              {pick && capOf[pick.dealer_id] ? 'Change cap' : 'Set cap'}
+            <Button variant="contained" disableElevation disabled={!canSave} onClick={saveBox}>
+              Save
             </Button>
-            {pick && capOf[pick.dealer_id] && (
-              <Button color="error" disabled={saving} onClick={() => save(pick.dealer_id, null, `Credit cap taken off ${pick.dealer}.`)}>
-                Take the cap off
-              </Button>
-            )}
             {saving && <CircularProgress size={20} />}
           </Box>
           <TextField
@@ -225,7 +248,7 @@ const WarningDealers = () => {
         </Paper>
       ) : (
         <Alert severity="info" sx={{ mb: 2 }}>
-          Only an admin can set or change a credit cap.
+          Only an admin can set or change a credit cap or a note.
         </Alert>
       )}
 
@@ -233,7 +256,7 @@ const WarningDealers = () => {
         <Box display="flex" gap={1.5} flexWrap="wrap" alignItems="center" sx={{ mb: 2 }}>
           <TextField select size="small" label="Show" value={show} onChange={(e) => setShow(e.target.value)} sx={{ minWidth: 260 }}>
             <MenuItem value={WARN}>Blacklisted and over the cap ({warnings.length})</MenuItem>
-            <MenuItem value={CAPPED}>Every dealer with a cap ({dealers.length})</MenuItem>
+            <MenuItem value={CAPPED}>Every dealer with a cap or a note ({dealers.length})</MenuItem>
           </TextField>
           <TextField select size="small" label="Sales executive" value={exec} onChange={(e) => setExec(e.target.value)} sx={{ minWidth: 220 }}>
             <MenuItem value={ALL}>All executives</MenuItem>
@@ -294,7 +317,15 @@ const WarningDealers = () => {
                         )}
                       </TableCell>
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                        {Number(w.cap) === 0 ? '₹0 (blacklisted)' : inr(w.cap)}
+                        {w.cap === null || w.cap === undefined ? (
+                          <Typography variant="body2" color="textSecondary" component="span">
+                            No cap
+                          </Typography>
+                        ) : Number(w.cap) === 0 ? (
+                          '₹0 (blacklisted)'
+                        ) : (
+                          inr(w.cap)
+                        )}
                       </TableCell>
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                         {inr(w.effective_os)}
@@ -342,9 +373,9 @@ const WarningDealers = () => {
                           </IconButton>
                           <IconButton
                             size="small"
-                            title="Take the cap off"
+                            title="Remove the cap and the note"
                             disabled={saving}
-                            onClick={() => save(w.dealer_id, null, `Credit cap taken off ${w.dealer}.`)}
+                            onClick={() => removeRow(w)}
                           >
                             <IconTrash size={16} />
                           </IconButton>
@@ -395,7 +426,7 @@ const WarningDealers = () => {
                   <TableRow>
                     <TableCell colSpan={COLS.length + (isAdmin ? 1 : 0)} sx={{ color: 'text.secondary' }}>
                       {!dealers.length
-                        ? 'No dealer has a credit cap yet.'
+                        ? 'No dealer has a credit cap or a note yet.'
                         : show === WARN && !warnings.length
                         ? 'No dealer is blacklisted or over their cap.'
                         : 'No dealer matches.'}

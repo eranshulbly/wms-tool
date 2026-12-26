@@ -913,6 +913,13 @@ def test_warning_dealers_are_the_capped_dealers_blacklisted_and_over_cap_first()
     assert a['pdc_amount'] == _D('700') and a['dealer'] == 'Dealer A (Agra)'
     assert out[0]['effective_os'] == 0 and out[2]['effective_os'] == _D('200')   # 800 less 600 logged
 
+    # D has only a note: listed last, no cap, no status, over by nothing — still its O/S.
+    out = RR.warning_dealers(dealers, bills, pays, cheques, caps, also={'D'})
+    assert [(w['dealer_id'], w['status']) for w in out] == [('C', RR.BLACKLISTED), ('A', RR.OVER_CAP),
+                                                            ('B', RR.WITHIN_CAP), ('D', None)]
+    d = out[3]
+    assert (d['cap'], d['over_by'], d['effective_os']) == (None, 0, _D('900'))
+
 
 def test_cap_status():
     from decimal import Decimal as _D

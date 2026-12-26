@@ -953,9 +953,10 @@ def warning_dealers(company_id, today=None, read_cheques=False):
         _read_cheques(company_id, today)
     inputs = _export_inputs(company_id, today)
     caps = credit_caps(company_id)
+    notes = dealer_notes(company_id)
     found = R.warning_dealers(inputs['dealers'], inputs['bills'], inputs['payments'], inputs['cheques'],
                               {k: v['cap'] for k, v in caps.items()},
-                              inputs['bounced_cheques'].keys(), inputs['cleared'])
+                              inputs['bounced_cheques'].keys(), inputs['cleared'], also=notes.keys())
     by_id = {d['dealer_id']: d for d in inputs['dealers']}
     placed, unassigned, note = {}, {}, ''
     rows, outlets = exec_beats(company_id), _outlets(company_id)
@@ -971,7 +972,8 @@ def warning_dealers(company_id, today=None, read_cheques=False):
         w['executives'] = p['executives'] if p else []
         w['beat'] = (p or {}).get('beat_name') or ''
         w['unassigned_why'] = '' if p else (unassigned.get(w['dealer_id']) or note)
-        w['set_by'], w['set_on'] = caps[w['dealer_id']]['set_by'], caps[w['dealer_id']]['set_on']
+        c = caps.get(w['dealer_id']) or {}
+        w['set_by'], w['set_on'] = c.get('set_by') or '', c.get('set_on')
     # DMS dealers not in Tally, blacklisted: first, with nothing owed (no Tally bills).
     label = lambda n, t: f"{n} ({t})" if t else n
     black = dms_blacklist(company_id)
@@ -981,14 +983,23 @@ def warning_dealers(company_id, today=None, read_cheques=False):
             'executives': [], 'beat': '', 'unassigned_why': 'Not in Tally (DMS only)',
             'set_by': b['set_by'], 'set_on': b['set_on']}
            for k, b in sorted(black.items(), key=lambda kv: kv[1]['name'].casefold())]
+    # DMS dealers not in Tally with only a note (not blacklisted): after everyone else.
+    only = dms_only_dealers(company_id)
+    for dealer_id in sorted(notes):
+        k = dealer_id[len(DMS_PREFIX):] if dealer_id.startswith(DMS_PREFIX) else None
+        if k is None or k in black or k not in only:
+            continue
+        found.append({'dealer_id': dealer_id, 'dealer': label(only[k]['name'], only[k]['town']), 'dms_only': True,
+                      'cap': None, 'status': None, 'effective_os': ZERO_CAP, 'over_by': ZERO_CAP,
+                      'oldest_days': None, 'bills': [], 'pdcs': [], 'pdc_amount': ZERO_CAP,
+                      'executives': [], 'beat': '', 'unassigned_why': 'Not in Tally (DMS only)',
+                      'set_by': '', 'set_on': None})
     picker = [{'dealer_id': d['dealer_id'], 'dealer': label(d['dealer_name'], d.get('town'))}
               for d in inputs['dealers']]
-    only = dms_only_dealers(company_id)
     for k, b in black.items():
         only.setdefault(k, {'name': b['name'], 'town': b['town']})
     picker += [{'dealer_id': DMS_PREFIX + k, 'dealer': label(o['name'], o['town']), 'dms_only': True}
                for k, o in only.items()]
-    notes = dealer_notes(company_id)
     for w in dms + found:
         n = notes.get(w['dealer_id']) or {}
         w['note'], w['note_by'], w['note_on'] = n.get('note') or '', n.get('set_by') or '', n.get('set_on')
