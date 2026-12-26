@@ -1150,8 +1150,9 @@ class DmsInventory(Resource):
 class SkuLocations(Resource):
     """SKU Location tile: every product with its bin (product_location, learned from the
     stock sheet on Download DMS Input — platform/catalog/pack_location.py), the date of
-    the latest Ebco tax invoice it was on in PO Check (po_check_line / po_check_invoice),
-    and its stock from the DMS Inventory Report uploaded on TAT Check (tat_inventory,
+    the latest Ebco tax invoice it was on in PO Check (po_check_line / po_check_invoice) —
+    or, for a SKU on none of those (bought on another seller's bill), the latest DMS GRN
+    approval date (tat_grn), marked source 'grn' — and its stock from the DMS Inventory Report uploaded on TAT Check (tat_inventory,
     Ebco's), with that upload's time. A SKU in stock in the
     Inventory Report but not in the product master is listed too, with no bin. Read-only; the whole
     list (a few hundred products), searched in the browser. The two sources are merged here
@@ -1171,7 +1172,7 @@ class SkuLocations(Resource):
             company_id = tat.ebco_company_id()
         except tat.TatCheckError:
             company_id = None
-        stock, uploaded_on, po_dates = {}, None, {}
+        stock, uploaded_on, po_dates, grn_dates = {}, None, {}, {}
         if company_id is not None:
             for r in mysql_manager.execute_query(
                     'SELECT sku_code, sku_name, stock_qty FROM tat_inventory WHERE company_id = %s',
@@ -1189,11 +1190,26 @@ class SkuLocations(Resource):
                 k = (r['sku_code'] or '').strip().upper()
                 if k and (k not in po_dates or r['d'] > po_dates[k]):
                     po_dates[k] = r['d']
+            for r in mysql_manager.execute_query(
+                    """SELECT sku_code, MAX(approved_date) AS d FROM tat_grn
+                       WHERE company_id = %s AND approved_date IS NOT NULL
+                       GROUP BY sku_code""", (company_id,)) or []:
+                k = (r['sku_code'] or '').strip().upper()
+                if k and (k not in grn_dates or r['d'] > grn_dates[k]):
+                    grn_dates[k] = r['d']
             last = mysql_manager.execute_query(
                 "SELECT uploaded_on FROM tat_upload_log WHERE company_id = %s AND feed = 'inventory' "
                 "ORDER BY id DESC LIMIT 1", (company_id,))
             if last and last[0]['uploaded_on']:
                 uploaded_on = last[0]['uploaded_on'].isoformat(timespec='seconds')
+        def purchase(k):
+            # PO Check first; the GRN only for a SKU on no PO Check invoice.
+            if k in po_dates:
+                return {'last_po_invoice_date': po_dates[k].isoformat(), 'last_po_source': 'po_check'}
+            if k in grn_dates:
+                return {'last_po_invoice_date': grn_dates[k].isoformat(), 'last_po_source': 'grn'}
+            return {'last_po_invoice_date': None, 'last_po_source': None}
+
         items, seen = [], set()
         for r in rows:
             k = (r['code'] or '').strip().upper()
@@ -1205,7 +1221,7 @@ class SkuLocations(Resource):
                 'code': r['code'],
                 'name': r['name'] or (s['name'] if s else ''),
                 'bin_location': r['bin_location'] or '',
-                'last_po_invoice_date': po_dates[k].isoformat() if k in po_dates else None,
+                **purchase(k),
                 # Not in the Inventory Report: none in stock (it lists every SKU it holds).
                 'stock': s['qty'] if s else (0.0 if stock else None),
             })
@@ -1214,8 +1230,7 @@ class SkuLocations(Resource):
         for k, s in stock.items():
             if k not in seen and s['qty'] > 0:
                 items.append({'code': k, 'name': s['name'], 'bin_location': '',
-                              'last_po_invoice_date': po_dates[k].isoformat() if k in po_dates else None,
-                              'stock': s['qty']})
+                              **purchase(k), 'stock': s['qty']})
         # By bin (the order the picklist walks the warehouse), products with no bin last.
         items.sort(key=lambda x: (not x['bin_location'], x['bin_location'], x['code']))
         return {'success': True, 'items': items, 'stock_uploaded_on': uploaded_on}, 200

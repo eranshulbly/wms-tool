@@ -19,6 +19,7 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Tooltip,
   Typography
 } from '@material-ui/core';
 import { IconRefresh } from '@tabler/icons';
@@ -40,7 +41,8 @@ const COLUMNS = [
   { key: 'code', label: 'SKU Code', text: (x) => x.code },
   { key: 'name', label: 'Name', text: (x) => x.name },
   { key: 'location', label: 'Location', text: (x) => x.bin_location || 'No location' },
-  { key: 'po', label: 'Latest PO Invoice', text: (x) => fmtDate(x.last_po_invoice_date) },
+  // A date from the DMS GRN (a SKU on no PO Check invoice) carries a GRN tag, searchable too.
+  { key: 'po', label: 'Latest PO Invoice', text: (x) => `${fmtDate(x.last_po_invoice_date)}${x.last_po_source === 'grn' ? ' GRN' : ''}` },
   { key: 'stock', label: 'Qty in Stock', align: 'right', text: (x) => fmtNum(x.stock) }
 ];
 
@@ -147,7 +149,16 @@ const SkuLocations = () => {
                       </Typography>
                     )}
                   </TableCell>
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(x.last_po_invoice_date)}</TableCell>
+                  <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                    {fmtDate(x.last_po_invoice_date)}
+                    {x.last_po_source === 'grn' && (
+                      <Tooltip title="Not on any PO Check invoice: the date its last GRN was approved in DMS">
+                        <Typography component="span" variant="caption" color="textSecondary" sx={{ ml: 0.75 }}>
+                          GRN
+                        </Typography>
+                      </Tooltip>
+                    )}
+                  </TableCell>
                   <TableCell align="right">{fmtNum(x.stock)}</TableCell>
                 </TableRow>
               ))}
