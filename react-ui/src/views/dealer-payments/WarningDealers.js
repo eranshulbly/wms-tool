@@ -1,5 +1,4 @@
 import React, { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
-import PropTypes from 'prop-types';
 import { useSelector } from 'react-redux';
 import {
   Alert,
@@ -21,7 +20,7 @@ import {
   TextField,
   Typography
 } from '@material-ui/core';
-import { IconChevronDown, IconChevronRight, IconPencil, IconTrash } from '@tabler/icons';
+import { IconPencil, IconTrash } from '@tabler/icons';
 import { errMsg, getWarningDealers, setCreditCap, setDealerNote } from '../../services/dealerPaymentsService';
 import CreditCapChip from '../../ui-component/CreditCapChip';
 import { refreshBlacklist } from '../../ui-component/BlacklistMark';
@@ -41,25 +40,10 @@ const CAPPED = 'capped';
 
 const execLabel = (w) => (w.executives.length ? w.executives.join(', ') : 'Unassigned');
 
-const PdcList = ({ w }) =>
-  w.pdcs.length ? (
-    <Box>
-      {w.pdcs.map((c) => (
-        <Box key={`${c.cheque_no}-${c.bank}`} sx={{ whiteSpace: 'nowrap' }}>
-          PDC dated {fmtDate(c.cheque_date)}, {inr(c.amount)}
-        </Box>
-      ))}
-    </Box>
-  ) : (
-    <Typography variant="body2" color="textSecondary">
-      None
-    </Typography>
-  );
-
-PdcList.propTypes = { w: PropTypes.object.isRequired };
-
-const COLS = ['Dealer', 'Sales executive', 'Credit cap', 'Effective O/S', 'Over the cap by', 'Oldest unpaid bill', 'PDCs held', 'Notes', 'Set by'];
-const RIGHT = new Set([2, 3, 4, 5]);
+// Only what a decision needs: who, whose dealer, the cap, the note. Blacklisted / over the cap
+// shows as the red tag under the dealer's name.
+const COLS = ['Dealer', 'Sales executive', 'Credit cap', 'Notes'];
+const RIGHT = new Set([2]);
 
 const WarningDealers = () => {
   const { user } = useSelector((state) => state.account);
@@ -67,10 +51,9 @@ const WarningDealers = () => {
   const [rep, setRep] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [show, setShow] = useState(WARN);
+  const [show, setShow] = useState(CAPPED);
   const [exec, setExec] = useState(ALL);
   const [search, setSearch] = useState('');
-  const [open, setOpen] = useState({});
   const [pick, setPick] = useState(null); // the dealer in the Set credit cap box
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
@@ -290,18 +273,13 @@ const WarningDealers = () => {
               <TableBody>
                 {rows.map((w) => (
                   <Fragment key={w.dealer_id}>
-                    <TableRow
-                      hover
-                      sx={{ cursor: 'pointer', verticalAlign: 'top' }}
-                      onClick={() => setOpen((x) => ({ ...x, [w.dealer_id]: !x[w.dealer_id] }))}
-                    >
+                    <TableRow hover sx={{ verticalAlign: 'top' }}>
                       <TableCell sx={{ fontWeight: 600 }}>
                         <Box display="flex" alignItems="center" gap={0.5}>
-                          {open[w.dealer_id] ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
                           {w.dealer}
                           {w.dms_only && <Chip size="small" variant="outlined" label="DMS only" sx={{ ml: 0.5 }} />}
                         </Box>
-                        <Box sx={{ mt: 0.5, ml: 2.5 }}>
+                        <Box sx={{ mt: 0.5 }}>
                           <CreditCapChip status={w.status} cap={w.cap} owed={w.effective_os} showWithin />
                         </Box>
                       </TableCell>
@@ -327,16 +305,6 @@ const WarningDealers = () => {
                           inr(w.cap)
                         )}
                       </TableCell>
-                      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                        {inr(w.effective_os)}
-                      </TableCell>
-                      <TableCell align="right" sx={{ whiteSpace: 'nowrap', fontWeight: 600, color: Number(w.over_by) > 0 ? 'error.main' : undefined }}>
-                        {Number(w.over_by) > 0 ? inr(w.over_by) : '—'}
-                      </TableCell>
-                      <TableCell align="right">{w.oldest_days !== null && w.oldest_days !== undefined ? `${w.oldest_days} days` : '—'}</TableCell>
-                      <TableCell>
-                        <PdcList w={w} />
-                      </TableCell>
                       <TableCell sx={{ minWidth: 180, maxWidth: 320 }}>
                         {w.note ? (
                           <>
@@ -352,12 +320,6 @@ const WarningDealers = () => {
                             —
                           </Typography>
                         )}
-                      </TableCell>
-                      <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                        <Typography variant="body2">{w.set_by || '—'}</Typography>
-                        <Typography variant="caption" color="textSecondary">
-                          {w.set_on ? fmtDate(w.set_on) : ''}
-                        </Typography>
                       </TableCell>
                       {isAdmin && (
                         <TableCell sx={{ whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()}>
@@ -382,44 +344,6 @@ const WarningDealers = () => {
                         </TableCell>
                       )}
                     </TableRow>
-                    {open[w.dealer_id] && (
-                      <TableRow>
-                        <TableCell colSpan={COLS.length + (isAdmin ? 1 : 0)} sx={{ bgcolor: '#fafbfc', py: 1 }}>
-                          {w.bills.length ? (
-                            <Table size="small">
-                              <TableHead>
-                                <TableRow>
-                                  {['Bill', 'Bill date', 'Days since bill', 'Still unpaid'].map((h, i) => (
-                                    <TableCell key={h} align={i >= 2 ? 'right' : 'left'} sx={{ fontWeight: 600 }}>
-                                      {h}
-                                    </TableCell>
-                                  ))}
-                                </TableRow>
-                              </TableHead>
-                              <TableBody>
-                                {w.bills.map((b) => (
-                                  <TableRow key={b.ref_no}>
-                                    <TableCell sx={{ fontFamily: 'monospace' }}>{b.ref_no}</TableCell>
-                                    <TableCell>{fmtDate(b.bill_date)}</TableCell>
-                                    <TableCell align="right">{b.days ?? '—'}</TableCell>
-                                    <TableCell align="right">{inr(b.amount)}</TableCell>
-                                  </TableRow>
-                                ))}
-                              </TableBody>
-                            </Table>
-                          ) : (
-                            <Typography variant="body2" color="textSecondary">
-                              {w.dms_only ? 'Not in Tally — no bills to show.' : 'No unpaid bill in the Tally Outstanding.'}
-                            </Typography>
-                          )}
-                          {!w.executives.length && w.unassigned_why && (
-                            <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>
-                              No executive: {w.unassigned_why}
-                            </Typography>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    )}
                   </Fragment>
                 ))}
                 {rep && !rows.length && (
