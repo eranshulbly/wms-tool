@@ -20,7 +20,7 @@ const SKU_MASTER_DEF = {
   accept: '.csv,.xlsx,.xls',
   upload: (_feed, file) =>
     poBuilderService.uploadMaster(file, '', true).then((r) => ({ result: { counts: { SKU: r.master.row_count } } })),
-  replacedText: 'Kept as a new SKU master version; PO Builder and TAT Check use it too.'
+  replacedText: 'Kept as a new SKU master version; Primary Order and TAT Check use it too.'
 };
 
 const byFeed = (list, feed) => list.find((f) => f.feed === feed);

@@ -1,13 +1,14 @@
-// PO Builder menu group — supplier POs and the master data behind them. The SKU master and
+// Primary Order menu group (was PO Builder) — supplier POs, the master data behind them,
+// and PO Check (Ebco's tax invoices against them). The SKU master and
 // scheme uploads are in the Admin group (menu-items/admin.js).
 
-import { IconShoppingCart, IconArrowsRightLeft, IconSettings } from '@tabler/icons';
+import { IconShoppingCart, IconArrowsRightLeft, IconSettings, IconFileInvoice } from '@tabler/icons';
 
 // ==============================|| PO BUILDER MENU ITEMS ||============================== //
 
 const poBuilder = {
     id: 'po-builder',
-    title: 'PO Builder',
+    title: 'Primary Order',
     type: 'group',
     children: [
         {
@@ -24,6 +25,15 @@ const poBuilder = {
             type: 'item',
             url: '/po-builder/sku-mapping',
             icon: IconArrowsRightLeft,
+            breadcrumbs: false
+        },
+        {
+            // Ebco's SAP tax invoices, line by line (views/po-check/PoCheck.js). Admin only.
+            id: 'po-builder-po-check',
+            title: 'PO Check',
+            type: 'item',
+            url: '/po-builder/po-check',
+            icon: IconFileInvoice,
             breadcrumbs: false
         },
         {

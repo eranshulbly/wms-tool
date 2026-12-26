@@ -99,6 +99,7 @@ const MainRoutes = () => {
                 '/po-builder',
                 '/tat-check',
                 '/po-check',
+                '/po-builder/po-check',
                 '/sku-location',
             ]}
         >
@@ -359,8 +360,11 @@ const MainRoutes = () => {
                     {/* SKU Location — a product's bin, stock and case size. Admin and the Ebco ops
                         manager (utils/roleScope.js); the API allows the same (shared/auth.py). */}
                     <Route path="/sku-location" render={() => <AuthGuard><SkuLocations /></AuthGuard>} />
+                    {/* PO Check is a page of Primary Order (menu-items/poBuilder.js); its old
+                        address still opens it. */}
+                    <Redirect exact from="/po-check" to="/po-builder/po-check" />
                     <Route
-                        path="/po-check"
+                        path="/po-builder/po-check"
                         render={() => (
                             <AuthGuard>
                                 <AdminGuard>

@@ -19,7 +19,6 @@ import {
     IconShoppingCart,
     IconClock,
     IconCurrencyRupee,
-    IconFileInvoice,
     IconMapPin
 } from '@tabler/icons';
 
@@ -95,8 +94,8 @@ const Launcher = () => {
         },
         {
             key: 'po-builder',
-            title: 'PO Builder',
-            description: 'Draft supplier POs from searches or customer lists and track every scheme slab live.',
+            title: 'Primary Order',
+            description: "Draft supplier POs with every scheme slab live, and check Ebco's tax invoices (PO Check).",
             icon: IconShoppingCart,
             color: theme.palette.primary.dark,
             tint: theme.palette.primary.light,
@@ -130,20 +129,9 @@ const Launcher = () => {
             show: isAdmin
         },
         {
-            key: 'po-check',
-            title: 'PO Check',
-            description: "Upload Ebco's SAP tax invoices; see every line's base and trade discount and value.",
-            icon: IconFileInvoice,
-            color: theme.palette.secondary.dark,
-            tint: theme.palette.secondary.light,
-            path: '/po-check',
-            // Same access as the backend (procurement/po_check/router.py): admin only.
-            show: isAdmin
-        },
-        {
             key: 'sku-location',
             title: 'SKU Location',
-            description: "Find a product's bin, with its stock and case size.",
+            description: "Find a product's location, its latest PO invoice date and its stock.",
             icon: IconMapPin,
             color: theme.palette.primary.dark,
             tint: theme.palette.primary.light,

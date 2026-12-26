@@ -140,7 +140,7 @@ def dms_order_csv(view, dms):
                                         ('dms_outlet_id', 'DMS outlet id'),
                                         ('dms_warehouse_id', 'DMS warehouse id')) if not dms.get(key)]
     if missing:
-        raise ExportError(f"Set the {', '.join(missing)} in PO Builder → Settings first.")
+        raise ExportError(f"Set the {', '.join(missing)} in Primary Order → Settings first.")
     lines = [l for l in _sorted_lines(view['lines']) if l['qty'] > 0]
     if not lines:
         raise ExportError('The PO has no quantities to order.')

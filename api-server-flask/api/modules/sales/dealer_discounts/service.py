@@ -245,7 +245,7 @@ def scheme_group_products(scheme_no):
     cid = company_id()
     sid = _scheme_id(cid)
     if not sid:
-        raise DealerDiscountError('No SKU-to-scheme map has been uploaded (PO Builder).')
+        raise DealerDiscountError('No SKU-to-scheme map has been uploaded (Primary Order).')
     rows = mysql_manager.execute_query(
         """SELECT s.sku_code, i.description, p.sd_pct
              FROM dms_scheme_group g
