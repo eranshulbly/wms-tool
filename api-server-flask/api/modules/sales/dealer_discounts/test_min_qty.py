@@ -1,6 +1,6 @@
 # -*- encoding: utf-8 -*-
-"""Minimum Selling Qty on Upload Orders (check._qty_issues): lines not billed in multiples
-of their product's Minimum Selling Qty, each with the quantity to bill."""
+"""Pack Size on Upload Orders (check._qty_issues): lines not billed in multiples
+of their product's Pack Size, each with the quantity to bill."""
 import pandas as pd
 
 from api.modules.sales.dealer_discounts import check, service
@@ -20,8 +20,8 @@ def _issues(monkeypatch, msq, *lines):
 def test_not_a_multiple_is_refused_with_the_next_multiple_up(monkeypatch):
     out = _issues(monkeypatch, {'SCR-1': 600.0}, ('SCR-1', 500), ('SCR-1', 1300))
     assert [(i['item_code'], i['applied'], i['allowed']) for i in out] == [
-        ('SCR-1', '500', 'multiples of 600 only — bill 600'),
-        ('SCR-1', '1,300', 'multiples of 600 only — bill 1,800')]
+        ('SCR-1', '500', 'pack size 600: multiples of it only — bill 600'),
+        ('SCR-1', '1,300', 'pack size 600: multiples of it only — bill 1,800')]
     assert all(i['check'] == 'Quantity' and i['unit'] == '' for i in out)
 
 

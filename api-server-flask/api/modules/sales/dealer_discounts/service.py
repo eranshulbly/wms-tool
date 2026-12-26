@@ -530,23 +530,23 @@ def product_discount_map(cid, codes):
     return {r['product_code'].strip().upper(): r['discount_pct'] for r in product_discounts(cid, codes)}
 
 
-# ── Minimum Selling Qty per product ─────────────────────────────────────────
+# ── Pack Size per product ─────────────────────────────────────────
 
 def _qty(value):
-    """A Minimum Selling Qty: a number above 0 (whole, or up to 3 decimals); None when blank."""
+    """A Pack Size: a number above 0 (whole, or up to 3 decimals); None when blank."""
     if value is None or str(value).strip() == '':
         return None
     try:
         q = round(float(str(value).strip()), 3)
     except ValueError:
-        raise DealerDiscountError('Enter the Minimum Selling Qty as a number, e.g. 600.')
+        raise DealerDiscountError('Enter the Pack Size as a number, e.g. 600.')
     if not q > 0:
-        raise DealerDiscountError('The Minimum Selling Qty must be more than 0.')
+        raise DealerDiscountError('The Pack Size must be more than 0.')
     return q
 
 
 def product_min_qtys(cid=None, codes=None):
-    """Every product with a Minimum Selling Qty: product, its name, the qty, who set it
+    """Every product with a Pack Size: product, its name, the qty, who set it
     and when. `codes` limits it to those products. Ordered by product."""
     cid = cid or company_id()
     sql = """SELECT product_code, min_qty, updated_by, updated_at
@@ -581,7 +581,7 @@ def add_product_min_qtys(product_codes, min_qty, user):
         raise DealerDiscountError('Choose at least one product.')
     q = _qty(min_qty)
     if q is None:
-        raise DealerDiscountError('Enter the Minimum Selling Qty.')
+        raise DealerDiscountError('Enter the Pack Size.')
     codes = [c for c in _product_codes(cid, product_codes) if c != ALL_PRODUCTS]
     if not codes:
         raise DealerDiscountError('Choose at least one product.')
@@ -597,7 +597,7 @@ def add_product_min_qtys(product_codes, min_qty, user):
 
 
 def set_product_min_qty(product_code, min_qty, user):
-    """Change one product's Minimum Selling Qty, or remove it (None / '') so any quantity
+    """Change one product's Pack Size, or remove it (None / '') so any quantity
     may be billed again."""
     cid = company_id()
     q = _qty(min_qty)
@@ -610,7 +610,7 @@ def set_product_min_qty(product_code, min_qty, user):
 
 
 def product_min_qty_map(cid, codes):
-    """{CODE: Minimum Selling Qty} for these products — what check.py reads."""
+    """{CODE: Pack Size} for these products — what check.py reads."""
     return {r['product_code'].strip().upper(): r['min_qty'] for r in product_min_qtys(cid, codes)}
 
 

@@ -88,7 +88,7 @@ const MainRoutes = () => {
                 // Admin routes
                 '/admin-controls',
                 '/dealer-discounts',
-                '/min-selling-qty',
+                '/pack-size',
                 '/sku-master-upload',
                 '/scheme-upload',
                 '/dealer-payments',
@@ -234,7 +234,7 @@ const MainRoutes = () => {
                         )}
                     />
                     <Route
-                        path="/min-selling-qty"
+                        path="/pack-size"
                         render={() => (
                             <AuthGuard>
                                 <AdminGuard>

@@ -104,7 +104,7 @@ CREATE TABLE IF NOT EXISTS product_discount (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 """, order=122)
 
-# Minimum Selling Qty: a product sold only in whole boxes (screws: 2 packets of 300 = 600
+# Pack Size: a product sold only in whole boxes (screws: 2 packets of 300 = 600
 # a box) is billed in multiples of this quantity, in the invoice's own unit. Upload Orders
 # refuses an invoice with a line that is not a multiple (check.py).
 register_table("product_min_qty", """

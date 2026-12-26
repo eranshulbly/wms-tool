@@ -45,10 +45,10 @@ const adminMenu = {
         },
         // Products sold only in whole boxes (views/admin/MinQtyPage.js).
         {
-            id: 'min-selling-qty',
-            title: 'Minimum Selling Qty',
+            id: 'pack-size',
+            title: 'Pack Size',
             type: 'item',
-            url: '/min-selling-qty',
+            url: '/pack-size',
             icon: IconBox,
             breadcrumbs: false,
         },

@@ -1,4 +1,4 @@
-// Minimum Selling Qty as its own page in the Admin section of the left panel
+// Pack Size as its own page in the Admin section of the left panel
 // (menu-items/admin.js). The content is views/admin/tabs/MinQtyTab.js.
 import React, { useCallback, useState } from 'react';
 import { Alert, Box, Grid, Paper, Snackbar, Typography } from '@material-ui/core';
@@ -15,7 +15,7 @@ const MinQtyPage = () => {
         <Grid container spacing={2}>
             <Grid item xs={12}>
                 <Typography variant="h3" style={{ marginBottom: 16, fontWeight: 600 }}>
-                    Minimum Selling Qty
+                    Pack Size
                 </Typography>
             </Grid>
             <Grid item xs={12}>

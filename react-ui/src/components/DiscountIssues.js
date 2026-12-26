@@ -1,5 +1,5 @@
 // Why an invoice was refused on Upload Orders: the lines billed with discounts other than
-// those set in Dealer Discounts, or not in multiples of a product's Minimum Selling Qty
+// those set in Dealer Discounts, or not in multiples of a product's Pack Size
 // (api/modules/sales/dealer_discounts/check.py). `unit` is what follows the invoice's
 // value ('%' when not given; '' for a quantity).
 import React from 'react';

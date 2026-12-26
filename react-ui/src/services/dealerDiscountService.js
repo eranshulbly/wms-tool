@@ -63,7 +63,7 @@ export const addProductDiscounts = (productCodes, discountPct) =>
 export const setProductDiscount = (productCode, discountPct) =>
   data(api.put('dealer-discounts/product-discounts', { product_code: productCode, discount_pct: discountPct }));
 
-// Minimum Selling Qty per product: billed only in multiples of it (whole boxes) on Upload Orders.
+// Pack Size per product: billed only in multiples of it (whole boxes) on Upload Orders.
 export const getProductMinQtys = () => data(api.get('dealer-discounts/product-min-qty'));
 
 export const addProductMinQtys = (productCodes, minQty) =>

@@ -15,7 +15,7 @@ its picklist can be printed.
                    product's SD % (the scheme file); a product in none must have none (0).
   Cash Discount %  the invoice's Cash Discount, as a % of its Total, must be the dealer's
                    Cash Discount % — none set means none may be given.
-  Quantity         a product with a Minimum Selling Qty (sold only in whole boxes, e.g.
+  Quantity         a product with a Pack Size (sold only in whole boxes, e.g.
                    600 screws) must be billed in multiples of it; the refusal says the
                    quantity to bill instead (the next multiple up). Checked for every
                    party, in the Outlet Master or not: it is the product's rule.
@@ -102,8 +102,8 @@ def _qty_txt(v):
 
 
 def _qty_issues(cid, inv, codes):
-    """The lines billed in a quantity that is not a multiple of their product's Minimum
-    Selling Qty, each with the quantity to bill: the next multiple up."""
+    """The lines billed in a quantity that is not a multiple of their product's Pack
+    Size, each with the quantity to bill: the next multiple up."""
     from api.modules.sales.dealer_discounts import service as dd
     msq = dd.product_min_qty_map(cid, codes)
     if not msq:
@@ -121,7 +121,7 @@ def _qty_issues(cid, inv, codes):
         want = max(1, math.ceil(boxes - 1e-6)) * step
         out.append({'item_code': code, 'item_name': _s(r.get('Part Description')), 'check': 'Quantity',
                     'applied': _qty_txt(qty), 'unit': '',
-                    'allowed': f'multiples of {_qty_txt(step)} only — bill {_qty_txt(want)}'})
+                    'allowed': f'pack size {_qty_txt(step)}: multiples of it only — bill {_qty_txt(want)}'})
     return out
 
 
@@ -165,7 +165,7 @@ def check_invoice_discounts(df, company_id):
     dealer = _find_dealer(cid, gstin, party)
     if not dealer:
         # A party not in the Outlet Master (a new one): discounts not checked — but a
-        # product's Minimum Selling Qty is, as it is the product's rule, not the dealer's.
+        # product's Pack Size is, as it is the product's rule, not the dealer's.
         logger.info('Invoice %s: %s (GSTIN %s) not in the Outlet Master; discounts not checked',
                     invoice_no, party, gstin)
         if qty_issues:

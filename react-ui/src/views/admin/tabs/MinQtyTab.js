@@ -1,4 +1,4 @@
-// Admin → Minimum Selling Qty (views/admin/MinQtyPage.js): products sold only in whole boxes (e.g.
+// Admin → Pack Size (views/admin/MinQtyPage.js): products sold only in whole boxes (e.g.
 // screws: 2 packets of 300 = 600 a box). Upload Orders refuses a tax invoice with a line of
 // such a product that is not a multiple of it, and says the quantity to bill (the next
 // multiple up) — api/modules/sales/dealer_discounts/check.py.
@@ -34,7 +34,6 @@ import {
   setProductMinQty
 } from '../../../services/dealerDiscountService';
 
-const fmt = (v) => (v == null ? '—' : `${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })}%`);
 const fmtQty = (v) => (v == null ? '—' : Number(v).toLocaleString('en-IN', { maximumFractionDigits: 3 }));
 const errMsg = (e, fallback) => e?.response?.data?.msg || fallback;
 
@@ -42,9 +41,9 @@ const parseQty = (text) => {
   const t = String(text ?? '')
     .replace(/,/g, '')
     .trim();
-  if (!t) return { error: 'Enter the Minimum Selling Qty.' };
+  if (!t) return { error: 'Enter the Pack Size.' };
   const n = Number(t);
-  if (!Number.isFinite(n) || n <= 0) return { error: 'Enter a Minimum Selling Qty more than 0, e.g. 600.' };
+  if (!Number.isFinite(n) || n <= 0) return { error: 'Enter a Pack Size more than 0, e.g. 600.' };
   return { value: Math.round(n * 1000) / 1000 };
 };
 
@@ -59,7 +58,7 @@ const fmtWhen = (iso) => {
 const COLS = [
   { key: 'product_code', label: 'Product', text: (r) => r.product_code },
   { key: 'description', label: 'Description', text: (r) => r.description },
-  { key: 'min_qty', label: 'Minimum Selling Qty', align: 'right', text: (r) => fmtQty(r.min_qty) },
+  { key: 'min_qty', label: 'Pack Size', align: 'right', text: (r) => fmtQty(r.min_qty) },
   { key: 'updated', label: 'Last changed', text: (r) => `${fmtWhen(r.updated_at)} ${r.updated_by}` }
 ];
 
@@ -124,7 +123,7 @@ const MinQtyTab = ({ notify, onCount }) => {
     setLoading(true);
     getProductMinQtys()
       .then((d) => show(d.rows))
-      .catch((e) => notify(errMsg(e, 'Could not load the Minimum Selling Qty.'), 'error'))
+      .catch((e) => notify(errMsg(e, 'Could not load the Pack Size.'), 'error'))
       .finally(() => setLoading(false));
   }, [show, notify]);
 
@@ -225,10 +224,7 @@ const MinQtyTab = ({ notify, onCount }) => {
               <li {...props} key={o.product_code}>
                 <Box minWidth={0}>
                   <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                    {o.product_code}{' '}
-                    <Typography component="span" variant="caption" color="textSecondary">
-                      scheme SD {fmt(o.product_sd_pct)}
-                    </Typography>
+                    {o.product_code}
                   </Typography>
                   <Typography variant="caption" color="textSecondary" component="div" noWrap>
                     {o.description}
@@ -241,7 +237,7 @@ const MinQtyTab = ({ notify, onCount }) => {
             )}
           />
           <Typography variant="body2" sx={{ alignSelf: 'center' }}>
-            Minimum Selling Qty
+            Pack Size
           </Typography>
           {qtyInput(qty, setQty, 'e.g. 600', add)}
           <Button variant="contained" onClick={add} disabled={busy}>
@@ -273,7 +269,7 @@ const MinQtyTab = ({ notify, onCount }) => {
           <CircularProgress size={24} />
         </Box>
       ) : rows.length === 0 ? (
-        <Alert severity="info">No product has a Minimum Selling Qty yet — any quantity may be billed. Add some above.</Alert>
+        <Alert severity="info">No product has a Pack Size yet — any quantity may be billed. Add some above.</Alert>
       ) : (
         <TableContainer sx={{ maxHeight: 620 }}>
           <Table size="small" stickyHeader>

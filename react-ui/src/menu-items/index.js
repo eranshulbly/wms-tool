@@ -17,7 +17,7 @@ const menuItems = {
 // Which section a given route belongs to. Keys are section group ids above.
 export const SECTION_FOR_PATH = [
     { match: (p) => p.startsWith('/admin'), section: 'admin' },
-    { match: (p) => ['/sku-master-upload', '/scheme-upload', '/dealer-discounts', '/min-selling-qty'].includes(p),
+    { match: (p) => ['/sku-master-upload', '/scheme-upload', '/dealer-discounts', '/pack-size'].includes(p),
       section: 'admin' },
     { match: (p) => p.startsWith('/po-builder'), section: 'po-builder' },
     { match: (p) => p.startsWith('/dealer-payments'), section: 'dealer-payments' },
