@@ -33,7 +33,9 @@ export const addDealerSd = (outletId, productCodes, sdPct) =>
 export const setDealerSd = (outletId, productCode, sdPct) =>
   data(api.put('dealer-discounts/dealer-sd', { outlet_id: outletId, product_code: productCode, sd_pct: sdPct }));
 
-export const searchDiscountProducts = (search) => data(api.get('dealer-discounts/products', { params: { search } }));
+// hideDiscontinued leaves out SKUs the SKU master files under the Discontinued category.
+export const searchDiscountProducts = (search, { hideDiscontinued = false } = {}) =>
+  data(api.get('dealer-discounts/products', { params: { search, ...(hideDiscontinued ? { hide_discontinued: 1 } : {}) } }));
 
 // Product code meaning "all products" for a dealer's SD %.
 export const ALL_PRODUCTS = '*';

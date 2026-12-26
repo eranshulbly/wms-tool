@@ -202,15 +202,23 @@ def _master_items(cid, where, params, limit):
              LIMIT {int(limit)}""", (cid, cid, *params)) or []
 
 
-def search_products(q, limit=20):
+DISCONTINUED = 'Discontinued'  # the SKU master's Category for Ebco's retired codes
+
+
+def search_products(q, limit=20, hide_discontinued=False):
     """SKU master products whose code or name contains `q`, codes starting with it first:
-    code, name and the product's own SD % (None when the scheme file does not list it)."""
+    code, name and the product's own SD % (None when the scheme file does not list it).
+    hide_discontinued leaves out products whose master Category is Discontinued."""
     cid = company_id()
     t = (q or '').strip()
     if not t:
         return []
-    rows = _master_items(cid, '(i.sku_code LIKE %s OR i.description LIKE %s)',
-                         (f'%{t}%', f'%{t}%', f'{t}%'), limit)
+    where = '(i.sku_code LIKE %s OR i.description LIKE %s)'
+    params = (f'%{t}%', f'%{t}%')
+    if hide_discontinued:
+        where += " AND COALESCE(i.category, '') <> %s"
+        params += (DISCONTINUED,)
+    rows = _master_items(cid, where, (*params, f'{t}%'), limit)
     return [{'product_code': r['sku_code'], 'description': r['description'] or '',
              'product_sd_pct': _num(r['sd_pct'])} for r in rows]
 

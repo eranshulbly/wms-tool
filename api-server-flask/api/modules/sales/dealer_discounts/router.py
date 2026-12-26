@@ -169,7 +169,9 @@ class ProductMinQty(Resource):
 class DealerDiscountProducts(Resource):
     @_admin
     def get(self, current_user):
-        return {'success': True, 'products': svc.search_products(request.args.get('search') or '')}, 200
+        return {'success': True, 'products': svc.search_products(
+            request.args.get('search') or '',
+            hide_discontinued=request.args.get('hide_discontinued') == '1')}, 200
 
 
 @rest_api.route(f'{BASE}/scheme-groups')

@@ -252,7 +252,7 @@ def build(lines, stock, held=None, marked=None, outstanding=None):
     {outlet name key: {total, over_days, oldest_days, pdcs}} (dealer_payments.service.
     outstanding_names): a dealer among them gets `outstanding` — its total outstanding,
     what is unpaid over 30 days and its credit cap and cap status (None: no bills in the
-    Tally Outstanding and no cap)."""
+    Tally Outstanding and no cap), and `note` its Warning Dealers note (None: none)."""
     from api.modules.sales.beat_outstanding.parser import name_key
     outstanding = outstanding or {}
     held = held or {}
@@ -289,7 +289,10 @@ def build(lines, stock, held=None, marked=None, outstanding=None):
                                 'cap_status': w.get('cap_status'),
                                 'dms_only': bool(w.get('dms_only')),
                                 'pdcs': [{'cheque_date': str(c['cheque_date']), 'amount': float(c['amount'])}
-                                     for c in w['pdcs']]} if w else None}
+                                     for c in w['pdcs']]} if w and not w.get('note_only') else None,
+                'note': ({'note': w['note'], 'note_by': w.get('note_by') or '',
+                          'note_on': w['note_on'].isoformat() if w.get('note_on') else None}
+                         if w and w.get('note') else None)}
         d['orders'].append({
             'order_id': o['order_id'], 'order_date': o['order_date'].isoformat(),
             'order_state': o['order_state'], 'status': o['status'], 'value': o['value'],

@@ -82,6 +82,19 @@ const OutstandingLine = ({ o }) =>
   );
 OutstandingLine.propTypes = { o: PropTypes.object };
 
+// The dealer's note from Admin → Warning Dealers, with who wrote it and when on hover.
+const NoteLine = ({ n }) =>
+  n?.note ? (
+    <Typography
+      variant="body2"
+      title={[n.note_by && `By ${n.note_by}`, n.note_on && stamp(n.note_on)].filter(Boolean).join(', ') || undefined}
+      sx={{ mt: 0.25, whiteSpace: 'pre-wrap', color: 'warning.dark' }}
+    >
+      <b>Note:</b> {n.note}
+    </Typography>
+  ) : null;
+NoteLine.propTypes = { n: PropTypes.object };
+
 const heldLabel = (h) =>
   h ? `On hold${h.held_by ? ` by ${h.held_by}` : ''}${h.held_on ? `, ${new Date(h.held_on).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}` : '';
 const dateLabel = (iso) =>
@@ -312,6 +325,7 @@ const OrderFulfilment = () => {
                           </Typography>
                         )}
                         <OutstandingLine o={o.dealer.outstanding} />
+                        <NoteLine n={o.dealer.note} />
                       </TableCell>
                       <TableCell sx={{ fontWeight: 600 }}>
                         <Box display="flex" alignItems="center" gap={0.5}>
@@ -455,6 +469,7 @@ const OrderFulfilment = () => {
                           )}
                         </Box>
                         <OutstandingLine o={d.outstanding} />
+                        <NoteLine n={d.note} />
                       </TableCell>
                     </TableRow>
                     {d.orders.map((o) => {

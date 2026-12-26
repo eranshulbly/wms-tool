@@ -137,7 +137,7 @@ const MinQtyTab = ({ notify, onCount }) => {
     let stale = false;
     setSearching(true);
     const t = setTimeout(() => {
-      searchDiscountProducts(term)
+      searchDiscountProducts(term, { hideDiscontinued: true })
         .then((d) => !stale && setOptions(d.products || []))
         .catch(() => !stale && setOptions([]))
         .finally(() => !stale && setSearching(false));

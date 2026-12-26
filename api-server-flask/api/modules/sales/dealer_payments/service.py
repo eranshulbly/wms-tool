@@ -1012,22 +1012,40 @@ def outstanding_names(company_id, today=None):
     """{name key: {total, over_days, oldest_days, pdcs}} for every dealer with bills in the
     latest Tally Outstanding (rules.dealer_outstanding), by the names it may go by in the DMS
     (beats._names, and the Outlet Master name OUTLET_ALIASES gives) — for Order Fulfilment to
-    show beside each dealer's orders, with its credit cap."""
+    show beside each dealer's orders, with its credit cap and its Warning Dealers note
+    (note, note_by, note_on). A dealer with only a note: {note_only: True, note, ...}."""
     from api.modules.sales.beat_outstanding.parser import OUTLET_ALIASES
     from api.modules.sales.dealer_payments import beats as B
     inputs = _export_inputs(company_id, today or today_ist())
     found = R.dealer_outstanding(inputs['dealers'], inputs['bills'], inputs['payments'], inputs['cheques'],
                                  inputs['bounced_cheques'].keys(), inputs['cleared'], caps=_caps(company_id))
     by_id = {d['dealer_id']: d for d in dealers(company_id)}
+    notes = dealer_notes(company_id)
+
+    def noted(o, dealer_id):
+        n = notes.get(dealer_id) or {}
+        o['note'], o['note_by'], o['note_on'] = n.get('note') or '', n.get('set_by') or '', n.get('set_on')
+        return o
+
+    # A Tally dealer with a note but no bills and no cap: only its note to show.
+    for dealer_id in notes:
+        if dealer_id in by_id and dealer_id not in found:
+            found[dealer_id] = {'note_only': True}
     out = {}
     for dealer_id, o in found.items():
+        noted(o, dealer_id)
         names = B._names(by_id.get(dealer_id, {}))
         for k in names + [OUTLET_ALIASES[k] for k in names if k in OUTLET_ALIASES]:
             out.setdefault(k, o)
     # DMS dealers not in Tally, blacklisted on Warning Dealers: flagged by their own name.
     for k in dms_blacklist(company_id):
-        out.setdefault(k, {'total': ZERO_CAP, 'over_days': ZERO_CAP, 'oldest_days': None, 'pdcs': [],
-                           'cap': ZERO_CAP, 'cap_status': R.BLACKLISTED, 'dms_only': True})
+        out.setdefault(k, noted({'total': ZERO_CAP, 'over_days': ZERO_CAP, 'oldest_days': None, 'pdcs': [],
+                                 'cap': ZERO_CAP, 'cap_status': R.BLACKLISTED, 'dms_only': True},
+                                DMS_PREFIX + k))
+    # DMS dealers not in Tally with only a note: by their own name too.
+    for dealer_id in notes:
+        if dealer_id.startswith(DMS_PREFIX):
+            out.setdefault(dealer_id[len(DMS_PREFIX):], noted({'note_only': True}, dealer_id))
     return out, inputs['as_of']
 
 
