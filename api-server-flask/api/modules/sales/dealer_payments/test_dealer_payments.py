@@ -979,3 +979,15 @@ def test_ageing_takes_received_off_the_oldest_debit_first():
     assert party[1:] == (18682, 325.56, 18682, None, None, None, None, 325.56, None, None)
     party, _g = _ageing_rows([pay('20000')])         # more than the Debit: a Credit under < 30
     assert party[1:] == (None, 1143.56, None, 818, None, None, None, 325.56, None, None)
+
+
+def test_cash_sale_goes_to_no_executive():
+    from api.modules.sales.dealer_payments import beats as B
+    outlets = [{'outlet_id': '1', 'outlet_name': 'CASH', 'beat_id': 'b1', 'beat_name': 'Anmol_BAREILLY', 'city': 'Bareilly'},
+               {'outlet_id': '2', 'outlet_name': 'Gupta Traders', 'beat_id': 'b1', 'beat_name': 'Anmol_BAREILLY', 'city': 'Bareilly'}]
+    execs = [{'se_name': 'Kamlesh Kumar', 'beat_name': 'Anmol_BAREILLY'}]
+    dealers = [{'dealer_id': 'C', 'dealer_name': 'Cash', 'town': 'Bareilly'},
+               {'dealer_id': 'G', 'dealer_name': 'Gupta Traders', 'town': 'Bareilly'}]
+    placed, unassigned = B.assign(dealers, outlets, execs)
+    assert placed['G']['executives'] == ['Kamlesh Kumar']
+    assert 'C' not in placed and unassigned['C'].startswith('Cash sale')

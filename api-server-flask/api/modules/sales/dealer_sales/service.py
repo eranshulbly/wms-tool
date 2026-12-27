@@ -246,7 +246,7 @@ def dealer_executives(company_id):
     """{cleaned dealer name: executive} as DSR Sale Summary places each dealer
     (executive_monthly.build): the executive it was given by hand (Dealer Moves, any of its
     outlet ids), else the owner (Executive Beats) of its beat — the beat on its latest order
-    line, else its Outlet Master beat. A dealer with neither is left out."""
+    line, else its Outlet Master beat. A dealer with neither, or a cash sale, is left out."""
     from api.modules.sales.beat_outstanding import service as bo
     from api.modules.sales.dealer_sales import slab as SL
     owners, _ = SL.beat_owners(bo.exec_beats(company_id))
@@ -266,7 +266,10 @@ def dealer_executives(company_id):
         if b and (name not in seen_at or at >= seen_at[name]):
             seen_at[name], beat[name] = at, SL.clean_beat(b)
     out = {}
+    from api.modules.sales.beat_outstanding.parser import is_cash
     for name, oids in ids.items():
+        if is_cash(name):
+            continue
         moved = next((moved_to[i] for i in sorted(oids) if i in moved_to), None)
         b = beat.get(name) or next((SL.clean_beat(outlet_beats[i]) for i in sorted(oids) if outlet_beats.get(i)), '')
         se = moved or (owners.get(b.casefold()) if b else None)

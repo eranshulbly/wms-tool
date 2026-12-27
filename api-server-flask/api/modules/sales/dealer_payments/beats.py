@@ -20,7 +20,7 @@ one dealer's dues to another executive.
 
 from collections import defaultdict
 
-from api.modules.sales.beat_outstanding.parser import OUTLET_ALIASES, name_key
+from api.modules.sales.beat_outstanding.parser import OUTLET_ALIASES, WHY_CASH, is_cash, name_key
 
 BY_NAME, BY_TOWN = 'name', 'town'
 WHY_NOT_IN_MASTER = 'Not in the Outlet Master, and its town is not a city there'
@@ -67,6 +67,9 @@ def assign(dealers, outlets, exec_beats, dealer_execs=None):
 
     placed, unassigned = {}, {}
     for d in dealers:
+        if any(is_cash(n) for n in _names(d)):
+            unassigned[d['dealer_id']] = WHY_CASH
+            continue
         town = name_key(d.get('town'))
         found = {}
         names = _names(d)

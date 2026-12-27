@@ -54,6 +54,7 @@ import calendar
 from collections import defaultdict
 from datetime import date
 
+from api.modules.sales.beat_outstanding.parser import is_cash
 from api.modules.sales.dealer_sales import slab as SL
 
 UNASSIGNED = 'Unassigned'
@@ -271,7 +272,7 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
         b = beat.get(name) or next((SL.clean_beat(outlet_beats[i]) for i in sorted(ids_of[name])
                                     if outlet_beats.get(i)), '')
         moved = next((dealer_execs[i] for i in sorted(ids_of[name]) if i in dealer_execs), None)
-        se = moved or (owners.get(b.casefold()) if b else None)
+        se = None if is_cash(name) else moved or (owners.get(b.casefold()) if b else None)
         groups[se or UNASSIGNED].append({'dealer': name, 'beat': b, 'moved': bool(moved), **row})
 
     def total(rows, key):

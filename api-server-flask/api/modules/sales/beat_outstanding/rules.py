@@ -27,7 +27,7 @@ outstanding silently drops out of what is handed to the field.
 
 from collections import defaultdict
 
-from api.modules.sales.beat_outstanding.parser import OUTLET_ALIASES, name_key
+from api.modules.sales.beat_outstanding.parser import OUTLET_ALIASES, WHY_CASH, is_cash, name_key
 
 REASON_NOT_IN_MASTER = 'Not in the Outlet Master'
 REASON_NO_BEAT = 'In the Outlet Master but on no beat'
@@ -51,6 +51,9 @@ def place_parties(bills, outlets):
 
     placed, unplaced = {}, []
     for key, party in _parties(bills).items():
+        if is_cash(key):
+            unplaced.append({**party, 'reason': WHY_CASH})
+            continue
         found = beats.get(key) or beats.get(OUTLET_ALIASES.get(key)) or {}
         town = name_key(party.get('town'))
         if len(found) > 1 and town:

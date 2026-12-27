@@ -91,6 +91,18 @@ def name_key(name):
     return ' '.join(w for w, _ in words)
 
 
+# Cash sales: an outlet or Tally party by this name is a counter sale, not a dealer, so it
+# is never handed to a sales executive (Executive Beats, DSR Sale Summary, Dealer Payments)
+# whatever beat the Outlet Master puts it on.
+CASH_NAMES = frozenset({'CASH', 'CASH SALE', 'CASH SALES'})
+WHY_CASH = 'Cash sale: not given to any executive'
+
+
+def is_cash(name):
+    """True for a cash-sale outlet or party ('CASH', 'Cash Sales', ...)."""
+    return name_key(name) in CASH_NAMES
+
+
 def gstin_key(v):
     """A GSTIN as compared: the DMS export's leading quote ("'09AOLPA4280M2ZL"), spaces
     and case dropped. '' when there is none."""
