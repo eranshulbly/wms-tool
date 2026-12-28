@@ -18,7 +18,6 @@ import {
 } from '@material-ui/core';
 import { cancelPayment, errMsg, getPayments, getProof } from '../../services/dealerPaymentsService';
 import PaymentForm from './PaymentForm';
-import { ChequeLine } from './DealerDetail';
 import { numberMatches } from './DealerPayments';
 import BlacklistMark from '../../ui-component/BlacklistMark';
 
@@ -128,7 +127,7 @@ const PaymentLog = () => {
               <TableCell sx={FILTER_CELL}><TextField {...FILTER_INPUT} placeholder="Dealer or town" value={filters.dealer} onChange={setFilter('dealer')} /></TableCell>
               <TableCell sx={FILTER_CELL}>
                 <TextField {...FILTER_INPUT} select value={filters.mode} onChange={setFilter('mode')} SelectProps={{ displayEmpty: true }}>
-                  <MenuItem value="">All</MenuItem><MenuItem value="BT">BT</MenuItem><MenuItem value="CASH">CASH</MenuItem><MenuItem value="CHEQUE">CHEQUE</MenuItem>
+                  <MenuItem value="">All</MenuItem><MenuItem value="BT">BT</MenuItem><MenuItem value="CASH">CASH</MenuItem>
                 </TextField>
               </TableCell>
               <TableCell sx={FILTER_CELL} align="right">
@@ -167,10 +166,7 @@ const PaymentLog = () => {
               <TableRow key={p.id} hover>
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(p.payment_date)}</TableCell>
                 <TableCell>{p.dealer_name}{p.town ? ` (${p.town})` : ''}<BlacklistMark name={p.dealer_name} /></TableCell>
-                <TableCell>
-                  {p.mode}
-                  <ChequeLine p={p} />
-                </TableCell>
+                <TableCell>{p.mode}</TableCell>
                 <TableCell align="right">{inr(p.amount)}</TableCell>
                 <TableCell>{p.reference || '—'}{p.note ? <Typography variant="caption" component="div" color="textSecondary">{p.note}</Typography> : null}</TableCell>
                 <TableCell><Chip size="small" color={STATUS_COLOR[p.status]} label={p.status} /></TableCell>

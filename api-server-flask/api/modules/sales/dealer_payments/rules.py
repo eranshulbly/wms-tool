@@ -17,8 +17,7 @@ ZERO = Decimal('0.00')
 # Payment log statuses (2.4). STALE is not a status: an OPEN payment more than
 # STALE_AFTER_DAYS old is shown as stale (3.2).
 OPEN, POSTED, CANCELLED, BOUNCED = 'OPEN', 'POSTED', 'CANCELLED', 'BOUNCED'
-CHEQUE = 'CHEQUE'
-MODES = ('BT', 'CASH', CHEQUE)
+MODES = ('BT', 'CASH')
 
 # Cheque statuses from the cheque system (2.5).
 HOLDING, DEPOSITED, CLEARED, CHQ_BOUNCED = 'HOLDING', 'DEPOSITED', 'CLEARED', 'BOUNCED'
@@ -50,51 +49,6 @@ FLAG_LABELS = {
 }
 
 ACTION_CHASE, ACTION_WAIT, ACTION_NOT_DUE, ACTION_CLEAR = 'CHASE', 'WAIT', 'NOT_DUE', 'CLEAR'
-
-
-def counts_as_received(p):
-    """A logged payment that counts in Received, not in Tally: OPEN, and not a cheque — a
-    logged cheque is a cheque in hand (a PDC, logged_cheques) until Tally posts it."""
-    return p['status'] == OPEN and p.get('mode') != CHEQUE
-
-
-def _from_date(p):
-    """The date a logged payment is looked for in Tally from: its payment date, or for a
-    cheque the later of that and the cheque's own date (a post-dated cheque is deposited then)."""
-    cd = p.get('cheque_date') if p.get('mode') == CHEQUE else None
-    return max(p['payment_date'], cd) if cd else p['payment_date']
-
-
-def cheque_no_key(no):
-    """A cheque number as compared: digits only, leading zeros dropped ('001234' = '1234')."""
-    return re.sub(r'\D', '', str(no or '')).lstrip('0')
-
-
-def mark_in_wareops(payments, cheques, tolerance=MATCH_AMOUNT_TOLERANCE):
-    """Set `in_wareops` on each logged cheque the cheque system (wareops) also has: the same
-    cheque number and the amount within ±₹10. Such a cheque is wareops's from then on — the
-    logged one is not counted, matched or shown as a PDC, so the money is never counted twice."""
-    by_no = defaultdict(list)
-    for c in cheques or ():
-        k = cheque_no_key(c.get('cheque_no'))
-        if k:
-            by_no[k].append(c)
-    for p in payments:
-        k = cheque_no_key(p.get('cheque_no')) if p.get('mode') == CHEQUE else ''
-        p['in_wareops'] = bool(k) and any(abs(Decimal(str(c['amount'])) - p['amount']) <= tolerance
-                                          for c in by_no.get(k, ()))
-    return payments
-
-
-def logged_cheques(payments):
-    """The OPEN logged cheques wareops does not have, as cheques in hand (HOLDING) of their
-    dealer — counted in PDCs held, like wareops's own, until Tally posts the receipt (then
-    the payment is POSTED and Tally's pending has it)."""
-    return [{'cheque_no': p['cheque_no'], 'bank': p.get('bank') or '', 'party_name': p.get('dealer_name') or '',
-             'amount': p['amount'], 'cheque_date': p.get('cheque_date') or p['payment_date'],
-             'status': HOLDING, 'dealer_id': p['dealer_id'], 'logged': True, 'payment_id': p['id']}
-            for p in payments
-            if p['status'] == OPEN and p.get('mode') == CHEQUE and not p.get('in_wareops') and p.get('cheque_no')]
 
 
 def receipt_key(r):
@@ -181,7 +135,6 @@ def bounced_payments(payments, boo_bills):
         amount = bounce_amount(boo)
         hits = [p for p in payments
                 if p['dealer_id'] == boo['dealer_id'] and p['status'] in (OPEN, POSTED)
-                and (counts_as_received(p) or p['status'] == POSTED)
                 and p['id'] not in out
                 and abs(p['amount'] - amount) <= BOUNCE_AMOUNT_TOLERANCE
                 and boo['bill_date'] - timedelta(days=BOUNCE_DAYS_BEFORE) <= p['payment_date'] <= boo['bill_date']]
@@ -225,10 +178,10 @@ def match_payments(payments, receipts, matched_keys):
     for r in receipts:
         if r.get('vch_type', RECEIPT) == RECEIPT:
             by_dealer[r['dealer_id']].append(r)
-    for p in sorted((p for p in payments if p['status'] == OPEN and not p.get('in_wareops')),
+    for p in sorted((p for p in payments if p['status'] == OPEN),
                     key=lambda p: (p['payment_date'], p['id'])):
-        lo = _from_date(p) - timedelta(days=MATCH_DAYS_BEFORE)
-        hi = _from_date(p) + timedelta(days=MATCH_DAYS_AFTER)
+        lo = p['payment_date'] - timedelta(days=MATCH_DAYS_BEFORE)
+        hi = p['payment_date'] + timedelta(days=MATCH_DAYS_AFTER)
         cands = [r for r in by_dealer.get(p['dealer_id'], [])
                  if receipt_key(r) not in taken and lo <= r['vch_date'] <= hi
                  and abs(r['amount'] - p['amount']) <= MATCH_AMOUNT_TOLERANCE]
@@ -311,8 +264,7 @@ def cleared_not_in_tally(cheques, receipts, matched_keys, covered_from, bounced_
 
 def is_stale(payment, today):
     """An OPEN payment more than 5 days after its payment date (3.2)."""
-    return (payment['status'] == OPEN and not payment.get('in_wareops')
-            and (today - _from_date(payment)).days > STALE_AFTER_DAYS)
+    return payment['status'] == OPEN and (today - payment['payment_date']).days > STALE_AFTER_DAYS
 
 
 # ── 3.3 manual-check flags (never change a balance) ───────────────────────────
@@ -563,7 +515,7 @@ def dealer_summary(d, dbills, payments, cheques, bounced_cheque_keys=(), cleared
     (filtered here). Received, not in Tally is the OPEN payments plus the cleared cheques."""
     bounced = set(bounced_cheque_keys)
     tally = sum((b['pending_amt'] for b in dbills), ZERO)
-    open_pays = [p for p in payments if p['dealer_id'] == d['dealer_id'] and counts_as_received(p)]
+    open_pays = [p for p in payments if p['dealer_id'] == d['dealer_id'] and p['status'] == OPEN]
     my_cleared = [c for c in cleared if c.get('dealer_id') == d['dealer_id']]
     cleared_amt = sum((c['amount'] for c in my_cleared), ZERO)
     received = sum((p['amount'] for p in open_pays), ZERO) + cleared_amt
@@ -652,7 +604,7 @@ _CAP_ORDER = {BLACKLISTED: 0, OVER_CAP: 1, WITHIN_CAP: 2}
 
 
 def _received(dealer_id, payments, cleared):
-    return (sum((p['amount'] for p in payments if p['dealer_id'] == dealer_id and counts_as_received(p)), ZERO)
+    return (sum((p['amount'] for p in payments if p['dealer_id'] == dealer_id and p['status'] == OPEN), ZERO)
             + sum((c['amount'] for c in cleared if c.get('dealer_id') == dealer_id), ZERO))
 
 

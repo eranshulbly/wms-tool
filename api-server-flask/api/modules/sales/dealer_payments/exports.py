@@ -80,7 +80,7 @@ def dealers_in_file(*, dealers, bills, payments, cheques, cleared=()):
     Tally or cleared cheques not in Tally."""
     known = {d['dealer_id'] for d in dealers}
     ids = ({b['dealer_id'] for b in bills} | {c['dealer_id'] for c in cheques if c['status'] in R.HELD}
-           | {p['dealer_id'] for p in payments if R.counts_as_received(p)} | {c['dealer_id'] for c in cleared})
+           | {p['dealer_id'] for p in payments if p['status'] == R.OPEN} | {c['dealer_id'] for c in cleared})
     return ids & known
 
 
