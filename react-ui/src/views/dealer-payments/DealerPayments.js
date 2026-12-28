@@ -559,7 +559,10 @@ const DealerPayments = () => {
                     onClick={() => setDetail({ id: c.dealer_id, label: c.dealer })}>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(c.cheque_date)}</TableCell>
                     <TableCell sx={{ color: 'primary.main' }}>{c.dealer}<BlacklistMark name={c.dealer} townInBrackets /></TableCell>
-                    <TableCell>{c.cheque_no}</TableCell>
+                    <TableCell>
+                      {c.cheque_no}
+                      {c.logged && <Typography variant="caption" color="textSecondary" component="div">Logged on Log Payment, not in wareops</Typography>}
+                    </TableCell>
                     <TableCell>{c.bank || '—'}</TableCell>
                     <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{inr(c.amount)}</TableCell>
                     <TableCell><ChequeStatusChip c={c} /></TableCell>

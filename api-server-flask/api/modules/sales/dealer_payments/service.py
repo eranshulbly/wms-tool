@@ -112,7 +112,8 @@ def receipts(company_id):
 
 def payments(company_id, status=None, limit=None):
     sql = """SELECT p.id, p.dealer_id, d.dealer_name, d.town, p.mode, p.amount, p.payment_date,
-                    p.reference, p.note, p.status, p.matched_vch_no, p.matched_vch_date,
+                    p.reference, p.cheque_no, p.bank, p.cheque_date, p.note, p.status,
+                    p.matched_vch_no, p.matched_vch_date,
                     p.bounced_by_ref, (p.proof_path IS NOT NULL) AS has_proof, p.created_by,
                     p.created_on, p.updated_by, p.updated_on
              FROM dpt_payment p
@@ -129,7 +130,9 @@ def payments(company_id, status=None, limit=None):
     rows = mysql_manager.execute_query(sql, tuple(params)) or []
     for r in rows:
         r['has_proof'] = bool(r['has_proof'])
-    return rows
+    # A logged cheque wareops also has is wareops's (in_wareops): from the last cheque read.
+    got = _CHEQUE_CACHE.get(company_id)
+    return R.mark_in_wareops(rows, got['cheques'] if got else [])
 
 
 def last_uploads(company_id):
@@ -256,7 +259,7 @@ def create_payment(company_id, form, user, proof=None):
         raise DealerPaymentsError('Choose the dealer from the list.')
     mode = (form.get('mode') or '').strip().upper()
     if mode not in R.MODES:
-        raise DealerPaymentsError('Mode must be BT (NEFT / RTGS / UPI) or CASH.')
+        raise DealerPaymentsError('Mode must be BT (NEFT / RTGS / UPI), CASH or CHEQUE.')
     try:
         amount = Decimal(str(form.get('amount') or '').replace(',', '').strip()).quantize(Decimal('0.01'))
     except (InvalidOperation, ValueError):
@@ -271,13 +274,31 @@ def create_payment(company_id, form, user, proof=None):
         raise DealerPaymentsError('The payment date is in the future.')
     reference = (form.get('reference') or '').strip()[:64]
     note = (form.get('note') or '').strip()[:500]
+    cheque_no, bank, cheque_date = '', '', None
+    if mode == R.CHEQUE:
+        cheque_no = (form.get('cheque_no') or '').strip()[:32]
+        if not R.cheque_no_key(cheque_no):
+            raise DealerPaymentsError('Enter the cheque number.')
+        bank = (form.get('bank') or '').strip()[:128]
+        try:
+            cheque_date = datetime.strptime((form.get('cheque_date') or '').strip(), '%Y-%m-%d').date()
+        except ValueError:
+            raise DealerPaymentsError('Enter the date written on the cheque.')
+        same = [p for p in payments(company_id)
+                if p['mode'] == R.CHEQUE and p['status'] in (R.OPEN, R.POSTED)
+                and R.cheque_no_key(p['cheque_no']) == R.cheque_no_key(cheque_no)
+                and abs(p['amount'] - amount) <= R.MATCH_AMOUNT_TOLERANCE]
+        if same:
+            raise DealerPaymentsError(f'Cheque {cheque_no} of this amount is already logged '
+                                      f'({same[0]["dealer_name"]}, {same[0]["payment_date"]:%d %b}).')
 
     with mysql_manager.get_cursor() as cur:
         cur.execute(
-            """INSERT INTO dpt_payment (company_id, dealer_id, mode, amount, payment_date, reference, note,
-                   status, created_by, updated_by) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-            (company_id, dealer_id, mode, amount, payment_date, reference, note, R.OPEN,
-             (user or '')[:100], (user or '')[:100]))
+            """INSERT INTO dpt_payment (company_id, dealer_id, mode, amount, payment_date, reference,
+                   cheque_no, bank, cheque_date, note, status, created_by, updated_by)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (company_id, dealer_id, mode, amount, payment_date, reference, cheque_no, bank, cheque_date,
+             note, R.OPEN, (user or '')[:100], (user or '')[:100]))
         payment_id = cur.lastrowid
     if proof is not None and getattr(proof, 'filename', ''):
         from api.shared import media
@@ -348,14 +369,23 @@ def fetch_cheques(company_id, dealer_list, today, read=False):
     system only when `read`; otherwise uses the cheques from the last read. An adapter failure
     is reported, not raised: the rest of the screen still works."""
     got = _read_cheques(company_id, today) if read else _CHEQUE_CACHE.get(company_id)
+    pays = payments(company_id)           # after the read: in_wareops is set from it
     if got is None:
-        return [], [], [], 'Cheques are read when you open the Dealer Payments tile; open it again to read them.', None
-    mapped, unmapped, other = R.map_cheques(got['cheques'], dealer_list, cheque_parties(company_id))
+        mapped, unmapped, other = [], [], []
+        error, read_at = 'Cheques are read when you open the Dealer Payments tile; open it again to read them.', None
+    else:
+        mapped, unmapped, other = R.map_cheques(got['cheques'], dealer_list, cheque_parties(company_id))
+        error, read_at = got['error'], got['read_at']
+        # A wareops cheque whose party name fits no dealer, but logged on Log Payment for one:
+        # it is that dealer's (the logged cheque is not counted, so it would be no one's).
+        mapped, unmapped = _dealer_from_logged(mapped, unmapped, pays)
+    # Cheques logged on Log Payment that wareops does not have are cheques in hand too.
+    mapped = mapped + R.logged_cheques(pays)
     # A cheque still HOLDING/DEPOSITED there that Tally already has a receipt for is cleared:
     # it is no PDC (rules.held_in_tally).
-    covered_from, matched = _receipt_match_inputs(company_id, payments(company_id))
+    covered_from, matched = _receipt_match_inputs(company_id, pays)
     mapped = R.held_in_tally(mapped, receipts(company_id), matched, covered_from)
-    return mapped, unmapped, other, got['error'], got['read_at']
+    return mapped, unmapped, other, error, read_at
 
 
 # ── processing (3) ────────────────────────────────────────────────────────────
@@ -576,6 +606,22 @@ def _with_caps(company_id, rows):
     return rows
 
 
+def _dealer_from_logged(mapped, unmapped, pays):
+    """(mapped, unmapped) with each unmapped wareops cheque that a logged cheque of one dealer
+    matches (number, amount ±₹10) moved to mapped, for that dealer."""
+    logged = [p for p in pays if p.get('in_wareops') and p['status'] in (R.OPEN, R.POSTED)]
+    still = []
+    for c in unmapped:
+        k = R.cheque_no_key(c.get('cheque_no'))
+        hits = {p['dealer_id'] for p in logged if R.cheque_no_key(p['cheque_no']) == k
+                and abs(p['amount'] - Decimal(str(c['amount']))) <= R.MATCH_AMOUNT_TOLERANCE}
+        if k and len(hits) == 1:
+            mapped = mapped + [{**c, 'dealer_id': hits.pop()}]
+        else:
+            still.append(c)
+    return mapped, still
+
+
 def _receipt_match_inputs(company_id, pays):
     """(covered_from, matched_keys): where the Receipt Register uploads start, and the
     receipts logged payments have taken — what cheques are matched to receipts against."""
@@ -583,7 +629,9 @@ def _receipt_match_inputs(company_id, pays):
         'SELECT MIN(period_from) AS d FROM dpt_upload WHERE company_id = %s AND kind = %s',
         (company_id, KIND_RECEIPTS))
     covered_from = got[0]['d'] if got else None
-    return covered_from, {(str(p['matched_vch_no']), p['matched_vch_date']) for p in pays if p['matched_vch_no']}
+    # A logged cheque wareops also has leaves its receipt to wareops's cheque.
+    return covered_from, {(str(p['matched_vch_no']), p['matched_vch_date']) for p in pays
+                          if p['matched_vch_no'] and not p.get('in_wareops')}
 
 
 def _cleared_not_in_tally(company_id, mapped, bounced_keys, pays):

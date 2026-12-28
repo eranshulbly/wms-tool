@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import PropTypes from 'prop-types';
 import {
   Alert,
   Box,
@@ -54,6 +55,19 @@ export const OverdueList = ({ overdue }) =>
 
 // Where a cheque is counted on the dealer line: held / deposited in PDCs held; passed in the
 // bank but not in Tally yet in Received, not in Tally (sales/dealer_payments/rules.py).
+// A logged cheque's number, bank and date, under its mode; "in wareops" once wareops has
+// the same cheque (then only wareops's is counted).
+export const ChequeLine = ({ p }) =>
+  p.mode === 'CHEQUE' ? (
+    <Typography variant="caption" component="div" color="textSecondary" sx={{ whiteSpace: 'nowrap' }}>
+      No. {p.cheque_no}
+      {p.bank ? ` · ${p.bank}` : ''}
+      {p.cheque_date ? ` · dated ${fmtDate(p.cheque_date)}` : ''}
+      {p.in_wareops ? ' · in wareops' : ''}
+    </Typography>
+  ) : null;
+ChequeLine.propTypes = { p: PropTypes.object.isRequired };
+
 export const countedIn = (c) => (c.counted ? 'PDCs held' : c.in_received ? 'Received, not in Tally' : 'No');
 
 // Received, not in Tally, and how much of it is cleared cheques Tally has not posted yet.
@@ -272,7 +286,10 @@ const DealerDetail = ({ dealerId }) => {
               {d.cheques.map((c) => (
                 <TableRow key={`${c.cheque_no}-${c.bank}`} hover>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(c.cheque_date)}</TableCell>
-                  <TableCell>{c.cheque_no}</TableCell>
+                  <TableCell>
+                    {c.cheque_no}
+                    {c.logged && <Typography variant="caption" color="textSecondary" component="div">Logged on Log Payment, not in wareops</Typography>}
+                  </TableCell>
                   <TableCell>{c.bank || '—'}</TableCell>
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{inr(c.amount)}</TableCell>
                   <TableCell><ChequeStatusChip c={c} /></TableCell>
@@ -307,7 +324,10 @@ const DealerDetail = ({ dealerId }) => {
               {d.payments.map((p) => (
                 <TableRow key={p.id} hover>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(p.payment_date)}</TableCell>
-                  <TableCell>{p.mode}</TableCell>
+                  <TableCell>
+                    {p.mode}
+                    <ChequeLine p={p} />
+                  </TableCell>
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{inr(p.amount)}</TableCell>
                   <TableCell>{p.reference || '—'}</TableCell>
                   <TableCell><Chip size="small" color={PAY_COLOR[p.status]} label={p.status} /></TableCell>

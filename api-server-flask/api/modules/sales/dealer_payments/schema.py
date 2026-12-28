@@ -6,7 +6,7 @@
   dpt_outstanding        Export 1 snapshots: pending bills per as-of date
   dpt_bill_adjustment    Export 1 voucher lines under each pending bill
   dpt_receipt            Export 2 receipts; each upload replaces its date window
-  dpt_payment            payments logged in the app (BT / cash)
+  dpt_payment            payments logged in the app (BT / cash / cheque)
   dpt_manual_check       flags for a person to review; they never change a balance
   dpt_cheque_party       a cheque party name tied to one dealer from Manual check
 
@@ -122,6 +122,9 @@ CREATE TABLE IF NOT EXISTS dpt_payment (
     amount            DECIMAL(14,2) NOT NULL,
     payment_date      DATE NOT NULL,
     reference         VARCHAR(64)  NOT NULL DEFAULT '',
+    cheque_no         VARCHAR(32)  NOT NULL DEFAULT '',
+    bank              VARCHAR(128) NOT NULL DEFAULT '',
+    cheque_date       DATE NULL,
     proof_path        VARCHAR(255) NULL,
     proof_mime        VARCHAR(64)  NULL,
     note              VARCHAR(500) NOT NULL DEFAULT '',

@@ -759,6 +759,7 @@ def create_all_tables():
     _migrate_product_columns()
     _migrate_invoice_columns()
     _migrate_bo_bill_opening()
+    _migrate_dpt_payment_cheque()
     # _migrate_dealer_target_rename() is NOT called here — it runs before the registry
     # DDL above, because CREATE TABLE IF NOT EXISTS would otherwise create the new name
     # first and strand the old table's rows. Every target migration below locates the
@@ -934,6 +935,25 @@ def _migrate_dealer_columns():
                 logger.info("dealer: added index %s", index_name)
         except Exception:
             logger.exception("dealer: migration failed for column %s", column)
+
+
+def _migrate_dpt_payment_cheque():
+    """dpt_payment cheque_no / bank / cheque_date (sales/dealer_payments: a cheque logged on
+    Log Payment) — the registry only creates tables, so an existing dpt_payment gets them here."""
+    wanted = [('cheque_no', "VARCHAR(32) NOT NULL DEFAULT '' AFTER reference"),
+              ('bank', "VARCHAR(128) NOT NULL DEFAULT '' AFTER cheque_no"),
+              ('cheque_date', 'DATE NULL AFTER bank')]
+    for column, ddl in wanted:
+        try:
+            has_col = mysql_manager.execute_query(
+                """SELECT 1 FROM information_schema.COLUMNS
+                   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'dpt_payment'
+                     AND COLUMN_NAME = %s""", (column,))
+            if not has_col:
+                mysql_manager.execute_query(f"ALTER TABLE dpt_payment ADD COLUMN `{column}` {ddl}", fetch=False)
+                logger.info("dpt_payment: added column %s", column)
+        except Exception:
+            logger.exception("dpt_payment: migration failed for column %s", column)
 
 
 def _migrate_bo_bill_opening():
