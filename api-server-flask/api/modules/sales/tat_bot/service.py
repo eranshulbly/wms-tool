@@ -164,14 +164,19 @@ def resolve(company_id, code):
 
 
 def whole_code(company_id, text):
-    """The message itself when it is exactly one code that has a space in it ('ZDWS 3519
-    ZB', a numbered list's pick sent back), else None — word by word would read it as
-    several (and '3519', no letter, as chat)."""
+    """The message as one code when it has a space in it and is a code ('ZDWS 3519 ZB', a
+    numbered list's pick sent back) or the start of codes ('ZDWS 3532', 'ZDWS 35': answered
+    with the list of them, as 'ZDWS3532' is), else None — word by word would read it as
+    several (and '3532', no letter, as chat). Only codes STARTING with it count here, so
+    chat such as 'ok 35' is not read as a code."""
     t = ' '.join((text or '').split()).strip(_STRIP)
     if not (3 <= len(t) <= 60) or ' ' not in t or not re.search(r'[A-Za-z]', t):
         return None
     hit, _close, _total = resolve(company_id, t)
-    return hit
+    if hit:
+        return hit
+    n = _norm(t)
+    return t if n and any(k.startswith(n) for _c, k in _master_codes(company_id)) else None
 
 
 def _q(v):
