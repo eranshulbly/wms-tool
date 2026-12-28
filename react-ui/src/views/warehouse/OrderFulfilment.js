@@ -164,7 +164,7 @@ const OrderFulfilment = () => {
   const [ordStatus, setOrdStatus] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [show, setShow] = useState(['full', 'partial', 'held']);
+  const [show, setShow] = useState(['full', 'partial', 'none', 'held']);
   const [busy, setBusy] = useState('');
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState({});
