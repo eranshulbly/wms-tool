@@ -333,7 +333,10 @@ const DealerSdTab = ({ dealers, notify, onCount }) => {
               loading={searching}
               filterOptions={(x) => x}
               value={products}
-              onChange={(_, v) => setProducts(v.filter((x) => typeof x !== 'string'))}
+              onChange={(_, v, reason) => {
+                setProducts(v.filter((x) => typeof x !== 'string'));
+                if (reason === 'selectOption') setQ(''); // a picked code leaves the box empty for the next search
+              }}
               inputValue={q}
               onInputChange={(_, v, reason) => reason !== 'reset' && setQ(v)}
               getOptionLabel={productLabel}
