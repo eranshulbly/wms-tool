@@ -991,3 +991,41 @@ def test_cash_sale_goes_to_no_executive():
     placed, unassigned = B.assign(dealers, outlets, execs)
     assert placed['G']['executives'] == ['Kamlesh Kumar']
     assert 'C' not in placed and unassigned['C'].startswith('Cash sale')
+
+
+# ── cheques logged on Log Payment ─────────────────────────────────────────────
+
+def _logged_chq(pid, dealer_id, amount, day, cheque_no, cheque_date=None, status=R.OPEN):
+    return {**_pay(pid, dealer_id, amount, day, status, R.CHEQUE), 'cheque_no': cheque_no, 'bank': 'SBI',
+            'cheque_date': cheque_date or day, 'dealer_name': 'X Traders'}
+
+
+def test_a_logged_cheque_is_a_pdc_not_money_received():
+    p = _logged_chq(1, 'X', 5000, date(2026, 12, 20), '004512', date(2027, 1, 5))
+    assert not R.counts_as_received(p)
+    assert R.counts_as_received(_pay(2, 'X', 5000, date(2026, 12, 20), mode='CASH'))
+    held = R.logged_cheques(R.mark_in_wareops([p], []))
+    assert [(c['cheque_no'], c['status'], c['dealer_id'], c['amount']) for c in held] == [('004512', R.HOLDING, 'X', D('5000'))]
+    # Not stale while the cheque's own date is under 5 days old.
+    assert not R.is_stale(p, date(2027, 1, 9)) and R.is_stale(p, date(2027, 1, 11))
+
+
+def test_a_logged_cheque_wareops_also_has_is_counted_once():
+    p = _logged_chq(1, 'X', 5000, date(2026, 12, 20), '004512')
+    wareops = [{'cheque_no': '4512', 'amount': D('5000'), 'status': R.HOLDING}]
+    R.mark_in_wareops([p], wareops)
+    assert p['in_wareops'] and R.logged_cheques([p]) == []
+    # Nor is it matched to a Tally receipt: that receipt is wareops's cheque's.
+    r = [{'vch_no': '9', 'vch_date': date(2026, 12, 22), 'dealer_id': 'X', 'amount': D('5000'), 'vch_type': 'Receipt'}]
+    assert R.match_payments([p], r, set()) == ({}, {})
+    # Another cheque number, or another amount, is not the same cheque.
+    other = _logged_chq(2, 'X', 5000, date(2026, 12, 20), '004513')
+    off = _logged_chq(3, 'X', 6000, date(2026, 12, 20), '004512')
+    R.mark_in_wareops([other, off], wareops)
+    assert not other['in_wareops'] and not off['in_wareops']
+
+
+def test_a_post_dated_logged_cheque_matches_tally_from_its_cheque_date():
+    p = _logged_chq(1, 'X', 5000, date(2026, 12, 1), '7', cheque_date=date(2027, 1, 15))
+    r = [{'vch_no': '9', 'vch_date': date(2027, 1, 18), 'dealer_id': 'X', 'amount': D('5000'), 'vch_type': 'Receipt'}]
+    assert R.match_payments([p], r, set())[0] == {1: ('9', date(2027, 1, 18))}

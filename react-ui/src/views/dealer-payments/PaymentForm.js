@@ -72,6 +72,9 @@ const PaymentForm = ({ onSaved, compact = false }) => {
   const [dateText, setDateText] = useState(() => fmtDay(todayIso()));
   const pickerRef = useRef(null);
   const [reference, setReference] = useState('');
+  const [chequeNo, setChequeNo] = useState('');
+  const [bank, setBank] = useState('');
+  const isCheque = mode === 'CHEQUE';
   const [note, setNote] = useState('');
   const [proof, setProof] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -90,6 +93,8 @@ const PaymentForm = ({ onSaved, compact = false }) => {
     setDealer(null);
     setAmount('');
     setReference('');
+    setChequeNo('');
+    setBank('');
     setNote('');
     setProof(null);
     setPaymentDate(todayIso());
@@ -107,11 +112,23 @@ const PaymentForm = ({ onSaved, compact = false }) => {
       setError('Enter the payment date day first, e.g. 9/12/2026 or 9 Dec.');
       return;
     }
+    if (isCheque && !chequeNo.trim()) {
+      setError('Enter the cheque number.');
+      return;
+    }
     setSaving(true);
     setError('');
     try {
       const res = await logPayment(
-        { dealer_id: dealer.dealer_id, mode, amount, payment_date: paymentDate, reference, note },
+        {
+          dealer_id: dealer.dealer_id,
+          mode,
+          amount,
+          payment_date: paymentDate,
+          reference,
+          note,
+          ...(isCheque ? { cheque_no: chequeNo.trim(), bank: bank.trim() } : {})
+        },
         proof
       );
       try {
@@ -139,6 +156,8 @@ const PaymentForm = ({ onSaved, compact = false }) => {
             ? `Already in Tally (receipt ${saved.matched_vch_no}) — POSTED.`
             : saved.status === 'BOUNCED'
             ? `Tally shows it reversed (${saved.bounced_by_ref}) — BOUNCED.`
+            : saved.mode === 'CHEQUE'
+            ? 'Counted with the PDCs until Tally posts it; if wareops has the same cheque, only wareops\'s is counted.'
             : 'OPEN until Tally posts it.'}
         </Alert>
       )}
@@ -170,6 +189,7 @@ const PaymentForm = ({ onSaved, compact = false }) => {
         >
           <ToggleButton value="BT">BT (NEFT/RTGS/UPI)</ToggleButton>
           <ToggleButton value="CASH">Cash</ToggleButton>
+          <ToggleButton value="CHEQUE">Cheque</ToggleButton>
         </ToggleButtonGroup>
         <TextField
           inputRef={amountRef}
@@ -192,7 +212,11 @@ const PaymentForm = ({ onSaved, compact = false }) => {
           onBlur={() => paymentDate && setDateText(fmtDay(paymentDate))}
           error={!!dateText && !paymentDate}
           helperText={
-            !dateText ? 'Day first, e.g. 9/12/2026' : paymentDate ? fmtDay(paymentDate) : 'Not a date — type it day first, e.g. 9/12/2026'
+            !dateText
+              ? 'Day first, e.g. 9/12/2026'
+              : paymentDate
+              ? `${fmtDay(paymentDate)}${isCheque ? ' — the date on the cheque' : ''}`
+              : 'Not a date — type it day first, e.g. 9/12/2026'
           }
           InputLabelProps={{ shrink: true }}
           InputProps={{
@@ -232,13 +256,34 @@ const PaymentForm = ({ onSaved, compact = false }) => {
           sx={{ flex: '1 1 150px' }}
         />
       </Box>
+      {isCheque && (
+        <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
+          <TextField
+            label="Cheque no."
+            value={chequeNo}
+            onChange={(e) => setChequeNo(e.target.value.replace(/[^\d]/g, ''))}
+            inputProps={{ inputMode: 'numeric', maxLength: 32 }}
+            required
+            size={compact ? 'small' : 'medium'}
+            sx={{ flex: '1 1 140px' }}
+          />
+          <TextField
+            label="Bank"
+            value={bank}
+            onChange={(e) => setBank(e.target.value)}
+            inputProps={{ maxLength: 128 }}
+            size={compact ? 'small' : 'medium'}
+            sx={{ flex: '1 1 140px' }}
+          />
+        </Box>
+      )}
       {error && <Alert severity="error">{error}</Alert>}
       <Button
         type="submit"
         variant="contained"
         size="large"
         disableElevation
-        disabled={saving || !dealer || !amount}
+        disabled={saving || !dealer || !amount || (isCheque && !chequeNo)}
         startIcon={saving ? <CircularProgress size={16} color="inherit" /> : null}
       >
         {saving ? 'Saving…' : 'Save payment'}
@@ -247,7 +292,7 @@ const PaymentForm = ({ onSaved, compact = false }) => {
         Optional
       </Typography>
       <TextField
-        label="Reference (UTR)"
+        label={isCheque ? 'Reference' : 'Reference (UTR)'}
         value={reference}
         onChange={(e) => setReference(e.target.value)}
         size="small"
