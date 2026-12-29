@@ -170,7 +170,7 @@ const MainRoutes = () => {
                         )}
                     />
 
-                    {/* Analytics — admin only; /analytics lands on DSR Sale Summary (the stock list is under TAT Check) */}
+                    {/* Analytics — admin only; /analytics lands on Master Dashboard (the stock list is under TAT Check) */}
                     <Route
                         path="/analytics/sales-executive-monthly"
                         render={() => (
@@ -211,7 +211,7 @@ const MainRoutes = () => {
                             </AuthGuard>
                         )}
                     />
-                    <Route exact path="/analytics" render={() => <Redirect to="/analytics/sales-executive-monthly" />} />
+                    <Route exact path="/analytics" render={() => <Redirect to="/analytics/master-dashboard" />} />
 
                     {/* Admin routes */}
                     <Route

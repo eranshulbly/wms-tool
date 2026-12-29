@@ -78,7 +78,7 @@ const Launcher = () => {
             icon: IconChartBar,
             color: theme.palette.error.dark,
             tint: theme.palette.error.light,
-            path: '/analytics/sales-executive-monthly',
+            path: '/analytics/master-dashboard',
             // Every analytics page is admin only (the stock list is under TAT Check).
             show: isAdmin
         },
