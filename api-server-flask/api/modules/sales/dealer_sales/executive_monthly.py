@@ -101,13 +101,15 @@ def period_label(months):
 
 
 FULFILLED = 'fulfilled'
+CLOSED = 'orderclosed'          # closed in DMS before all of it was supplied
+DONE = (FULFILLED, CLOSED)      # no more will be supplied on these orders
 
 
 def _left_out(line):
-    """Not in Ordered: a rejected line, or one of a Fulfilled (closed) order with nothing
-    supplied."""
+    """Not in Ordered: a rejected line, or one of a Fulfilled or Closed order with nothing
+    supplied (it never will be)."""
     state = str(line.get('order_state') or '').lower()
-    return state == SL.REJECTED or (state == FULFILLED and not float(line.get('fulfilled_qty') or 0)
+    return state == SL.REJECTED or (state in DONE and not float(line.get('fulfilled_qty') or 0)
                                     and not float(line.get('fulfilled_amount') or 0))
 
 

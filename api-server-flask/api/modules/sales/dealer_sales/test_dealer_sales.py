@@ -26,7 +26,7 @@ def test_sample_report_parses_every_line():
         lines, warnings, (first, last) = P.parse(f.read(), os.path.basename(SAMPLE))
     assert len(lines) == 1140 and not warnings
     assert (first, last) == (date(2026, 9, 3), date(2026, 11, 20))
-    assert {l['order_state'] for l in lines} == set(P.STATES)
+    assert {l['order_state'] for l in lines} == set(P.STATES) - {'orderclosed'}   # no closed order in it
     assert len({l['order_id'] for l in lines}) == 308
 
 
@@ -68,3 +68,15 @@ def test_sample_report_keeps_the_product_and_quantities():
         'PLC-10-SC-AT', 'PRO-LIFT 100N Soft Close - Anthracite', 'FG-General Hardware')
     assert (first['order_qty'], first['fulfilled_qty']) == (200.0, 0.0)
     assert all(l['sku_name'] for l in lines)
+
+
+def test_a_closed_orders_unsupplied_lines_are_not_ordered():
+    from api.modules.sales.dealer_sales import executive_monthly as EM
+    supplied = {'order_state': 'orderclosed', 'fulfilled_qty': 2, 'fulfilled_amount': 1541.27}
+    dropped = {'order_state': 'orderclosed', 'fulfilled_qty': 0, 'fulfilled_amount': 0}
+    assert not EM._left_out(supplied) and EM._left_out(dropped)
+    assert not EM._left_out({'order_state': 'partialfulfilled', 'fulfilled_qty': 0, 'fulfilled_amount': 0})
+    lines, warnings, _span = P.parse(_csv(
+        ('1', 'A Traders', 'Bareilly', '10', '2026-09-03', 'orderclosed', 's1', '1,180.00', '0', '0', '18.00', ''),),
+        'r.csv')
+    assert not warnings and lines[0]['order_state'] == 'orderclosed'

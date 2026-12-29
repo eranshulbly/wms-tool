@@ -295,10 +295,6 @@ const OrderFulfilment = () => {
         <Paper variant="outlined" sx={{ p: 2, mb: 2, borderRadius: 2, borderColor: 'success.main' }}>
           <Box display="flex" gap={1.5} alignItems="baseline" flexWrap="wrap" sx={{ mb: 1 }}>
             <Typography variant="h5">Marked to fulfil</Typography>
-            <Typography variant="body2" color="textSecondary">
-              {marked.length} order{marked.length === 1 ? '' : 's'} · {money(report?.marked_value)} to send. They take their stock
-              first, in the order marked, until the next Order vs Fulfilment upload shows them billed.
-            </Typography>
           </Box>
           <TableContainer>
             <Table size="small">

@@ -23,6 +23,7 @@ STATES = {
     'accepted': 'Accepted',
     'partialfulfilled': 'Partly fulfilled',
     'fulfilled': 'Fulfilled',
+    'orderclosed': 'Closed',      # closed in DMS without all of it supplied: the rest never will be
     'rejected': 'Rejected',
 }
 
