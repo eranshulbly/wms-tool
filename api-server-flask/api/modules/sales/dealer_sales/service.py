@@ -9,6 +9,7 @@ state — and every other stored order is kept, in one transaction. Nothing is d
 because it is missing from a file. A month is the order's month (Order_Date), whatever
 its state or when it was fulfilled."""
 
+import calendar
 from datetime import datetime
 
 from api.shared.db_manager import mysql_manager
@@ -315,7 +316,33 @@ def _em_inputs(company_id):
     return lines, returns, invoices, rest
 
 
-def executive_monthly(company_id, month=None, by_month=False):
+def _day(v, what):
+    try:
+        return datetime.strptime(str(v).strip(), '%Y-%m-%d').date()
+    except ValueError:
+        raise DealerSalesError(f'{what} must be a date (YYYY-MM-DD).')
+
+
+def _data_days(lines, returns, invoices):
+    """(first, last) day with an order, invoice or return — the date boxes' bounds."""
+    days = [l['order_date'] for l in lines] + [l['fulfilled_date'] for l in lines if l.get('fulfilled_date')] + \
+           [r['return_date'] for r in returns] + [i['bill_date'] for i in invoices]
+    return (min(days).isoformat(), max(days).isoformat()) if days else (None, None)
+
+
+def _span(start, end):
+    """(first, last) from the From / To boxes, or None when neither is given."""
+    if not start and not end:
+        return None
+    s = _day(start, 'From') if start else None
+    e = _day(end, 'To') if end else None
+    s, e = s or e, e or s
+    if s > e:
+        raise DealerSalesError('From is after To.')
+    return s, e
+
+
+def executive_monthly(company_id, month=None, by_month=False, start=None, end=None):
     """Sales Executive Monthly: per executive, each dealer's Ordered and Net Fulfilled
     (Fulfilled − Returns) in `month` — '2026-12', several ('2026-11,2026-12'), 'all', or
     none for the latest with data — pre-GST, months added together —
@@ -325,6 +352,25 @@ def executive_monthly(company_id, month=None, by_month=False):
     months = EM.months_with_data(lines, returns, invoices)
     if not months:
         return {'months': [], 'report': None}
+    first, last = _data_days(lines, returns, invoices)
+    span = _span(start, end)
+    if span:
+        # From / To: those days, added together; the download also has each month's part.
+        report = EM.build(lines, returns, rest['exec_beats'], rest['outlet_beats'], rest['rates'], [],
+                          rest['costs'], rest['dealer_execs'], invoices, span=span)
+        if by_month and len(report['months']) > 1:
+            report['by_month'], report['by_month_labels'] = {}, {}
+            for m in report['months']:
+                ms, me = EM.month_span(m)
+                part = (max(ms, span[0]), min(me, span[1]))
+                one = EM.build(lines, returns, rest['exec_beats'], rest['outlet_beats'], rest['rates'], [],
+                               rest['costs'], rest['dealer_execs'], invoices, span=part)
+                report['by_month'][m] = {d['dealer']: {'ordered': d['ordered'], 'net': d['net']}
+                                         for sh in one['sheets'] for d in sh['dealers']}
+                report['by_month_labels'][m] = (f"{calendar.month_abbr[ms.month]} {ms.year}" if part == (ms, me)
+                                                else EM.span_label(*part))
+        return {'months': [{'month': m, 'label': EM.month_label(m)} for m in months], 'report': report,
+                'data_from': first, 'data_to': last}
     want = (month or '').strip()
     if want.lower() == 'all':
         chosen = list(months)
@@ -346,7 +392,8 @@ def executive_monthly(company_id, month=None, by_month=False):
                            rest['costs'], rest['dealer_execs'], invoices)
             report['by_month'][m] = {d['dealer']: {'ordered': d['ordered'], 'net': d['net']}
                                      for sh in one['sheets'] for d in sh['dealers']}
-    return {'months': [{'month': m, 'label': EM.month_label(m)} for m in months], 'report': report}
+    return {'months': [{'month': m, 'label': EM.month_label(m)} for m in months], 'report': report,
+            'data_from': first, 'data_to': last}
 
 
 def master_dashboard(company_id, start=None, end=None):
@@ -361,7 +408,23 @@ def master_dashboard(company_id, start=None, end=None):
     months = sorted(EM.months_with_data(lines, returns, invoices))
     if not months:
         return {'months': [], 'dashboard': None}
+    first, last = _data_days(lines, returns, invoices)
     start, end = (start or '').strip(), (end or '').strip()
+    if len(start) == 10 or len(end) == 10:
+        # From / To dates: each month's part of the days, so the trend stays month by month.
+        span = _span(start, end)
+        chosen, reports, labels = [], [], {}
+        for m in EM.months_between(*span):
+            ms, me = EM.month_span(m)
+            part = (max(ms, span[0]), min(me, span[1]))
+            chosen.append(m)
+            reports.append(EM.build(lines, returns, rest['exec_beats'], rest['outlet_beats'], rest['rates'], [],
+                                    rest['costs'], rest['dealer_execs'], invoices, span=part))
+            labels[m] = EM.month_label(m) if part == (ms, me) else EM.span_label(*part)
+        dash = D.combine(chosen, reports, labels)
+        dash.update(period_label=EM.span_label(*span), **{'from': span[0].isoformat(), 'to': span[1].isoformat()})
+        return {'months': [{'month': m, 'label': EM.month_label(m)} for m in reversed(months)],
+                'dashboard': dash, 'data_from': first, 'data_to': last}
     end = end if end in months else months[-1]
     start = start if start in months and start <= end else None
     chosen = [m for m in months if (start or '') <= m <= end]
@@ -369,8 +432,10 @@ def master_dashboard(company_id, start=None, end=None):
         chosen = chosen[-12:]
     reports = [EM.build(lines, returns, rest['exec_beats'], rest['outlet_beats'], rest['rates'], [m],
                         rest['costs'], rest['dealer_execs'], invoices) for m in chosen]
+    dash = D.combine(chosen, reports)
+    dash.update(**{'from': EM.month_span(chosen[0])[0].isoformat(), 'to': EM.month_span(chosen[-1])[1].isoformat()})
     return {'months': [{'month': m, 'label': EM.month_label(m)} for m in reversed(months)],
-            'dashboard': D.combine(chosen, reports)}
+            'dashboard': dash, 'data_from': first, 'data_to': last}
 
 
 def _line_costs(company_id, lines, master, rates, invoices, returns):

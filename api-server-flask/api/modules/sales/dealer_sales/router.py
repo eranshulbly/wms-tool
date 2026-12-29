@@ -132,7 +132,8 @@ class DealerSalesSlabExport(Resource):
 class DealerSalesExecutiveMonthly(Resource):
     @_guard
     def get(self, current_user):
-        return {'success': True, **svc.executive_monthly(svc.ebco_company_id(), request.args.get('month') or None)}, 200
+        return {'success': True, **svc.executive_monthly(svc.ebco_company_id(), request.args.get('month') or None,
+                                                         start=request.args.get('from'), end=request.args.get('to'))}, 200
 
 
 @rest_api.route(f'{BASE}/master-dashboard')
@@ -179,7 +180,7 @@ class DealerSalesExecutiveMonthlyExport(Resource):
     @_guard
     def get(self, current_user):
         out = svc.executive_monthly(svc.ebco_company_id(), request.args.get('month') or None,
-                                    by_month=True)
+                                    by_month=True, start=request.args.get('from'), end=request.args.get('to'))
         rep = out['report']
         if not rep:
             return {'success': False, 'msg': 'No orders or returns uploaded yet.'}, 400
@@ -192,6 +193,8 @@ class DealerSalesExecutiveMonthlyExport(Resource):
         who = f"{se.replace(' ', '_')}_" if se else ''
         span = rep['month_label'] if rep.get('single', True) or len(rep['months']) <= 3 else \
             f"{rep['months'][0]}_to_{rep['months'][-1]}"
+        if request.args.get('from') or request.args.get('to'):
+            span = f"{rep['from']}_to_{rep['to']}"
         name = f"DSR_Sale_Summary_{who}{span.replace(', ', '_').replace(' ', '_')}.xlsx"
         return send_file(io.BytesIO(exports.executive_monthly_workbook(rep)), as_attachment=True,
                          download_name=name,

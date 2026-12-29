@@ -38,8 +38,10 @@ def _done(v):
     return out
 
 
-def combine(months, reports):
-    """months ['2026-07', ...] oldest first; reports the build() report of each, in order."""
+def combine(months, reports, labels=None):
+    """months ['2026-07', ...] oldest first; reports the build() report of each, in order;
+    `labels` {month: label} for a month only part of which is in (From / To dates)."""
+    labels = labels or {}
     trend, total = [], _zero()
     dealers = {}
     for m, rep in zip(months, reports):
@@ -55,7 +57,7 @@ def combine(months, reports):
                 _add(d, row)
                 d['by_month'][m] = _done({k: float(row.get(k) or 0) for k in KEYS})
         _add(total, month)
-        trend.append({'month': m, 'label': EM.month_label(m), **_done(month)})
+        trend.append({'month': m, 'label': labels.get(m) or EM.month_label(m), **_done(month)})
 
     dealer_rows = []
     for d in dealers.values():

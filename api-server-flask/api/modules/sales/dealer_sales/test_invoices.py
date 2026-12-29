@@ -105,3 +105,18 @@ def test_a_return_of_units_supplied_over_the_order_is_not_taken_off_ordered():
     # 14 returned: 10 use up the excess, 4 come off the order
     d = EM.build(lines, [ret(14, 140)], eb, {}, {'X': 18}, '2026-11')['sheets'][0]['dealers'][0]
     assert d['ordered'] == 60
+
+
+def test_a_date_range_counts_only_its_days():
+    eb = [{'se_name': 'S', 'beat_name': 'B1'}]
+    lines = [_line(order_id='1', order_date=date(2026, 11, 3), fulfilled_date=date(2026, 11, 4)),
+             _line(order_id='2', order_date=date(2026, 11, 20), fulfilled_date=date(2026, 11, 21)),
+             _line(order_id='3', order_date=date(2026, 12, 2), fulfilled_date=date(2026, 12, 3))]
+    whole = EM.build(lines, [], eb, {}, {'X': 18}, '2026-11')
+    part = EM.build(lines, [], eb, {}, {'X': 18}, [], span=(date(2026, 11, 15), date(2026, 12, 5)))
+    assert whole['totals']['ordered_gross'] == 200 and part['totals']['ordered_gross'] == 200
+    assert part['months'] == ['2026-11', '2026-12'] and part['month_label'] == '15 Nov to 5 Dec 2026'
+    assert (part['from'], part['to'], part['period_label']) == ('2026-11-15', '2026-12-05', '21 days')
+    one = EM.build(lines, [], eb, {}, {'X': 18}, [], span=(date(2026, 11, 1), date(2026, 11, 30)))
+    assert one['single'] and one['totals'] == whole['totals']        # a whole month is that month
+    assert EM.build(lines, [], eb, {}, {'X': 18}, [], span=(date(2026, 11, 4), date(2026, 11, 19)))['totals']['ordered_gross'] == 0

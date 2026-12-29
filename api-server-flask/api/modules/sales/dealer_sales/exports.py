@@ -141,7 +141,7 @@ def executive_monthly_workbook(rep):
         per_month = []
         for m in sorted(rep.get('by_month') or {}):
             y, n = (int(x) for x in m.split('-'))
-            lab = f"{calendar.month_abbr[n]} {y}"
+            lab = (rep.get('by_month_labels') or {}).get(m) or f"{calendar.month_abbr[n]} {y}"
             per_month += [(f'{lab} Net Ordered', f'm:{m}:ordered', 16), (f'{lab} Net Fulfilled', f'm:{m}:net', 16)]
         if per_month:
             ordered, net = 'Total Net Ordered', 'Total Net Fulfilled'

@@ -4,9 +4,7 @@ import {
   Autocomplete,
   Box,
   Button,
-  Checkbox,
   CircularProgress,
-  ListItemText,
   MenuItem,
   Paper,
   Tab,
@@ -25,6 +23,7 @@ import { exportExecutiveMonthly, getExecutiveMonthly } from '../../../services/d
 import { ReportFiles, REPORT_FILES } from '../reportFiles';
 import DealerMoves from './DealerMoves';
 import BlacklistMark from '../../../ui-component/BlacklistMark';
+import DayField from '../../../ui-component/DayField';
 
 // Analytics → Sales Executive Monthly (Ebco; in Target Tracker's place). Per sales
 // executive, each dealer's month (or several months, or all, added together) before GST: Net Ordered (by order date,
@@ -50,8 +49,7 @@ const Amount = ({ value, bold }) => (
 
 const SalesExecutiveMonthly = () => {
   const [data, setData] = useState(null);
-  const [month, setMonth] = useState(''); // what was loaded: '2026-12', '2026-11,2026-12' or 'all'
-  const [pick, setPick] = useState([]); // the months ticked in the box
+  const [period, setPeriod] = useState(null); // what was loaded: { from, to }
   const [se, setSe] = useState(''); // '' = every executive
   const [dealer, setDealer] = useState(null); // null = every dealer
   const [loading, setLoading] = useState(true);
@@ -60,16 +58,13 @@ const SalesExecutiveMonthly = () => {
   const [search, setSearch] = useState('');
   const [exporting, setExporting] = useState(false);
 
-  const load = useCallback((m) => {
+  const load = useCallback((p) => {
     setLoading(true);
     setError('');
-    getExecutiveMonthly(m)
+    getExecutiveMonthly(p)
       .then((r) => {
         setData(r);
-        const got = r.report?.months || [];
-        const all = (r.months || []).length > 1 && got.length === (r.months || []).length;
-        setMonth(all ? 'all' : got.join(','));
-        setPick(got);
+        setPeriod(r.report ? { from: r.report.from, to: r.report.to } : null);
       })
       .catch((e) => setError(errMsg(e, 'Could not load the report.')))
       .finally(() => setLoading(false));
@@ -82,7 +77,7 @@ const SalesExecutiveMonthly = () => {
   const doExport = () => {
     setExporting(true);
     setError('');
-    exportExecutiveMonthly(month, (data?.report?.sheets || []).some((s) => s.name === se) ? se : '')
+    exportExecutiveMonthly(period, (data?.report?.sheets || []).some((s) => s.name === se) ? se : '')
       .catch(() => setError('Could not download the Excel.'))
       .finally(() => setExporting(false));
   };
@@ -122,8 +117,8 @@ const SalesExecutiveMonthly = () => {
         DSR Sale Summary
       </Typography>
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-        Each sales executive&apos;s dealers for a month — or several months, or all, added together — all before GST.
-        Net Ordered: orders placed in the months (rejected lines, and unsupplied lines of Fulfilled orders, left out), the full order value, less the approved returns of
+        Each sales executive&apos;s dealers for the days from From to To, added together — all before GST.
+        Net Ordered: orders placed in those days (rejected lines, and unsupplied lines of Fulfilled orders, left out), the full order value, less the approved returns of
         those orders (matched by bill and product, whenever returned). Net Fulfilled: invoiced in them — the Active invoices of
         the GST Secondary Sales Tax Report — less approved sale returns dated in them. Dealers go to the executive who owns
         their beat in Executive Beats.
@@ -152,52 +147,25 @@ const SalesExecutiveMonthly = () => {
             </Alert>
           )}
           <Box display="flex" alignItems="center" flexWrap="wrap" gap={1.5} sx={{ mb: 2 }}>
-            <TextField
-              select
-              size="small"
-              label="Months"
-              value={pick}
-              SelectProps={{
-                multiple: true,
-                renderValue: (v) => {
-                  const avail = data.months || [];
-                  if (v.length > 1 && v.length === avail.length) return 'All months';
-                  if (v.length === 1) return (avail.find((m) => m.month === v[0]) || {}).label || v[0];
-                  return `${v.length} months`;
-                },
-                onClose: () => {
-                  const avail = (data.months || []).map((m) => m.month);
-                  const chosen = avail.filter((m) => pick.includes(m));
-                  if (!chosen.length) {
-                    setPick(rep.months);
-                    return;
-                  }
-                  const next = chosen.length > 1 && chosen.length === avail.length ? 'all' : chosen.join(',');
-                  if (next !== month) {
-                    setTab(0);
-                    load(next);
-                  }
-                }
+            <DayField
+              label="From"
+              value={period?.from}
+              min={data.data_from}
+              max={period?.to}
+              onChange={(f) => {
+                setTab(0);
+                load({ from: f, to: period.to });
               }}
-              onChange={(e) => {
-                const v = e.target.value;
-                const avail = (data.months || []).map((m) => m.month);
-                if (v.includes('__all')) setPick(pick.length === avail.length ? [] : avail);
-                else setPick(v);
+            />
+            <DayField
+              label="To"
+              value={period?.to}
+              min={period?.from}
+              onChange={(t) => {
+                setTab(0);
+                load({ from: period.from, to: t });
               }}
-              sx={{ minWidth: 200 }}
-            >
-              <MenuItem value="__all">
-                <Checkbox size="small" checked={pick.length === (data.months || []).length} />
-                <ListItemText primary="All months" />
-              </MenuItem>
-              {(data.months || []).map((m) => (
-                <MenuItem key={m.month} value={m.month}>
-                  <Checkbox size="small" checked={pick.includes(m.month)} />
-                  <ListItemText primary={m.label} />
-                </MenuItem>
-              ))}
-            </TextField>
+            />
             <TextField
               select
               size="small"
@@ -340,7 +308,7 @@ const SalesExecutiveMonthly = () => {
                         <TableRow>
                           <TableCell colSpan={2 + AMOUNTS.length}>
                             <Typography variant="body2" color="textSecondary">
-                              {sheet.count ? 'No dealer matches the search.' : 'No orders, invoices or returns in these months.'}
+                              {sheet.count ? 'No dealer matches the search.' : 'No orders, invoices or returns in these days.'}
                             </Typography>
                           </TableCell>
                         </TableRow>
@@ -351,7 +319,7 @@ const SalesExecutiveMonthly = () => {
               </Box>
             )}
           </Paper>
-          <DealerMoves onChanged={() => load(month)} />
+          <DealerMoves onChanged={() => load(period)} />
         </>
       )}
     </Box>

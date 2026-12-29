@@ -56,8 +56,11 @@ export const exportSlabReport = (asOf) =>
 
 // Sales Executive Monthly: per executive, each dealer's pre-GST Ordered and Net Fulfilled
 // (Fulfilled − Returns) in a month ('2026-12'; none: the latest), and the months with data.
-export const getExecutiveMonthly = (month) =>
-  data(api.get('dealer-sales/executive-monthly', { params: month ? { month } : {} }));
+// `period`: { from, to } (YYYY-MM-DD, those days), or a month string; none: the latest month.
+const periodParams = (period) =>
+  !period ? {} : typeof period === 'string' ? { month: period } : { from: period.from, to: period.to };
+
+export const getExecutiveMonthly = (period) => data(api.get('dealer-sales/executive-monthly', { params: periodParams(period) }));
 
 // Master Dashboard: month by month from `from` to `to` ('2026-09'; none: the last 12 months
 // with data) — totals, trend and every dealer's month by month — and the months with data.
@@ -66,10 +69,10 @@ export const getMasterDashboard = (from, to) =>
 
 // The same as an .xlsx (a sheet per executive, and Unassigned; `se`: that executive's
 // sheet only), saved in the browser.
-export const exportExecutiveMonthly = (month, se) =>
+export const exportExecutiveMonthly = (period, se) =>
   api
     .get('dealer-sales/executive-monthly/export', {
-      params: { ...(month ? { month } : {}), ...(se ? { se } : {}) },
+      params: { ...periodParams(period), ...(se ? { se } : {}) },
       responseType: 'blob'
     })
     .then((res) => {

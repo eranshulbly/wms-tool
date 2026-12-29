@@ -86,6 +86,36 @@ def _in(d, months):
     return bool(d) and month_key(d) in months
 
 
+def months_between(start, end):
+    """['2026-11', '2026-12'] — every month from `start` to `end` (dates), oldest first."""
+    out, y, m = [], start.year, start.month
+    while (y, m) <= (end.year, end.month):
+        out.append(f'{y:04d}-{m:02d}')
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+def month_span(month):
+    """(first day, last day) of '2026-12'."""
+    y, m = (int(x) for x in month.split('-'))
+    return date(y, m, 1), date(y, m, calendar.monthrange(y, m)[1])
+
+
+def day_label(d):
+    return f'{d.day} {calendar.month_abbr[d.month]} {d.year}'
+
+
+def span_label(start, end):
+    """'3 to 18 Dec 2026'; '28 Nov to 18 Dec 2026'; '28 Dec 2026 to 5 Jan 2027'; one day: '18 Dec 2026'."""
+    if start == end:
+        return day_label(start)
+    if (start.year, start.month) == (end.year, end.month):
+        return f'{start.day} to {day_label(end)}'
+    if start.year == end.year:
+        return f'{start.day} {calendar.month_abbr[start.month]} to {day_label(end)}'
+    return f'{day_label(start)} to {day_label(end)}'
+
+
 def period_label(months):
     """'December 2026'; 'October to December 2026' (months in a row); 'Oct 2026, Dec 2026'."""
     ms = sorted(months)
@@ -141,8 +171,10 @@ def _cost_into(into, cost_from, value, parts):
             cost_from[src] += ex * scale * u / n
 
 
-def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, dealer_execs=None, invoices=None):
-    """The report for `months` (['2026-11', '2026-12'], or one), added together.
+def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, dealer_execs=None, invoices=None,
+          span=None):
+    """The report for `months` (['2026-11', '2026-12'], or one), added together — or, with
+    `span` (first day, last day), for those days only (`months` is then ignored).
 
     lines    ds_order_line rows: order_id, order_date, order_state, outlet_id, outlet_name,
              beat, sku_id, sku_code, sku_name, order_amount, fulfilled_amount,
@@ -163,7 +195,14 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
     gst_months = {month_key(i['bill_date']) for i in invoices}
     costs = costs or {}
     dealer_execs = dealer_execs or {}
+    if span:
+        months = months_between(*span)
     months = sorted(set([months] if isinstance(months, str) else months))
+
+    def inside(d):
+        if not d:
+            return False
+        return span[0] <= d <= span[1] if span else month_key(d) in months
     factors = SL.gst_factors(lines)
     owners, clashes = SL.beat_owners(exec_beats)
 
@@ -198,7 +237,7 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
         over = (float(l.get('fulfilled_qty') or 0) - float(l['order_qty'])) if l.get('order_qty') else 0
         if over > 0:
             excess[line_key] = over
-        if _in(l['order_date'], months):
+        if inside(l['order_date']):
             orders_to = max(orders_to or l['order_date'], l['order_date'])
             if not _left_out(l):
                 vals[name]['ordered'] += float(l.get('order_amount') or 0) / _rate_factor(l, rates, factors)
@@ -206,13 +245,13 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
         cost = costs.get(line_key)
         if bill and l.get('fulfilled_date') and ex:
             on_bill[bill].append((ex, *(cost or (0.0, {'none': 1.0}))))
-        if _in(l.get('fulfilled_date'), months) and month_key(l['fulfilled_date']) not in gst_months:
+        if inside(l.get('fulfilled_date')) and month_key(l['fulfilled_date']) not in gst_months:
             fulfilled_to = max(fulfilled_to or l['fulfilled_date'], l['fulfilled_date'])
             vals[name]['fulfilled'] += ex
             if ex:
                 _cost_into(vals[name], cost_from, ex, [(ex, *(cost or (0.0, {'none': 1.0})))])
     for i in invoices:
-        if str(i.get('status') or '').lower() != 'active' or not _in(i['bill_date'], months):
+        if str(i.get('status') or '').lower() != 'active' or not inside(i['bill_date']):
             continue
         oid = str(i.get('outlet_id') or '').strip()
         name = name_of.get(oid) or SL.clean_name(i['outlet_name'])
@@ -243,7 +282,7 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
             used = min(qty, excess[hit[1:]])
             excess[hit[1:]] -= used
             off_order = v * (qty - used) / qty if qty else 0.0
-        in_returns, in_orders = _in(r['return_date'], months), _in(ordered_on, months)
+        in_returns, in_orders = inside(r['return_date']), inside(ordered_on)
         if not ordered_on and in_returns:
             unlinked += float(r.get('taxable_value') or 0)
         if not in_returns and not in_orders:
@@ -294,8 +333,10 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
         sheets.append({'name': se, 'unassigned': se == UNASSIGNED, 'dealers': rows, 'count': len(rows),
                        'totals': totals(rows)})
 
-    single = len(months) == 1
-    if single:
+    single = len(months) == 1 and (not span or span == month_span(months[0]))
+    if span and not single:
+        period = f'{(span[1] - span[0]).days + 1} days'
+    elif single:
         y, m = (int(x) for x in months[0].split('-'))
         through = orders_to.day if orders_to else calendar.monthrange(y, m)[1]
         period = f'1 to {through} {calendar.month_abbr[m]}'
@@ -305,8 +346,10 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
         'month': months[0] if single else None,
         'months': months,
         'single': single,
-        'month_label': period_label(months),
+        'month_label': span_label(*span) if span and not single else period_label(months),
         'period_label': period,
+        'from': (span[0] if span else month_span(months[0])[0]).isoformat() if months else None,
+        'to': (span[1] if span else month_span(months[-1])[1]).isoformat() if months else None,
         'orders_through': orders_to.isoformat() if orders_to else None,
         'fulfilled_through': fulfilled_to.isoformat() if fulfilled_to else None,
         'returns_through': returns_to.isoformat() if returns_to else None,

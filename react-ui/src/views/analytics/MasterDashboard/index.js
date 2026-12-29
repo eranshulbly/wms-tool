@@ -20,6 +20,7 @@ import {
 } from '@material-ui/core';
 import { getMasterDashboard } from '../../../services/dealerSalesService';
 import BlacklistMark from '../../../ui-component/BlacklistMark';
+import DayField from '../../../ui-component/DayField';
 import Chart from './ApexChart';
 import { ReportFiles, REPORT_FILES } from '../reportFiles';
 
@@ -127,9 +128,9 @@ const sorted = (rows, sort) =>
   });
 
 const MasterDashboard = () => {
-  const [months, setMonths] = useState([]); // newest first
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [bounds, setBounds] = useState({}); // first and last day with data
   const [dash, setDash] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -144,12 +145,12 @@ const MasterDashboard = () => {
     setError('');
     getMasterDashboard(f, t)
       .then((res) => {
-        setMonths(res.months || []);
         setDash(res.dashboard);
         if (res.dashboard) {
-          setFrom(res.dashboard.months[0]);
-          setTo(res.dashboard.months[res.dashboard.months.length - 1]);
+          setFrom(res.dashboard.from);
+          setTo(res.dashboard.to);
         }
+        setBounds({ from: res.data_from, to: res.data_to });
       })
       .catch((e) => setError(errMsg(e, 'Could not load the dashboard.')))
       .finally(() => setLoading(false));
@@ -234,7 +235,6 @@ const MasterDashboard = () => {
     series: [{ name: 'Margin', data: trend.map((m) => Math.round(m.margin)) }]
   };
 
-  const monthOptions = [...months].reverse(); // oldest first
   const scope = [se, dealer?.dealer].filter(Boolean).join(' · ') || 'All dealers';
 
   return (
@@ -270,20 +270,8 @@ const MasterDashboard = () => {
       {dash && (
         <>
           <Box display="flex" flexWrap="wrap" alignItems="center" gap={1.5} sx={{ mb: 2 }}>
-            <TextField select size="small" label="From" value={from} sx={{ minWidth: 150 }} onChange={(e) => changeRange(e.target.value, to)}>
-              {monthOptions.map((m) => (
-                <MenuItem key={m.month} value={m.month}>
-                  {m.label}
-                </MenuItem>
-              ))}
-            </TextField>
-            <TextField select size="small" label="To" value={to} sx={{ minWidth: 150 }} onChange={(e) => changeRange(from, e.target.value)}>
-              {monthOptions.map((m) => (
-                <MenuItem key={m.month} value={m.month}>
-                  {m.label}
-                </MenuItem>
-              ))}
-            </TextField>
+            <DayField label="From" value={from} min={bounds.from} max={to} onChange={(f) => changeRange(f, to)} />
+            <DayField label="To" value={to} min={from} onChange={(t) => changeRange(from, t)} />
             <TextField
               select
               size="small"
@@ -319,7 +307,7 @@ const MasterDashboard = () => {
 
           <Box display="flex" flexWrap="wrap" gap={1.5} sx={{ mb: 2 }}>
             <Tile label="Net Ordered" value={money(totals.ordered)} note={`${scope}, ${dash.period_label}`} />
-            <Tile label="Net Fulfilled" value={money(totals.net)} note={totals.ordered ? `${pct(totals.net / totals.ordered)} of net ordered` : ''} />
+            <Tile label="Net Fulfilled" value={money(totals.net)} />
             <Tile
               label="Margin"
               value={money(totals.margin)}
