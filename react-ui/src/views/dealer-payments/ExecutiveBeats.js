@@ -1,10 +1,12 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Autocomplete,
   Box,
   Button,
+  Checkbox,
   CircularProgress,
+  FormControlLabel,
   IconButton,
   Paper,
   Table,
@@ -16,11 +18,11 @@ import {
   Typography,
 } from '@material-ui/core';
 import { makeStyles } from '@material-ui/styles';
-import { IconCheck, IconDownload, IconPencil, IconPlus, IconTrash, IconUpload, IconX } from '@tabler/icons';
+import { IconCheck, IconDownload, IconPencil, IconTrash, IconUpload, IconX } from '@tabler/icons';
 import { getExecBeats, parseExecBeatsFile, saveExecBeats } from '../../services/dealerPaymentsService';
 
-// Dealer Payments -> Executive Beats: every beat each sales executive owns (the User Beats
-// list), uploaded or kept by hand here. Beat-wise downloads give each executive a file with
+// Dealer Payments -> Executive Beats: every Outlet Master beat, once each, with the one sales
+// executive who owns it (the User Beats list), uploaded or set by hand here. Beat-wise downloads give each executive a file with
 // the dealers on these beats. Its own table (dpt_exec_beat): Beat Outstanding's Executive
 // Beats is separate and not changed from here.
 
@@ -30,14 +32,23 @@ const useStyles = makeStyles(() => ({
 
 const errMsg = (e, fallback) => e?.response?.data?.msg || fallback;
 
-let nextRowId = 1;
-const withIds = (rows) => rows.map((r) => ({ ...r, id: nextRowId++ }));
+const nm = (s) => (s || '').split(/\s+/).filter(Boolean).join(' ').toLowerCase();
+
+// One row per Outlet Master beat with the user it has ('' for none); a saved beat the
+// Outlet Master no longer has is kept as an `orphan` row so it can be seen and removed.
+const buildRows = (beats, saved) => {
+  const userOf = new Map(saved.map((r) => [nm(r.beat_name), r.se_name]));
+  const inMaster = new Set(beats.map((b) => nm(b.beat_name)));
+  return [
+    ...beats.map((b) => ({ beat_name: b.beat_name, outlets: b.outlets, se_name: userOf.get(nm(b.beat_name)) || '' })),
+    ...saved.filter((r) => !inMaster.has(nm(r.beat_name))).map((r) => ({ ...r, outlets: 0, orphan: true })),
+  ];
+};
 const sameRows = (a, b) =>
-  a.length === b.length && a.every((r, i) => r.se_name === b[i].se_name && r.beat_name === b[i].beat_name);
+  a.length === b.length && a.every((r, i) => r.beat_name === b[i].beat_name && r.se_name === b[i].se_name);
 
 // This MUI version fires a 'reset' input change, to '', whenever the box is not focused and
-// no option is picked — i.e. on every row that appears (a loaded file) and after typing
-// and clicking away. Only typing, clearing and picking an option change the name.
+// no option is picked. Only typing, clearing and picking an option change the name.
 const NameCell = ({ value, options, placeholder, onChange }) => (
   <Autocomplete
     freeSolo
@@ -50,7 +61,7 @@ const NameCell = ({ value, options, placeholder, onChange }) => (
     onChange={(_, v) => {
       if (typeof v === 'string') onChange(v);
     }}
-    renderInput={(params) => <TextField {...params} placeholder={placeholder} variant="standard" />}
+    renderInput={(params) => <TextField {...params} placeholder={placeholder} variant="standard" autoFocus />}
   />
 );
 
@@ -66,60 +77,44 @@ const downloadTemplate = () => {
   URL.revokeObjectURL(url);
 };
 
-const rowKey = (r) => `${r.se_name.trim().toLowerCase()}|${r.beat_name.trim().toLowerCase()}`;
-
-const ExecBeatsTable = ({ saved, executiveNames, beatNames, onSaved }) => {
+const ExecBeatsTable = ({ saved, beats, executiveNames, onSaved }) => {
   const classes = useStyles();
-  const [rows, setRows] = useState(() => withIds(saved));
+  const initial = useMemo(() => buildRows(beats, saved), [beats, saved]);
+  const [rows, setRows] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
   // A read file waiting for Replace / Add: {filename, rows, warnings, warning_count}
   const [pending, setPending] = useState(null);
   const [reading, setReading] = useState(false);
-  const [editing, setEditing] = useState(null); // {id, se_name, beat_name, isNew}
+  const [editing, setEditing] = useState(null); // {beat_name, se_name}
   const [filter, setFilter] = useState({ se_name: '', beat_name: '' });
+  const [noUserOnly, setNoUserOnly] = useState(false);
 
-  // Reloading the report (another date, an upload) must not throw away unsaved edits —
-  // only a change to what is stored resets the table.
-  const savedKey = JSON.stringify(saved);
+  // Reloading must not throw away unsaved edits — only a change to what is stored resets it.
+  const initialKey = JSON.stringify(initial);
   useEffect(() => {
-    setRows(withIds(JSON.parse(savedKey)));
+    setRows(JSON.parse(initialKey));
     setEditing(null);
-  }, [savedKey]);
+  }, [initialKey]);
 
-  const dirty = !sameRows(rows, saved);
-  // Rows are read-only; one row at a time is edited, through its pencil. The edit is a
-  // draft until its tick — the cross puts the row back (or drops a row just added).
-  const startEdit = (r, isNew = false) => setEditing({ id: r.id, se_name: r.se_name, beat_name: r.beat_name, isNew });
+  const dirty = !sameRows(rows, initial);
+  const orphans = rows.filter((r) => r.orphan);
+  const master = rows.filter((r) => !r.orphan);
+  const withUser = master.filter((r) => r.se_name).length;
+
+  const setUser = (beat, se) => setRows((rs) => rs.map((r) => (r.beat_name === beat ? { ...r, se_name: se } : r)));
   const doneEdit = () => {
-    const se = editing.se_name.trim();
-    const beat = editing.beat_name.trim();
-    if (!se || !beat) {
-      setMsg({ type: 'error', text: 'Give both the user and the beat.' });
-      return;
-    }
-    setRows((rs) => rs.map((r) => (r.id === editing.id ? { ...r, se_name: se, beat_name: beat } : r)));
+    setUser(editing.beat_name, editing.se_name.split(/\s+/).filter(Boolean).join(' '));
     setEditing(null);
     setMsg(null);
   };
-  const cancelEdit = () => {
-    if (editing.isNew) setRows((rs) => rs.filter((r) => r.id !== editing.id));
-    setEditing(null);
-    setMsg(null);
-  };
-  const add = () => {
-    const r = { id: nextRowId++, se_name: rows.length ? rows[rows.length - 1].se_name : '', beat_name: '' };
-    setRows((rs) => [...rs, r]);
-    startEdit(r, true);
-  };
-  const remove = (id) => setRows((rs) => rs.filter((r) => r.id !== id));
+  const removeOrphan = (beat) => setRows((rs) => rs.filter((r) => !(r.orphan && r.beat_name === beat)));
 
-  // Column filters: a row shows when each column contains what is typed above it. The row
-  // being edited always shows, so a filter cannot hide an open edit.
-  const filtering = Boolean(filter.se_name.trim() || filter.beat_name.trim());
   const matches = (r) =>
-    ['se_name', 'beat_name'].every((k) => r[k].toLowerCase().includes(filter[k].trim().toLowerCase()));
-  const shown = rows.filter((r) => editing?.id === r.id || matches(r));
+    ['se_name', 'beat_name'].every((k) => r[k].toLowerCase().includes(filter[k].trim().toLowerCase())) &&
+    (!noUserOnly || !r.se_name);
+  const filtering = Boolean(filter.se_name.trim() || filter.beat_name.trim() || noUserOnly);
+  const shown = rows.filter((r) => editing?.beat_name === r.beat_name || matches(r));
 
   const readFile = async (file) => {
     setReading(true);
@@ -135,16 +130,37 @@ const ExecBeatsTable = ({ saved, executiveNames, beatNames, onSaved }) => {
     }
   };
 
-  // The file's rows go into the table only; Save stores them.
+  // The file's users go onto the Outlet Master's beats in the table only; Save stores them.
+  // A beat the Outlet Master does not have, or one the file gives to two users, is skipped.
   const applyFile = (replace) => {
-    setEditing(null);
-    setRows((rs) => {
-      const keep = replace ? [] : rs.filter((r) => r.se_name.trim() || r.beat_name.trim());
-      const have = new Set(keep.map(rowKey));
-      const added = pending.rows.filter((r) => !have.has(rowKey(r)));
-      return [...keep, ...withIds(added)];
+    const byBeat = new Map();
+    const clash = new Set();
+    pending.rows.forEach((r) => {
+      const k = nm(r.beat_name);
+      if (byBeat.has(k) && nm(byBeat.get(k)) !== nm(r.se_name)) clash.add(k);
+      else if (!byBeat.has(k)) byBeat.set(k, r.se_name);
     });
-    setMsg({ type: 'info', text: `${pending.filename} is in the table below — check it and press Save to keep it.` });
+    const inMaster = new Set(master.map((r) => nm(r.beat_name)));
+    const unknown = [...new Set(pending.rows.filter((r) => !inMaster.has(nm(r.beat_name))).map((r) => r.beat_name))];
+    const clashed = pending.rows.filter((r, i, a) => clash.has(nm(r.beat_name)) && a.findIndex((x) => nm(x.beat_name) === nm(r.beat_name)) === i);
+    setEditing(null);
+    setRows((rs) =>
+      rs.map((r) => {
+        if (r.orphan) return r;
+        const k = nm(r.beat_name);
+        if (byBeat.has(k) && !clash.has(k)) return { ...r, se_name: byBeat.get(k) };
+        return replace ? { ...r, se_name: '' } : r;
+      })
+    );
+    const notes = [
+      ...clashed.map((r) => `${r.beat_name}: given to more than one user in the file — not changed`),
+      ...unknown.map((b) => `${b}: not a beat in the Outlet Master — skipped`),
+    ];
+    setMsg({
+      type: notes.length ? 'warning' : 'info',
+      text: `${pending.filename} is in the table below — check it and press Save to keep it.`,
+      warnings: notes,
+    });
     setPending(null);
   };
 
@@ -152,8 +168,8 @@ const ExecBeatsTable = ({ saved, executiveNames, beatNames, onSaved }) => {
     setBusy(true);
     setMsg(null);
     try {
-      const res = await saveExecBeats(rows.map(({ se_name, beat_name }) => ({ se_name, beat_name })));
-      setMsg({ type: res.warnings.length ? 'warning' : 'success', text: `Saved ${res.saved} beat(s).`, warnings: res.warnings });
+      const res = await saveExecBeats(rows.filter((r) => r.se_name).map(({ se_name, beat_name }) => ({ se_name, beat_name })));
+      setMsg({ type: 'success', text: `Saved — ${res.saved} beat(s) have a user.` });
       onSaved();
     } catch (e) {
       setMsg({ type: 'error', text: errMsg(e, 'Could not save — nothing was changed.') });
@@ -161,6 +177,14 @@ const ExecBeatsTable = ({ saved, executiveNames, beatNames, onSaved }) => {
       setBusy(false);
     }
   };
+
+  if (!beats.length) {
+    return (
+      <Alert severity="info">
+        No DMS Outlet Master yet — upload it under Beat Outstanding. Its beats are listed here, one row each.
+      </Alert>
+    );
+  }
 
   return (
     <Paper variant="outlined" style={{ padding: 16 }}>
@@ -214,38 +238,54 @@ const ExecBeatsTable = ({ saved, executiveNames, beatNames, onSaved }) => {
             </Box>
           }
         >
-          {pending.filename}: {pending.rows.length} user / beat row(s) read.
+          {pending.filename}: {pending.rows.length} user / beat row(s) read. Replace table clears the users of beats
+          not in the file; Add to table changes only the beats in it.
           {pending.warning_count ? ` ${pending.warning_count} row(s) skipped:` : ''}
           {pending.warnings.slice(0, 10).map((w) => (
             <div key={w}>{w}</div>
           ))}
         </Alert>
       )}
+      <Box display="flex" alignItems="center" style={{ gap: 8 }}>
+        <Typography variant="body2" className={classes.muted}>
+          {withUser} of {master.length} Outlet Master beats have a user.
+        </Typography>
+        <Box flexGrow={1} />
+        <FormControlLabel
+          control={<Checkbox size="small" checked={noUserOnly} onChange={(e) => setNoUserOnly(e.target.checked)} />}
+          label={<Typography variant="body2">Only beats with no user</Typography>}
+        />
+      </Box>
       <Table size="small">
         <TableHead>
           <TableRow>
-            <TableCell style={{ width: '40%' }}>User</TableCell>
             <TableCell>Beat</TableCell>
+            <TableCell align="right" style={{ width: 80 }}>
+              Outlets
+            </TableCell>
+            <TableCell style={{ width: '40%' }}>User</TableCell>
             <TableCell />
           </TableRow>
           <TableRow>
-            {['se_name', 'beat_name'].map((k) => (
-              <TableCell key={k} style={{ paddingTop: 0 }}>
-                <TextField
-                  size="small"
-                  variant="standard"
-                  fullWidth
-                  placeholder="Filter…"
-                  value={filter[k]}
-                  onChange={(e) => setFilter((f) => ({ ...f, [k]: e.target.value }))}
-                  InputProps={{
-                    endAdornment: filter[k] ? (
-                      <IconButton size="small" onClick={() => setFilter((f) => ({ ...f, [k]: '' }))} aria-label="Clear filter">
-                        <IconX size={14} />
-                      </IconButton>
-                    ) : null,
-                  }}
-                />
+            {['beat_name', '', 'se_name'].map((k, i) => (
+              <TableCell key={k || i} style={{ paddingTop: 0 }}>
+                {k && (
+                  <TextField
+                    size="small"
+                    variant="standard"
+                    fullWidth
+                    placeholder="Filter…"
+                    value={filter[k]}
+                    onChange={(e) => setFilter((f) => ({ ...f, [k]: e.target.value }))}
+                    InputProps={{
+                      endAdornment: filter[k] ? (
+                        <IconButton size="small" onClick={() => setFilter((f) => ({ ...f, [k]: '' }))} aria-label="Clear filter">
+                          <IconX size={14} />
+                        </IconButton>
+                      ) : null,
+                    }}
+                  />
+                )}
               </TableCell>
             ))}
             <TableCell style={{ paddingTop: 0, whiteSpace: 'nowrap' }} className={classes.muted}>
@@ -255,67 +295,85 @@ const ExecBeatsTable = ({ saved, executiveNames, beatNames, onSaved }) => {
         </TableHead>
         <TableBody>
           {shown.map((r) =>
-            editing?.id === r.id ? (
-              <TableRow key={r.id} style={{ background: '#fafbfc' }}>
+            editing?.beat_name === r.beat_name && !r.orphan ? (
+              <TableRow key={r.beat_name} style={{ background: '#fafbfc' }}>
+                <TableCell>{r.beat_name}</TableCell>
+                <TableCell align="right">{r.outlets}</TableCell>
                 <TableCell>
                   <NameCell
                     value={editing.se_name}
                     options={executiveNames}
-                    placeholder="Executive"
+                    placeholder="User (blank for none)"
                     onChange={(v) => setEditing((d) => ({ ...d, se_name: v }))}
-                  />
-                </TableCell>
-                <TableCell>
-                  <NameCell
-                    value={editing.beat_name}
-                    options={beatNames}
-                    placeholder="Beat"
-                    onChange={(v) => setEditing((d) => ({ ...d, beat_name: v }))}
                   />
                 </TableCell>
                 <TableCell style={{ whiteSpace: 'nowrap', width: 1 }}>
                   <IconButton size="small" color="primary" onClick={doneEdit} aria-label="Done">
                     <IconCheck size={16} />
                   </IconButton>
-                  <IconButton size="small" onClick={cancelEdit} aria-label="Cancel">
+                  <IconButton size="small" onClick={() => setEditing(null)} aria-label="Cancel">
                     <IconX size={16} />
                   </IconButton>
                 </TableCell>
               </TableRow>
             ) : (
-              <TableRow key={r.id} hover>
-                <TableCell>{r.se_name}</TableCell>
-                <TableCell>{r.beat_name}</TableCell>
+              <TableRow key={`${r.orphan ? 'x' : ''}${r.beat_name}`} hover>
+                <TableCell>
+                  {r.beat_name}
+                  {r.orphan && (
+                    <Typography variant="caption" color="error" display="block">
+                      Not in the Outlet Master any more — remove it to save
+                    </Typography>
+                  )}
+                </TableCell>
+                <TableCell align="right">{r.orphan ? '' : r.outlets}</TableCell>
+                <TableCell className={r.se_name ? undefined : classes.muted}>{r.se_name || 'No user'}</TableCell>
                 <TableCell style={{ whiteSpace: 'nowrap', width: 1 }}>
-                  <IconButton size="small" onClick={() => startEdit(r)} disabled={Boolean(editing)} aria-label="Edit row">
-                    <IconPencil size={16} />
-                  </IconButton>
-                  <IconButton size="small" onClick={() => remove(r.id)} disabled={Boolean(editing)} aria-label="Remove row">
-                    <IconTrash size={16} />
-                  </IconButton>
+                  {!r.orphan && (
+                    <IconButton
+                      size="small"
+                      onClick={() => setEditing({ beat_name: r.beat_name, se_name: r.se_name })}
+                      disabled={Boolean(editing)}
+                      aria-label="Set user"
+                    >
+                      <IconPencil size={16} />
+                    </IconButton>
+                  )}
+                  {(r.orphan || r.se_name) && (
+                    <IconButton
+                      size="small"
+                      onClick={() => (r.orphan ? removeOrphan(r.beat_name) : setUser(r.beat_name, ''))}
+                      disabled={Boolean(editing)}
+                      aria-label={r.orphan ? 'Remove row' : 'Clear user'}
+                    >
+                      <IconTrash size={16} />
+                    </IconButton>
+                  )}
                 </TableCell>
               </TableRow>
             )
           )}
           {!shown.length && (
             <TableRow>
-              <TableCell colSpan={3} className={classes.muted}>
-                {rows.length ? 'No rows match the filter.' : 'No beats mapped yet — add a row for each executive and beat.'}
+              <TableCell colSpan={4} className={classes.muted}>
+                No beats match the filter.
               </TableCell>
             </TableRow>
           )}
         </TableBody>
       </Table>
       <Box display="flex" alignItems="center" style={{ gap: 8, marginTop: 12 }}>
-        <Button size="small" variant="outlined" startIcon={<IconPlus size={14} />} onClick={add} disabled={Boolean(editing)}>
-          Add row
-        </Button>
+        {orphans.length > 0 && (
+          <Typography variant="caption" color="error">
+            {orphans.length} beat(s) are no longer in the Outlet Master — remove them before saving.
+          </Typography>
+        )}
         <Box flexGrow={1} />
         {dirty && (
           <Button
             size="small"
             onClick={() => {
-              setRows(withIds(saved));
+              setRows(initial);
               setEditing(null);
             }}
             disabled={busy}
@@ -326,7 +384,7 @@ const ExecBeatsTable = ({ saved, executiveNames, beatNames, onSaved }) => {
         <Button
           size="small"
           variant="contained"
-          disabled={!dirty || busy || Boolean(editing)}
+          disabled={!dirty || busy || Boolean(editing) || orphans.length > 0}
           onClick={save}
           startIcon={busy ? <CircularProgress size={14} /> : null}
         >
@@ -370,7 +428,8 @@ const ExecutiveBeats = () => {
         Executive Beats
       </Typography>
       <Typography variant="body2" className={classes.muted} style={{ marginBottom: 16 }}>
-        Every beat that belongs to each executive — upload the User Beats file (User and Beat columns) or edit the rows.
+        Every beat in the DMS Outlet Master, once each, with the one user it belongs to — set it with the pencil or
+        upload the User Beats file (User and Beat columns). A beat can have only one user.
         The Outstanding page gives each executive a file with the dealers on these beats. Beats are
         matched to dealers through the DMS Outlet Master uploaded under Beat Outstanding. This is the same list as
         Beat Outstanding → Executive Beats: a change here changes it there too.
@@ -384,8 +443,8 @@ const ExecutiveBeats = () => {
       {data && (
         <ExecBeatsTable
           saved={data.exec_beats}
+          beats={data.beats || []}
           executiveNames={data.executive_names}
-          beatNames={data.beat_names}
           onSaved={load}
         />
       )}

@@ -299,3 +299,73 @@ def test_settled_keeps_the_newest_credit_left_over():
             {'ref_no': 'R1', 'bill_date': date(2026, 9, 5), 'amount': -80.0},
             {'ref_no': 'R2', 'bill_date': date(2026, 9, 9), 'amount': -50.0}]
     assert [(x['ref_no'], x['amount']) for x in R.settled(rows)] == [('R2', -30.0)]
+
+
+# ── Executive Beats: one user per Outlet Master beat ─────────────────────────
+
+class _FakeDB:
+    """Just enough of mysql_manager for save_exec_beats / outlet_beats."""
+    def __init__(self, outlet_beats):
+        self.outlet_beats, self.saved = outlet_beats, []
+
+    def execute_query(self, sql, params=None):
+        if 'FROM bo_outlet' in sql:
+            return [{'beat_name': b, 'n': n} for b, n in self.outlet_beats]
+        if 'FROM bo_exec_beat' in sql:
+            return [{'se_name': se, 'beat_name': b} for _, se, b, _ in self.saved]
+        return []
+
+    def get_cursor(self):
+        db = self
+
+        class Cur:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def execute(self, sql, params=None):
+                db.saved = []
+
+            def executemany(self, sql, rows):
+                db.saved = list(rows)
+        return Cur()
+
+
+@pytest.fixture
+def fake_db(monkeypatch):
+    from api.modules.sales.beat_outstanding import service as S
+    db = _FakeDB([('Anmol_BAREILLY', 5), ('anmol_bareilly ', 2), ('Talan Beat', 3)])
+    monkeypatch.setattr(S, 'mysql_manager', db)
+    return S, db
+
+
+def test_outlet_beats_are_listed_once_each(fake_db):
+    S, _ = fake_db
+    assert S.outlet_beats(1) == [{'beat_name': 'Anmol_BAREILLY', 'outlets': 7},
+                                 {'beat_name': 'Talan Beat', 'outlets': 3}]
+
+
+def test_a_beat_given_to_two_users_is_refused(fake_db):
+    S, db = fake_db
+    with pytest.raises(S.BeatOutstandingError, match='only one user — Anmol_BAREILLY: Ravi and Amit'):
+        S.save_exec_beats(1, [{'se_name': 'Ravi', 'beat_name': 'Anmol_BAREILLY'},
+                              {'se_name': 'Amit', 'beat_name': 'anmol_bareilly'}], 'admin')
+    assert db.saved == []
+
+
+def test_a_beat_not_in_the_outlet_master_is_refused(fake_db):
+    S, db = fake_db
+    with pytest.raises(S.BeatOutstandingError, match='Not a beat in the Outlet Master: Nowhere'):
+        S.save_exec_beats(1, [{'se_name': 'Ravi', 'beat_name': 'Nowhere'}], 'admin')
+    assert db.saved == []
+
+
+def test_saved_beats_take_the_outlet_master_spelling(fake_db):
+    S, db = fake_db
+    out = S.save_exec_beats(1, [{'se_name': 'Ravi', 'beat_name': ' anmol_bareilly'},
+                                {'se_name': 'ravi', 'beat_name': 'ANMOL_BAREILLY'},
+                                {'se_name': 'Amit', 'beat_name': 'talan beat'}], 'admin')
+    assert out['saved'] == 2
+    assert [(se, b) for _, se, b, _ in db.saved] == [('Ravi', 'Anmol_BAREILLY'), ('Amit', 'Talan Beat')]

@@ -123,14 +123,26 @@ def executive_names(company_id):
     return sorted({r['se_name'] for r in rows if r['se_name']}, key=str.casefold)
 
 
+def outlet_beats(company_id):
+    """Every beat in the Outlet Master, once each (names compared without case or extra
+    spaces; the first spelling is kept): [{beat_name, outlets}] by name."""
+    rows = mysql_manager.execute_query(
+        "SELECT beat_name, COUNT(*) AS n FROM bo_outlet WHERE company_id = %s AND beat_name <> '' "
+        "GROUP BY beat_name", (company_id,)) or []
+    beats = {}
+    for r in rows:
+        b = beats.setdefault(R.name_match(r['beat_name']), {'beat_name': ' '.join(r['beat_name'].split()), 'outlets': 0})
+        b['outlets'] += int(r['n'])
+    return sorted(beats.values(), key=lambda b: b['beat_name'].casefold())
+
+
 def exec_beats_page(company_id):
-    """What the Executive Beats page shows and offers as it is typed."""
-    outlets = mysql_manager.execute_query(
-        "SELECT DISTINCT beat_name FROM bo_outlet WHERE company_id = %s AND beat_name <> ''",
-        (company_id,)) or []
+    """What the Executive Beats page shows: one row per Outlet Master beat (`beats`), the
+    user each has (`exec_beats`) and the names its User box offers."""
+    beats = outlet_beats(company_id)
     return {'exec_beats': exec_beats(company_id), 'cd_days': R.CD_DAYS,
             'executive_names': executive_names(company_id),
-            'beat_names': sorted({o['beat_name'] for o in outlets}, key=str.casefold)}
+            'beats': beats, 'beat_names': [b['beat_name'] for b in beats]}
 
 
 def set_day_beats(company_id, se_name, beat_names, today=None):
@@ -178,9 +190,11 @@ def set_day_beats(company_id, se_name, beat_names, today=None):
 
 def save_exec_beats(company_id, rows, user):
     """Replace the whole executive → beat table with `rows` ([{se_name, beat_name}]),
-    in one transaction. Blank rows are dropped and repeats kept once. Beats not in the
-    Outlet Master are saved but warned about — no dealer can be found on them."""
-    clean, seen = [], set()
+    in one transaction. A beat has one user: a beat given to two users is refused, and so
+    is a beat that is not in the Outlet Master (the beats come from it, saved in its
+    spelling). Blank rows are dropped and repeats kept once."""
+    known = {R.name_match(b['beat_name']): b['beat_name'] for b in outlet_beats(company_id)}
+    clean, owner, unknown, clash = [], {}, [], {}
     for i, r in enumerate(rows or [], 1):
         se = ' '.join(str(r.get('se_name') or '').split())[:255]
         beat = ' '.join(str(r.get('beat_name') or '').split())[:255]
@@ -188,22 +202,29 @@ def save_exec_beats(company_id, rows, user):
             continue
         if not se or not beat:
             raise BeatOutstandingError(f'Row {i}: give both the user and the beat.')
-        key = (R.name_match(se), R.name_match(beat))
-        if key not in seen:
-            seen.add(key)
-            clean.append((se, beat))
+        key = R.name_match(beat)
+        if key not in known:
+            unknown.append(beat)
+            continue
+        if key in owner:
+            if R.name_match(owner[key]) != R.name_match(se):
+                clash.setdefault(known[key], [owner[key]]).append(se)
+            continue
+        owner[key] = se
+        clean.append((se, known[key]))
+    if unknown:
+        raise BeatOutstandingError('Not a beat in the Outlet Master: ' + ', '.join(sorted(set(unknown)))
+                                   + '. Nothing was saved.')
+    if clash:
+        raise BeatOutstandingError('A beat can have only one user — ' + '; '.join(
+            f'{b}: {" and ".join(dict.fromkeys(us))}' for b, us in sorted(clash.items())) + '. Nothing was saved.')
     with mysql_manager.get_cursor() as cur:
         cur.execute('DELETE FROM bo_exec_beat WHERE company_id = %s', (company_id,))
         cur.executemany(
             'INSERT INTO bo_exec_beat (company_id, se_name, beat_name, updated_by) '
             'VALUES (%s, %s, %s, %s)',
             [(company_id, se, beat, (user or 'system')[:100]) for se, beat in clean])
-    known = {R.name_match(r['beat_name']) for r in mysql_manager.execute_query(
-        'SELECT DISTINCT beat_name FROM bo_outlet WHERE company_id = %s', (company_id,)) or []}
-    unknown = sorted({beat for _, beat in clean if R.name_match(beat) not in known})
-    return {'saved': len(clean), 'exec_beats': exec_beats(company_id),
-            'warnings': [f'{b}: not a beat in the Outlet Master — no dealers will be found on it'
-                         for b in unknown]}
+    return {'saved': len(clean), 'exec_beats': exec_beats(company_id), 'warnings': []}
 
 
 # ── a dealer moved to another executive (kept by hand) ───────────────────────
