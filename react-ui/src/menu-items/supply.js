@@ -1,8 +1,8 @@
 // Supply Sheet menu group (shown only while inside the Supply Sheet section).
 
-import { IconArrowBackUp, IconClipboardList, IconRoute } from '@tabler/icons';
+import { IconArrowBackUp, IconClipboardList, IconHistory, IconRoute } from '@tabler/icons';
 
-const icons = { IconArrowBackUp, IconClipboardList, IconRoute };
+const icons = { IconArrowBackUp, IconClipboardList, IconHistory, IconRoute };
 
 // ==============================|| SUPPLY SHEET MENU ITEMS ||============================== //
 
@@ -25,6 +25,14 @@ const supply = {
             type: 'item',
             url: '/warehouse/supply-sheet-return',
             icon: icons.IconArrowBackUp,
+            breadcrumbs: false
+        },
+        {
+            id: 'supply-sheet-history',
+            title: 'Supply Sheet History',
+            type: 'item',
+            url: '/warehouse/supply-sheet/history',
+            icon: icons.IconHistory,
             breadcrumbs: false
         },
         {

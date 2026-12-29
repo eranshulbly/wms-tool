@@ -105,6 +105,10 @@ export const getReturnSheets = () => api.get('supply-sheet/return/sheets').then(
  */
 export const recordSheetReturn = (items) => api.post('supply-sheet/return', { items }).then((res) => res.data);
 
+/** Supply Sheet History: every invoice put on a supply sheet on the IST days from..to (YYYY-MM-DD). */
+export const getSheetHistory = (from, to, search) =>
+  api.get('supply-sheet/history', { params: { from, to, search: search || undefined } }).then((res) => res.data);
+
 /** The latest supply sheet returns recorded. */
 export const getRecentSheetReturns = () => api.get('supply-sheet/return/recent').then((res) => res.data);
 

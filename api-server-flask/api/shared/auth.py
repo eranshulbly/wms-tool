@@ -139,6 +139,8 @@ _ROLE_SCOPES = {
         ('GET',  r'^/api/supply-sheet/return/sheets/?$'),
         ('POST', r'^/api/supply-sheet/return/?$'),
         ('GET',  r'^/api/supply-sheet/return/recent/?$'),
+        # Supply Sheet History: which invoice went on which sheet, when (read only).
+        ('GET',  r'^/api/supply-sheet/history/?$'),
         # The warehouse/company pickers every one of those screens loads
         ('GET',  r'^/api/warehouses/?$'),
         ('GET',  r'^/api/companies/?$'),

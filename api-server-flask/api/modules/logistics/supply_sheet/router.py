@@ -905,6 +905,28 @@ class SupplySheetReturnRecent(Resource):
         return {'success': True, 'returns': sheet_return.recent(company_ids)}, 200
 
 
+@rest_api.route('/api/supply-sheet/history')
+class SupplySheetHistory(Resource):
+    """?from=&to= (YYYY-MM-DD, IST days; default the last 7) &search= — every invoice put on
+    a supply sheet on those days: sheet, route, party, invoice, and whether it came back."""
+
+    @token_required
+    @active_required
+    @supply_sheet_required
+    def get(self, current_user):
+        from api.modules.logistics.supply_sheet import history
+        try:
+            company_ids = _irn_scope(current_user)
+        except CompanyAccessDenied as e:
+            return {'success': False, 'msg': str(e)}, 403
+        try:
+            out = history.history(company_ids, request.args.get('from'), request.args.get('to'),
+                                  request.args.get('search') or '')
+        except history.HistoryError as e:
+            return {'success': False, 'msg': str(e)}, 400
+        return {'success': True, **out}, 200
+
+
 # ---------------------------------------------------------------------------
 # The route supply sheet: the chosen invoices of one route's dealers (route_sheet.py)
 # ---------------------------------------------------------------------------
