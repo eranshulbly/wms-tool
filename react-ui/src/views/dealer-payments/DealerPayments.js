@@ -299,7 +299,7 @@ const DealerPayments = () => {
   const rows = active
     ? allRows.filter((r) => {
         const words = filters.dealer.trim().toLowerCase().split(/\s+/).filter(Boolean);
-        const hay = `${r.dealer} ${r.dealer_id}`.toLowerCase();
+        const hay = `${r.dealer} ${r.dealer_id} ${(r.executives || []).join(' ')}`.toLowerCase();
         return words.every((w) => hay.includes(w))
           && numberMatches(filters.tally, r.tally_os)
           && numberMatches(filters.received, r.received_not_in_tally)
@@ -441,7 +441,7 @@ const DealerPayments = () => {
             {/* One filter per column. Amounts and days take >, <, >=, <=, = or a range a-b. */}
             <TableRow>
               <TableCell sx={FILTER_CELL}>
-                <TextField {...FILTER_INPUT} placeholder="Name, town or ID" value={filters.dealer} onChange={setFilter('dealer')} />
+                <TextField {...FILTER_INPUT} placeholder="Name, town, ID or DSR" value={filters.dealer} onChange={setFilter('dealer')} />
               </TableCell>
               {[['tally', '>50000'], ['received', '>0'], ['pdc', '>0'], ['effective', '>50000'], ['overdue', 'days >30']].map(([key, hint]) => (
                 <TableCell key={key} sx={FILTER_CELL} align="right">
@@ -480,6 +480,9 @@ const DealerPayments = () => {
                 onClick={() => setDetail({ id: r.dealer_id, label: r.dealer })}>
                 <TableCell>
                   <Box component="span" sx={{ color: 'primary.main', fontWeight: 500 }}>{r.dealer}</Box><BlacklistMark name={r.dealer} townInBrackets />
+                  <Box sx={{ fontSize: 12, color: 'text.secondary' }}>
+                    {r.executives?.length ? r.executives.join(', ') : 'No DSR'}
+                  </Box>
                   {r.cap_status && (
                     <Box sx={{ mt: 0.5 }}>
                       <CreditCapChip status={r.cap_status} cap={r.credit_cap} owed={r.effective_os} showWithin />

@@ -1029,3 +1029,8 @@ def test_a_post_dated_logged_cheque_matches_tally_from_its_cheque_date():
     p = _logged_chq(1, 'X', 5000, date(2026, 12, 1), '7', cheque_date=date(2027, 1, 15))
     r = [{'vch_no': '9', 'vch_date': date(2027, 1, 18), 'dealer_id': 'X', 'amount': D('5000'), 'vch_type': 'Receipt'}]
     assert R.match_payments([p], r, set())[0] == {1: ('9', date(2027, 1, 18))}
+
+
+def test_log_payment_takes_bt_and_cheque_but_no_longer_cash():
+    assert R.LOG_MODES == ('BT', R.CHEQUE)
+    assert 'CASH' in R.MODES                    # cash payments already logged are still read

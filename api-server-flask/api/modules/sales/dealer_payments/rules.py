@@ -19,7 +19,8 @@ ZERO = Decimal('0.00')
 OPEN, POSTED, CANCELLED, BOUNCED = 'OPEN', 'POSTED', 'CANCELLED', 'BOUNCED'
 CHEQUE = 'CHEQUE'
 CHEQUE_DAYS_AHEAD = 180                     # a post-dated cheque may be dated up to this far ahead
-MODES = ('BT', 'CASH', CHEQUE)
+MODES = ('BT', 'CASH', CHEQUE)                # every mode a stored payment can have
+LOG_MODES = ('BT', CHEQUE)                    # what Log Payment takes now (no Cash)
 
 # Cheque statuses from the cheque system (2.5).
 HOLDING, DEPOSITED, CLEARED, CHQ_BOUNCED = 'HOLDING', 'DEPOSITED', 'CLEARED', 'BOUNCED'

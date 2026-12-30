@@ -258,8 +258,8 @@ def create_payment(company_id, form, user, proof=None):
     if dealer_id not in known:
         raise DealerPaymentsError('Choose the dealer from the list.')
     mode = (form.get('mode') or '').strip().upper()
-    if mode not in R.MODES:
-        raise DealerPaymentsError('Mode must be BT (NEFT / RTGS / UPI), CASH or CHEQUE.')
+    if mode not in R.LOG_MODES:
+        raise DealerPaymentsError('Mode must be BT (NEFT / RTGS / UPI) or CHEQUE.')
     try:
         amount = Decimal(str(form.get('amount') or '').replace(',', '').strip()).quantize(Decimal('0.01'))
     except (InvalidOperation, ValueError):
@@ -584,8 +584,9 @@ def screen(company_id, today=None, include_reviewed=False, read_cheques=False):
                           'read_at': cheques_read_at.isoformat(timespec='seconds') + '+05:30' if cheques_read_at else None,
                           'cheques': len(mapped),
                           'other_parties': len({c['party_name'] for c in other})},
-        'rows': _with_caps(company_id, R.dealer_rows(dealer_list, bills, pays, mapped, today,
-                                                     bounced_cheques.keys(), cleared)),
+        'rows': _with_executives(company_id, dealer_list,
+                                 _with_caps(company_id, R.dealer_rows(dealer_list, bills, pays, mapped, today,
+                                                                      bounced_cheques.keys(), cleared))),
         'pdcs_due': [{**c, 'dealer': dealer_label(c['dealer_id'])}
                      for c in R.pdcs_to_deposit(mapped, today, bounced_cheques.keys())],
         'bounced_cheques': [{'cheque_no': k[0], 'bank': k[1], 'boo_ref': v} for k, v in bounced_cheques.items()],
@@ -986,6 +987,23 @@ def blacklisted_names(company_id):
 
 def _caps(company_id):
     return {k: v['cap'] for k, v in credit_caps(company_id).items()}
+
+
+def _with_executives(company_id, dealer_list, rows):
+    """`rows` with each dealer's executive(s) — `executives`, the DSRs whose beats it is on,
+    placed as the beat-wise downloads and Warning Dealers place it (beats.assign); [] when
+    none, or before Executive Beats and the Outlet Master are both there."""
+    from api.modules.sales.dealer_payments import beats as B
+    ex_rows, outlets = exec_beats(company_id), _outlets(company_id)
+    placed = {}
+    if ex_rows and outlets and rows:
+        from api.modules.sales.beat_outstanding import service as bo
+        wanted = {r['dealer_id'] for r in rows}
+        placed, _ = B.assign([d for d in dealer_list if d['dealer_id'] in wanted], outlets, ex_rows,
+                             bo.dealer_exec_map(company_id))
+    for r in rows:
+        r['executives'] = (placed.get(r['dealer_id']) or {}).get('executives') or []
+    return rows
 
 
 def warning_dealers(company_id, today=None, read_cheques=False):

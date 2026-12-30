@@ -54,7 +54,8 @@ const parseDay = (text) => {
 
 const readMode = () => {
   try {
-    return localStorage.getItem(MODE_KEY) || 'BT';
+    const m = localStorage.getItem(MODE_KEY);
+    return m === 'CHEQUE' ? m : 'BT'; // Cash is no longer offered: a remembered Cash starts at BT
   } catch (_) {
     return 'BT';
   }
@@ -188,7 +189,6 @@ const PaymentForm = ({ onSaved, compact = false }) => {
           size={compact ? 'small' : 'medium'}
         >
           <ToggleButton value="BT">BT (NEFT/RTGS/UPI)</ToggleButton>
-          <ToggleButton value="CASH">Cash</ToggleButton>
           <ToggleButton value="CHEQUE">Cheque</ToggleButton>
         </ToggleButtonGroup>
         <TextField
