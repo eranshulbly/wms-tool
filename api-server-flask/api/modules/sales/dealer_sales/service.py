@@ -19,6 +19,7 @@ from api.modules.sales.dealer_sales.schema import ensure_tables
 FEED = 'order_fulfilment'
 FEED_RETURNS = 'sale_returns'
 FEED_INVOICES = 'gst_invoices'
+FEED_INVOICE_LINES = 'gst_invoice_lines'
 
 _COLS = ['order_id', 'sku_id', 'order_date', 'order_state', 'outlet_id', 'outlet_name', 'district',
          'beat', 'employee', 'sku_code', 'category', 'sku_name', 'order_qty', 'fulfilled_qty', 'order_amount', 'fulfilled_amount',
@@ -135,6 +136,40 @@ def ingest_invoices(stream, filename, company_id, user):
             'warnings': warnings[:50], 'warning_count': len(warnings)}
 
 
+_INVOICE_LINE_COLS = ['bill_no', 'bill_date', 'outlet_name', 'gstin', 'sku_code', 'sku_name', 'qty',
+                      'taxable_value', 'net_amount']
+
+
+def ingest_invoice_lines(stream, filename, company_id, user):
+    """The DMS GST Report (each invoice's products), incremental: each bill in the file
+    replaces that bill's stored lines, every other bill is kept, in one transaction. The
+    upload's first..last bill date are recorded as the days it covers."""
+    lines, warnings, (first, last) = P.parse_invoice_lines(stream.read(), filename)
+    ensure_tables()
+    bills = sorted({l['bill_no'] for l in lines})
+    with mysql_manager.get_cursor() as cur:
+        cur.execute(
+            """INSERT INTO ds_invoice_line_upload_log (company_id, filename, row_count, date_from, date_to,
+                                                     uploaded_by)
+               VALUES (%s, %s, %s, %s, %s, %s)""",
+            (company_id, (filename or '')[:255], len(lines), first, last, (user or 'system')[:100]))
+        upload_id = cur.lastrowid
+        cur.execute('SELECT COUNT(DISTINCT bill_no) AS n FROM ds_invoice_line WHERE company_id = %s '
+                    f'AND bill_no IN ({", ".join(["%s"] * len(bills))})', (company_id, *bills))
+        updated = (cur.fetchone() or {}).get('n', 0)
+        cur.executemany('DELETE FROM ds_invoice_line WHERE company_id = %s AND bill_no = %s',
+                        [(company_id, b) for b in bills])
+        all_cols = ['company_id', 'upload_id'] + _INVOICE_LINE_COLS
+        cur.executemany(
+            f'INSERT INTO ds_invoice_line ({", ".join(all_cols)}) VALUES ({", ".join(["%s"] * len(all_cols))})',
+            [(company_id, upload_id, *[l[c] for c in _INVOICE_LINE_COLS]) for l in lines])
+    return {'feed': FEED_INVOICE_LINES, 'filename': filename,
+            'counts': {'invoice line': len(lines)}, 'invoices': len(bills),
+            'invoices_new': len(bills) - updated, 'invoices_updated': updated,
+            'date_from': first.isoformat(), 'date_to': last.isoformat(),
+            'warnings': warnings[:50], 'warning_count': len(warnings)}
+
+
 def _fmt(d):
     return d.strftime('%d-%b-%y') if d else ''
 
@@ -160,7 +195,8 @@ def feed_status(company_id):
     ensure_tables()
     return [_last_upload(company_id, FEED, 'ds_upload_log', 'orders'),
             _last_upload(company_id, FEED_RETURNS, 'ds_return_upload_log', 'returns'),
-            _last_upload(company_id, FEED_INVOICES, 'ds_invoice_upload_log', 'invoices')]
+            _last_upload(company_id, FEED_INVOICES, 'ds_invoice_upload_log', 'invoices'),
+            _last_upload(company_id, FEED_INVOICE_LINES, 'ds_invoice_line_upload_log', 'invoice lines')]
 
 
 def _utc_iso(v):
@@ -310,10 +346,28 @@ def _em_inputs(company_id):
         return lines, returns, invoices, None
     master = _sku_master(company_id)
     rates = _gst_rates(master)
+    bill_lines, covered = _gst_report(company_id)
+    costs, parts = _line_costs(company_id, lines, master, rates, invoices, returns, bill_lines, covered)
     rest = {'exec_beats': bo.exec_beats(company_id), 'outlet_beats': _outlet_beats(company_id),
-            'rates': rates, 'costs': _line_costs(company_id, lines, master, rates, invoices, returns),
-            'dealer_execs': bo.dealer_exec_map(company_id)}
+            'rates': rates, 'costs': costs, 'dealer_execs': bo.dealer_exec_map(company_id),
+            'gst': {'invoice_parts': parts, 'covered': covered}}
     return lines, returns, invoices, rest
+
+
+def _gst_report(company_id):
+    """(the GST Report's lines, covered): `covered(day)` is True on a day an uploaded GST
+    Report covers (first..last bill date of an upload) — on those days Margin costs each
+    bill from its GST Report lines only."""
+    q = mysql_manager.execute_query
+    rows = q("""SELECT bill_no, bill_date, sku_code, qty, taxable_value FROM ds_invoice_line
+                WHERE company_id = %s""", (company_id,)) or []
+    ranges = [(r['date_from'], r['date_to']) for r in q(
+        """SELECT date_from, date_to FROM ds_invoice_line_upload_log
+            WHERE company_id = %s AND date_from IS NOT NULL AND date_to IS NOT NULL""", (company_id,)) or []]
+
+    def covered(day):
+        return bool(day) and any(a <= day <= b for a, b in ranges)
+    return rows, covered
 
 
 def _day(v, what):
@@ -357,14 +411,14 @@ def executive_monthly(company_id, month=None, by_month=False, start=None, end=No
     if span:
         # From / To: those days, added together; the download also has each month's part.
         report = EM.build(lines, returns, rest['exec_beats'], rest['outlet_beats'], rest['rates'], [],
-                          rest['costs'], rest['dealer_execs'], invoices, span=span)
+                          rest['costs'], rest['dealer_execs'], invoices, **rest['gst'], span=span)
         if by_month and len(report['months']) > 1:
             report['by_month'], report['by_month_labels'] = {}, {}
             for m in report['months']:
                 ms, me = EM.month_span(m)
                 part = (max(ms, span[0]), min(me, span[1]))
                 one = EM.build(lines, returns, rest['exec_beats'], rest['outlet_beats'], rest['rates'], [],
-                               rest['costs'], rest['dealer_execs'], invoices, span=part)
+                               rest['costs'], rest['dealer_execs'], invoices, **rest['gst'], span=part)
                 report['by_month'][m] = {d['dealer']: {'ordered': d['ordered'], 'net': d['net']}
                                          for sh in one['sheets'] for d in sh['dealers']}
                 report['by_month_labels'][m] = (f"{calendar.month_abbr[ms.month]} {ms.year}" if part == (ms, me)
@@ -382,14 +436,14 @@ def executive_monthly(company_id, month=None, by_month=False, start=None, end=No
     else:
         chosen = [months[0]]
     report = EM.build(lines, returns, rest['exec_beats'], rest['outlet_beats'], rest['rates'], chosen,
-                      rest['costs'], rest['dealer_execs'], invoices)
+                      rest['costs'], rest['dealer_execs'], invoices, **rest['gst'])
     if by_month and len(chosen) > 1:
         # For the download: each month on its own too — {month: {dealer: {ordered, net}}}, each
         # month built alone, so its numbers are exactly that month's DSR Sale Summary.
         report['by_month'] = {}
         for m in sorted(chosen):
             one = EM.build(lines, returns, rest['exec_beats'], rest['outlet_beats'], rest['rates'], [m],
-                           rest['costs'], rest['dealer_execs'], invoices)
+                           rest['costs'], rest['dealer_execs'], invoices, **rest['gst'])
             report['by_month'][m] = {d['dealer']: {'ordered': d['ordered'], 'net': d['net']}
                                      for sh in one['sheets'] for d in sh['dealers']}
     return {'months': [{'month': m, 'label': EM.month_label(m)} for m in months], 'report': report,
@@ -419,7 +473,7 @@ def master_dashboard(company_id, start=None, end=None):
             part = (max(ms, span[0]), min(me, span[1]))
             chosen.append(m)
             reports.append(EM.build(lines, returns, rest['exec_beats'], rest['outlet_beats'], rest['rates'], [],
-                                    rest['costs'], rest['dealer_execs'], invoices, span=part))
+                                    rest['costs'], rest['dealer_execs'], invoices, **rest['gst'], span=part))
             labels[m] = EM.month_label(m) if part == (ms, me) else EM.span_label(*part)
         dash = D.combine(chosen, reports, labels)
         dash.update(period_label=EM.span_label(*span), **{'from': span[0].isoformat(), 'to': span[1].isoformat()})
@@ -431,24 +485,39 @@ def master_dashboard(company_id, start=None, end=None):
     if not start:
         chosen = chosen[-12:]
     reports = [EM.build(lines, returns, rest['exec_beats'], rest['outlet_beats'], rest['rates'], [m],
-                        rest['costs'], rest['dealer_execs'], invoices) for m in chosen]
+                        rest['costs'], rest['dealer_execs'], invoices, **rest['gst']) for m in chosen]
     dash = D.combine(chosen, reports)
     dash.update(**{'from': EM.month_span(chosen[0])[0].isoformat(), 'to': EM.month_span(chosen[-1])[1].isoformat()})
     return {'months': [{'month': m, 'label': EM.month_label(m)} for m in reversed(months)],
             'dashboard': dash, 'data_from': first, 'data_to': last}
 
 
-def _line_costs(company_id, lines, master, rates, invoices, returns):
-    """Our cost of every invoiced order line and approved return, oldest GRN stock first,
-    else _unit_costs, with freight (fifo.FREIGHT_PCT) added — dealer_sales/fifo.py."""
+def _line_costs(company_id, lines, master, rates, invoices, returns, bill_lines=(), covered=None):
+    """(costs, invoice_parts): our cost of what was sold and of every approved return,
+    oldest GRN stock first, else _unit_costs, with freight (fifo.FREIGHT_PCT) added —
+    dealer_sales/fifo.py. What was sold is each bill's GST Report lines (`bill_lines`) on
+    the days a GST Report covers, and the invoiced order lines on other days — never both
+    for one bill. invoice_parts {BILL: [(taxable value, cost, {source: units})]}: the
+    GST Report bills, costed, as executive_monthly.build reads them."""
     from api.modules.sales.dealer_sales import fifo
     from api.modules.sales.tat_check.schema import ensure_grn_value
     ensure_grn_value()
     grn = mysql_manager.execute_query(
         """SELECT bill_no, sku_code, qty_approved, stock_value, uploaded_date, approved_date
              FROM tat_grn WHERE company_id = %s""", (company_id,)) or []
-    return fifo.cost_lines(lines, grn, rates, _unit_costs(company_id, master), invoices, returns,
-                           freight_pct=fifo.FREIGHT_PCT)
+    covered = covered or (lambda _d: False)
+    gst = fifo.gst_report_lines(bill_lines)
+    gst_bills = {str(l['bill_no']).strip().upper() for l in gst}
+    sold = [l for l in lines
+            if str(l.get('bill_no') or '').strip().upper() not in gst_bills and not covered(l.get('fulfilled_date'))]
+    costs = fifo.cost_lines(sold + gst, grn, rates, _unit_costs(company_id, master), invoices, returns,
+                            freight_pct=fifo.FREIGHT_PCT)
+    parts = {}
+    for l in gst:
+        key = (str(l['order_id']), str(l['sku_id']))
+        parts.setdefault(str(l['bill_no']).strip().upper(), []).append(
+            (float(l['fulfilled_ex_gst']), *(costs.get(key) or (0.0, {'none': 1.0}))))
+    return costs, parts
 
 
 def _unit_costs(company_id, master):

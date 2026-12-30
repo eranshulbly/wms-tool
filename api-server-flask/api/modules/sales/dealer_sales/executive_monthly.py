@@ -30,7 +30,10 @@ all values before GST:
   Net Fulfilled  Fulfilled − Returns.
   Margin         Fulfilled − our cost of what was invoiced, less the margin of the returns
                  dated in the months. Each invoice of the GST report is costed by its
-                 products: the Order vs Fulfilment lines billed on it (same Bill No), at our
+                 products. On a day an uploaded DMS GST Report (product-wise) covers, those
+                 are the bill's own lines in it, and only those (a bill not in it is
+                 uncosted). On other days they are the Order vs Fulfilment lines billed on it
+                 (same Bill No). Either way at our
                  cost of their units (dealer_sales/fifo.py: the oldest GRN stock first, else
                  the latest Ebco invoice rate in PO Check, else the standard price; 3% freight
                  added to each). Where
@@ -172,7 +175,7 @@ def _cost_into(into, cost_from, value, parts):
 
 
 def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, dealer_execs=None, invoices=None,
-          span=None):
+          span=None, invoice_parts=None, covered=None):
     """The report for `months` (['2026-11', '2026-12'], or one), added together — or, with
     `span` (first day, last day), for those days only (`months` is then ignored).
 
@@ -190,6 +193,11 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
     dealer_execs {outlet_id: se_name} — dealers given by hand to another executive
     invoices     ds_invoice rows (GST report): bill_no, bill_date, outlet_id, outlet_name,
                  status, taxable_value — Fulfilled in every month they cover
+    invoice_parts {BILL: [(taxable value, cost, {source: units})]} — the GST Report's
+                 lines of each bill, costed (service._line_costs): Margin costs a bill
+                 from these
+    covered      covered(day): True on a day a GST Report covers — a bill that day with
+                 no GST Report lines is uncosted (its order lines are not used)
     """
     invoices = invoices or []
     gst_months = {month_key(i['bill_date']) for i in invoices}
@@ -262,7 +270,14 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
         fulfilled_to = max(fulfilled_to or i['bill_date'], i['bill_date'])
         v = float(i.get('taxable_value') or 0)
         vals[name]['fulfilled'] += v
-        _cost_into(vals[name], cost_from, v, on_bill.get(str(i.get('bill_no') or '').strip().upper(), []))
+        bill = str(i.get('bill_no') or '').strip().upper()
+        if invoice_parts and bill in invoice_parts:
+            parts = invoice_parts[bill]
+        elif covered and covered(i['bill_date']):
+            parts = []                                 # on a GST Report day only its lines are used
+        else:
+            parts = on_bill.get(bill, [])
+        _cost_into(vals[name], cost_from, v, parts)
     unlinked = 0.0
     for r in sorted(returns, key=lambda r: (r['return_date'], str(r.get('return_no') or ''), str(r.get('line_id') or ''))):
         if str(r.get('return_state') or '').lower() != APPROVED:

@@ -78,6 +78,25 @@ def billed_share(lines, invoices):
     return {b: (0.0 if v < 0 else (min(1.0, v / value[b]) if value[b] > 0 else 1.0)) for b, v in status.items()}
 
 
+GST_ORDER = 'gst:'      # a GST Report line stands in for an order line: order id 'gst:<bill>'
+
+
+def gst_report_lines(rows):
+    """The GST Report's lines (ds_invoice_line: bill_no, bill_date, sku_code, qty,
+    taxable_value) as cost_lines takes sales: one per bill and product, order id
+    'gst:<bill>', SKU id its code, sold on its bill date."""
+    out = []
+    for r in rows:
+        bill, sku = _key(r.get('bill_no')), _key(r.get('sku_code'))
+        if not bill or not sku:
+            continue
+        out.append({'order_id': GST_ORDER + bill, 'sku_id': sku, 'sku_code': sku, 'bill_no': bill,
+                    'order_date': r['bill_date'], 'fulfilled_date': r['bill_date'],
+                    'fulfilled_qty': float(r.get('qty') or 0),
+                    'fulfilled_ex_gst': float(r.get('taxable_value') or 0)})
+    return out
+
+
 def _insert(q, lot):
     i = len(q)
     while i and q[i - 1][0] > lot[0]:

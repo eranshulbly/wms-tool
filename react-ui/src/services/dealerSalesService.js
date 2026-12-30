@@ -26,6 +26,13 @@ export const uploadGstInvoices = (feed, file) => {
   return data(api.post('dealer-sales/invoices/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } }));
 };
 
+// The DMS GST Report (each invoice's products, Active invoices only) — what Margin costs.
+export const uploadGstInvoiceLines = (feed, file) => {
+  const fd = new FormData();
+  fd.append('file', file);
+  return data(api.post('dealer-sales/invoice-lines/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } }));
+};
+
 // The DMS Secondary Sale Return report, the same way (its own row, next to the orders').
 export const uploadSaleReturns = (feed, file) => {
   const fd = new FormData();

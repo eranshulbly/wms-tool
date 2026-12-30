@@ -5,7 +5,7 @@ import { getAnalyticsSources } from '../../services/dealerSalesService';
 import poBuilderService from '../../services/poBuilderService';
 import { FEEDS, BEAT_FEEDS } from '../dms-uploads/DmsFeedUpload';
 import { DMS_REPORTS } from '../../ui-component/DmsReportLink';
-import { FEED_DEF, RETURNS_FEED_DEF, GST_FEED_DEF } from './dealerSalesFeeds';
+import { FEED_DEF, RETURNS_FEED_DEF, GST_FEED_DEF, GST_LINES_FEED_DEF } from './dealerSalesFeeds';
 
 // The files the analytics reports read. All are uploaded on Analytics → Upload Reports
 // (UploadReports); each report page only lists its own, with the file name and when it
@@ -27,9 +27,10 @@ const byFeed = (list, feed) => list.find((f) => f.feed === feed);
 
 // In the order they are shown, with what each is for.
 export const ANALYTICS_FILES = [
-  { def: FEED_DEF, use: 'Orders: Net Ordered, the products on each invoice' },
+  { def: FEED_DEF, use: 'Orders: Net Ordered (and the products on each invoice, on days with no GST Report)' },
   { def: RETURNS_FEED_DEF, use: 'Approved sale returns' },
   { def: GST_FEED_DEF, use: 'Invoices: Net Fulfilled' },
+  { def: GST_LINES_FEED_DEF, use: 'The products on each invoice, for Margin' },
   { def: byFeed(BEAT_FEEDS, 'outlets'), use: 'Beats, so each dealer’s executive' },
   { def: byFeed(FEEDS, 'grn'), use: 'Our purchase cost, for Margin' },
   { def: SKU_MASTER_DEF, use: 'GST rates and MRPs' }
@@ -37,7 +38,7 @@ export const ANALYTICS_FILES = [
 
 // The files each report reads (keys of ANALYTICS_FILES' feeds).
 export const REPORT_FILES = {
-  masterDashboard: ['order_fulfilment', 'sale_returns', 'gst_invoices', 'outlets', 'grn', 'sku_master'],
+  masterDashboard: ['order_fulfilment', 'sale_returns', 'gst_invoices', 'gst_invoice_lines', 'outlets', 'grn', 'sku_master'],
   dsrSaleSummary: ['order_fulfilment', 'sale_returns', 'gst_invoices', 'outlets', 'sku_master'],
   slabTracker: ['order_fulfilment', 'sale_returns', 'outlets', 'sku_master']
 };

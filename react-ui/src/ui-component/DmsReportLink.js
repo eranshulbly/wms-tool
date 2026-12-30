@@ -34,6 +34,13 @@ export const DMS_REPORTS = {
     url: 'https://reports.bizom.in/reports/view/3909',
     range: 'Last 30 Days',
   },
+  // Each invoice's products, for Margin. Uploads merge (bills in the file updated, others
+  // kept); on the days a file covers, Margin costs bills from it only.
+  gst_invoice_lines: {
+    path: 'DMS → Analytics → GST Report',
+    url: 'https://reports.bizom.in/reports/view/3944',
+    range: 'Last 30 Days',
+  },
   // Uploads merge (orders in the file updated, others kept), so 30 days is enough.
   primary_orders: {
     path: 'DMS → Analytics → Primary Standard Order Report with SKU Details',
@@ -52,11 +59,15 @@ export const DMS_REPORTS = {
 const DmsReportLink = ({ report }) => (
   <>
     {report.path}
-    {' · '}
-    <Link href={report.url} target="_blank" rel="noopener noreferrer" underline="always"
-      onClick={(e) => e.stopPropagation()} sx={{ wordBreak: 'break-all' }}>
-      {report.url}
-    </Link>
+    {report.url && (
+      <>
+        {' · '}
+        <Link href={report.url} target="_blank" rel="noopener noreferrer" underline="always"
+          onClick={(e) => e.stopPropagation()} sx={{ wordBreak: 'break-all' }}>
+          {report.url}
+        </Link>
+      </>
+    )}
     {report.range ? ` (${report.range})` : ''}
   </>
 );

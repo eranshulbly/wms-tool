@@ -204,3 +204,51 @@ def parse_invoices(data, filename):
         raise ParseError('No invoice in this file — nothing was changed.')
     days = [i['bill_date'] for i in out.values()]
     return list(out.values()), warnings, (min(days), max(days))
+
+
+# ── GST Report (product-wise: each invoice's products) ──────────────────────
+
+INVOICE_LINE_LABEL = 'DMS GST Report'
+
+INVOICE_LINE_REQUIRED = ['BillNo', 'Bill_Date', 'Retailer_Name', 'Product_Code', 'Billed_Qty', 'Net_Amt',
+                         'IGST_Amt', 'CGST_Amt', 'SGST_Amt']
+INVOICE_LINE_TAX_COLS = ['IGST_Amt', 'CGST_Amt', 'SGST_Amt']
+
+
+def parse_invoice_lines(data, filename):
+    """The DMS GST Report: one row per product on an invoice (BillNo), with its quantity
+    (Billed_Qty, in pieces) and Net_Amt — which includes GST, so the taxable value is
+    Net_Amt less the IGST, CGST and SGST amounts. It lists Active invoices only.
+
+    (lines, warnings, (first bill date, last bill date)): one line per bill and product,
+    a product on two rows of a bill added up. The report's total row (no bill, no product)
+    is passed over; any other row with no bill / date / product, or an amount that is not
+    a number, is skipped with a warning. Refuses a file that is not this report or has no
+    line."""
+    header, rows = _table(data, filename)
+    _require(header, INVOICE_LINE_REQUIRED, INVOICE_LINE_LABEL)
+    out, warnings = {}, []
+    for n, r in enumerate(rows, start=2):
+        bill, day, sku = _s(r.get('BillNo')), _date(r.get('Bill_Date')), _s(r.get('Product_Code')).upper()
+        if not bill and not sku and not _s(r.get('Retailer_Name')):
+            continue                                   # the report's total row
+        qty, net = _num(r.get('Billed_Qty')), _num(r.get('Net_Amt'))
+        taxes = [_num(r.get(c)) for c in INVOICE_LINE_TAX_COLS]
+        if not bill or not day or not sku or None in (qty, net, *taxes):
+            warnings.append(f'Row {n}: no bill number / bill date / product, or an amount that is not a number '
+                            '— skipped.')
+            continue
+        line = out.setdefault((bill, sku), {
+            'bill_no': bill[:64], 'bill_date': day,
+            'outlet_name': _s(r.get('Retailer_Name'))[:255],
+            'gstin': _s(r.get('Reatiler_GST_No') or r.get('Retailer_GST_No'))[:32],
+            'sku_code': sku[:64], 'sku_name': _s(r.get('Product_Name'))[:255],
+            'qty': 0.0, 'taxable_value': 0.0, 'net_amount': 0.0,
+        })
+        line['qty'] = round(line['qty'] + qty, 2)
+        line['net_amount'] = round(line['net_amount'] + net, 2)
+        line['taxable_value'] = round(line['taxable_value'] + net - sum(taxes), 2)
+    if not out:
+        raise ParseError(f'No invoice line in this {INVOICE_LINE_LABEL} — nothing was changed.')
+    days = [l['bill_date'] for l in out.values()]
+    return list(out.values()), warnings, (min(days), max(days))
