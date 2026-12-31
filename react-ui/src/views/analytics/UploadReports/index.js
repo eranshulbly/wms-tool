@@ -28,13 +28,8 @@ const UploadReports = () => {
         uploads it at once.
       </Typography>
       <Paper variant="outlined" sx={{ px: 2, borderRadius: 2 }}>
-        {ANALYTICS_FILES.map(({ def, use }) => (
-          <Box key={def.feed}>
-            <UploadRow def={def} statuses={statuses(def.feed)} onUploaded={reload} />
-            <Typography variant="caption" color="textSecondary" component="div" sx={{ mt: -1, pb: 1 }}>
-              {use}
-            </Typography>
-          </Box>
+        {ANALYTICS_FILES.map(({ def }) => (
+          <UploadRow key={def.feed} def={def} statuses={statuses(def.feed)} onUploaded={reload} />
         ))}
       </Paper>
     </Box>

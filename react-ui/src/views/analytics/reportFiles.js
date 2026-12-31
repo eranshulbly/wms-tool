@@ -25,7 +25,7 @@ const SKU_MASTER_DEF = {
 
 const byFeed = (list, feed) => list.find((f) => f.feed === feed);
 
-// In the order they are shown, with what each is for.
+// In the order they are shown. `use` notes what each is for (not shown on the page).
 export const ANALYTICS_FILES = [
   { def: FEED_DEF, use: 'Orders: Net Ordered (and the products on each invoice, on days with no GST Report)' },
   { def: RETURNS_FEED_DEF, use: 'Approved sale returns' },
