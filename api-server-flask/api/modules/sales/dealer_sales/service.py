@@ -211,7 +211,9 @@ def sources(company_id):
     Reports uploads and each report page lists: [{key, filename, uploaded_on (UTC, 'Z'),
     uploaded_by}] (no upload: filename and uploaded_on None). The three dealer-sales
     feeds, the Outlet Master (Beat Outstanding: beats, so executives), the GRN report (TAT
-    Check: our cost, for Margin) and the SKU master (GST rates and MRPs)."""
+    Check: our cost, for Margin), the SKU master (GST rates and MRPs), and TAT Check's
+    other files (DMS Inventory, DMS Primary Orders, Dispatch and Pending), uploaded there
+    too."""
     from api.modules.sales.beat_outstanding import service as BO
     from api.modules.sales.tat_check import service as TC
     from api.modules.procurement.po_builder import service as pob
@@ -223,11 +225,16 @@ def sources(company_id):
 
     out = [row(f['feed'], f['last_upload']) for f in feed_status(company_id)]
     out += [row(f['feed'], f['last_upload']) for f in BO.feed_status(company_id) if f['feed'] == 'outlets']
-    grn = mysql_manager.execute_query(
-        """SELECT filename, uploaded_by, uploaded_on FROM tat_upload_log
-            WHERE company_id = %s AND feed = %s ORDER BY id DESC LIMIT 1""", (company_id, TC.P.FEED_GRN))
-    out.append(row('grn', grn[0] if grn else None))
+    def tat_last(feed):
+        rows = mysql_manager.execute_query(
+            """SELECT filename, uploaded_by, uploaded_on FROM tat_upload_log
+                WHERE company_id = %s AND feed = %s ORDER BY id DESC LIMIT 1""", (company_id, feed))
+        return rows[0] if rows else None
+
+    out.append(row('grn', tat_last(TC.P.FEED_GRN)))
     out.append(row('sku_master', pob.current_master(company_id)))
+    for feed in (TC.P.FEED_INVENTORY, TC.P.FEED_PRIMARY_ORDERS, TC.P.FEED_DISPATCH_PENDING):
+        out.append(row(feed, tat_last(feed)))
     return out
 
 

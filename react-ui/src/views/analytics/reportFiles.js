@@ -7,9 +7,10 @@ import { FEEDS, BEAT_FEEDS } from '../dms-uploads/DmsFeedUpload';
 import { DMS_REPORTS } from '../../ui-component/DmsReportLink';
 import { FEED_DEF, RETURNS_FEED_DEF, GST_FEED_DEF, GST_LINES_FEED_DEF } from './dealerSalesFeeds';
 
-// The files the analytics reports read. All are uploaded on Analytics → Upload Reports
-// (UploadReports); each report page only lists its own, with the file name and when it
-// was last uploaded (ReportFiles). Last uploads: GET /api/dealer-sales/sources.
+// The files the analytics reports read, and TAT Check's (TAT_FILES). All are uploaded on
+// Analytics → Upload Reports (UploadReports); each report page only lists its own, with the
+// file name and when it was last uploaded (ReportFiles). Last uploads:
+// GET /api/dealer-sales/sources.
 
 // The SKU master as the shared upload row takes it: a new version, named after its file
 // (the same upload as Admin → SKU Master Upload, which PO Builder prices from).
@@ -34,6 +35,13 @@ export const ANALYTICS_FILES = [
   { def: byFeed(BEAT_FEEDS, 'outlets'), use: 'Beats, so each dealer’s executive' },
   { def: byFeed(FEEDS, 'grn'), use: 'Our purchase cost, for Margin' },
   { def: SKU_MASTER_DEF, use: 'GST rates and MRPs' }
+];
+
+// TAT Check's other files (the GRN is above): the same uploads as on TAT Check.
+export const TAT_FILES = [
+  { def: byFeed(FEEDS, 'inventory'), use: 'Stock, for TAT Check and SKU Location' },
+  { def: byFeed(FEEDS, 'primary_orders'), use: 'DMS orders, for In PO' },
+  { def: byFeed(FEEDS, 'dispatch_pending'), use: "Ebco's Pending and Dispatch sheets, for In PO" }
 ];
 
 // The files each report reads (keys of ANALYTICS_FILES' feeds).

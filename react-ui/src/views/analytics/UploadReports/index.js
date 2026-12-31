@@ -1,10 +1,10 @@
 import React from 'react';
 import { Box, Paper, Typography } from '@material-ui/core';
 import { UploadRow } from '../../dms-uploads/DmsFeedUpload';
-import { ANALYTICS_FILES, useAnalyticsSources } from '../reportFiles';
+import { ANALYTICS_FILES, TAT_FILES, useAnalyticsSources } from '../reportFiles';
 
-// Analytics → Upload Reports (admin): every file the analytics reports read, uploaded in
-// one place (Master Dashboard, DSR Sale Summary, Dealer Slab Tracker list theirs, read
+// Analytics → Upload Reports (admin and the Ebco ops manager): every file the analytics
+// reports read, and TAT Check's, uploaded in one place (Master Dashboard, DSR Sale Summary, Dealer Slab Tracker list theirs, read
 // only). Each row is the same upload as where the file was uploaded before (the
 // Outlet Master is Dealer Payments → Outstanding's, the GRN TAT Check's, the SKU master Admin's), so
 // those pages and this one always show the same last upload.
@@ -24,11 +24,11 @@ const UploadReports = () => {
         Upload Reports
       </Typography>
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-        Every file the analytics reports read — Master Dashboard, DSR Sale Summary and Dealer Slab Tracker. Picking a file
-        uploads it at once.
+        Every file the analytics reports read — Master Dashboard, DSR Sale Summary and Dealer Slab Tracker — and TAT
+        Check&apos;s. Picking a file uploads it at once.
       </Typography>
       <Paper variant="outlined" sx={{ px: 2, borderRadius: 2 }}>
-        {ANALYTICS_FILES.map(({ def }) => (
+        {[...ANALYTICS_FILES, ...TAT_FILES].map(({ def }) => (
           <UploadRow key={def.feed} def={def} statuses={statuses(def.feed)} onUploaded={reload} />
         ))}
       </Paper>

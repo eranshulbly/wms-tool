@@ -5,7 +5,8 @@
 // Dispatch Ready. Below, the invoices whose picklist is out and still waiting for theirs.
 //
 // Bizom's Cancelled Invoices report can be uploaded here too: its invoices still in
-// Picking are cancelled (picklist cancelled, order Cancelled, IRN'd copy refused).
+// Picking are cancelled (picklist cancelled, order Cancelled, IRN'd copy refused), and so
+// are those already Dispatch Ready (off the Supply Sheet, invoice marked cancelled).
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -116,7 +117,7 @@ const UploadIrnInvoices = () => {
         notify(data.msg || 'Upload failed.', 'error');
         return;
       }
-      // Only the invoices this upload cancelled (they were in Picking); nothing else concerns it.
+      // Only the invoices this upload cancelled (they were in Picking or Dispatch Ready).
       const results = (data.results || []).filter((r) => r.outcome === 'cancelled');
       setReport({ file: data.file, results });
       loadWaiting();
@@ -206,7 +207,7 @@ const UploadIrnInvoices = () => {
               {report && (
                 <Box mt={2}>
                   {report.results.length === 0 ? (
-                    <Alert severity="info">No invoice in {report.file} was in Picking — nothing was cancelled.</Alert>
+                    <Alert severity="info">No invoice in {report.file} was in Picking or Dispatch Ready — nothing was cancelled.</Alert>
                   ) : (
                     <TableContainer>
                       <Table size="small">
@@ -215,6 +216,7 @@ const UploadIrnInvoices = () => {
                             <TableCell>Party</TableCell>
                             <TableCell>Invoice No</TableCell>
                             <TableCell>Order No</TableCell>
+                            <TableCell>Was</TableCell>
                             <TableCell>Status</TableCell>
                           </TableRow>
                         </TableHead>
@@ -224,6 +226,7 @@ const UploadIrnInvoices = () => {
                               <TableCell>{r.dealer || '—'}<BlacklistMark name={r.dealer} /></TableCell>
                               <TableCell sx={{ fontWeight: 600 }}>{r.invoice_number}</TableCell>
                               <TableCell>{r.order_number || '—'}</TableCell>
+                              <TableCell>{r.from_status || '—'}</TableCell>
                               <TableCell>
                                 <Chip size="small" label="Cancelled" color="secondary" />
                               </TableCell>

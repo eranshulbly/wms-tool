@@ -28,7 +28,7 @@ Supply Sheet routes:
   POST /api/supply-sheet/irn-upload            — IRN'd invoice(s): close picking → Dispatch Ready
                                                  (form field expected_invoice: only that invoice)
   POST /api/supply-sheet/cancelled-invoices   — Bizom's Cancelled Invoices report (CSV/Excel):
-                                                 its invoices still in Picking → Cancelled
+                                                 its invoices in Picking or Dispatch Ready → Cancelled
   GET  /api/supply-sheet/awaiting-irn          — invoices whose picklist is out, waiting for the IRN
   GET  /api/supply-sheet/invoice-sheets        — the per-invoice supply sheets
   GET  /api/supply-sheet/invoice-sheets/<id>/pdf
@@ -689,8 +689,8 @@ class SupplySheetIrnUpload(Resource):
 @rest_api.route('/api/supply-sheet/cancelled-invoices')
 class SupplySheetCancelledInvoices(Resource):
     """Bizom's Cancelled Invoices report (form field `file`, CSV or Excel). Each invoice in
-    it whose order is still in Picking is cancelled (cancelled_report.py); the rest are
-    reported and left alone. One result per invoice."""
+    it whose order is still in Picking or Dispatch Ready is cancelled (cancelled_report.py);
+    the rest are reported and left alone. One result per invoice."""
 
     @token_required
     @active_required

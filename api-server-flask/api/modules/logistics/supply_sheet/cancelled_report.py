@@ -8,8 +8,14 @@ Picking here is cancelled the same way Admin → Cancel Picklist does it: the pi
 cancelled, the order goes to Cancelled, and its IRN'd invoice is refused from then on
 (irn_close). The reason kept is Bizom's: who deleted it, when, and why.
 
-Only orders in Picking change. Every other invoice in the report is reported with what
-it is (already cancelled, not uploaded, Open, Dispatch Ready, ...) and left alone.
+An invoice already IRN'd here (Dispatch Ready, not on a supply sheet yet) is cancelled
+the same way Manage Orders -> Set status -> Cancelled does it: the order goes to
+Cancelled, so it leaves the Supply Sheet, its stored invoice gets a cancellation date and
+its final order is Cancelled.
+
+Only orders in Picking or Dispatch Ready change. Every other invoice in the report is
+reported with what it is (already cancelled, not uploaded, Open, Completed, ...) and left
+alone: a Completed invoice has gone out on a supply sheet.
 """
 
 import io
@@ -23,6 +29,8 @@ from api.core.logging import get_logger
 logger = get_logger(__name__)
 
 BILL_COL = 'Bill No'
+# The statuses this report cancels.
+CANCELS = ('Picking', 'Dispatch Ready')
 REQUIRED = (BILL_COL, 'Deleted Date')
 
 
@@ -90,9 +98,9 @@ def _cancelled_state_id():
 
 
 def apply(entries, company_ids, user_id):
-    """Cancel the invoices of the report whose order is in Picking. One result per invoice:
-    {invoice_number, order_number, dealer, status, outcome, msg}, where outcome is
-    cancelled | already | not_changed | not_found."""
+    """Cancel the invoices of the report whose order is in Picking or Dispatch Ready. One
+    result per invoice: {invoice_number, order_number, dealer, status, from_status, outcome,
+    msg}, where outcome is cancelled | already | not_changed | not_found."""
     from api.modules.logistics.supply_sheet.irn_close import _order_for_invoice
 
     results, state_id = [], None
@@ -110,10 +118,12 @@ def apply(entries, company_ids, user_id):
         if po['status'] == 'Cancelled':
             results.append({**base, 'outcome': 'already', 'msg': 'already cancelled.'})
             continue
-        if po['status'] != 'Picking':
-            hint = (" Its picklist isn't printed yet — don't pick it." if po['status'] == 'Open' else '')
+        old = po['status']
+        if old not in CANCELS:
+            hint = (" Its picklist isn't printed yet — don't pick it." if old == 'Open'
+                    else ' It has gone out on a supply sheet.' if old == 'Completed' else '')
             results.append({**base, 'outcome': 'not_changed',
-                            'msg': f"is {po['status']}, not Picking — not changed.{hint}"})
+                            'msg': f"is {old}, not Picking or Dispatch Ready — not changed.{hint}"})
             continue
 
         if state_id is None:
@@ -121,14 +131,20 @@ def apply(entries, company_ids, user_id):
         now = datetime.utcnow()
         pid = po['potential_order_id']
         with mysql_manager.get_cursor() as cursor:
-            # Guarded on Picking, so an order that moved on meanwhile (its IRN'd invoice
-            # uploaded a moment ago) is left as it is.
+            # Guarded on the status read, so an order that moved on meanwhile (its IRN'd
+            # invoice uploaded, or its supply sheet made, a moment ago) is left as it is.
             cursor.execute("""UPDATE potential_order SET status = 'Cancelled', updated_at = %s
-                               WHERE potential_order_id = %s AND status = 'Picking'""", (now, pid))
+                               WHERE potential_order_id = %s AND status = %s""", (now, pid, old))
             if cursor.rowcount != 1:
                 results.append({**base, 'outcome': 'not_changed',
-                                'msg': 'moved on from Picking just now — not changed.'})
+                                'msg': f'moved on from {old} just now — not changed.'})
                 continue
+            if old == 'Dispatch Ready':
+                cursor.execute("""UPDATE invoice SET cancellation_date = %s, updated_at = %s
+                                   WHERE potential_order_id = %s AND cancellation_date IS NULL""",
+                               (now, now, pid))
+                cursor.execute("""UPDATE `order` SET status = 'Cancelled', updated_at = %s
+                                   WHERE potential_order_id = %s""", (now, pid))
             cursor.execute("""UPDATE picklist_issue
                                  SET status = 'cancelled', cancelled_by = %s, cancelled_at = %s,
                                      cancel_reason = %s
@@ -139,8 +155,10 @@ def apply(entries, company_ids, user_id):
                               VALUES (%s, %s, %s, %s)""", (pid, state_id, user_id, now))
         logger.warning('invoice cancelled from the Bizom Cancelled Invoices report', extra={
             'invoice_number': inv, 'order_number': po['original_order_id'],
-            'potential_order_id': pid, 'user_id': user_id})
-        results.append({**base, 'status': 'Cancelled', 'outcome': 'cancelled',
-                        'msg': "cancelled — its picklist is cancelled and its IRN'd invoice "
-                               "will be refused."})
+            'potential_order_id': pid, 'from': old, 'user_id': user_id})
+        results.append({**base, 'status': 'Cancelled', 'from_status': old, 'outcome': 'cancelled',
+                        'msg': ("cancelled — its picklist is cancelled and its IRN'd invoice "
+                                "will be refused." if old == 'Picking' else
+                                "cancelled — it is off the Supply Sheet and its invoice is "
+                                "marked cancelled.")})
     return results
