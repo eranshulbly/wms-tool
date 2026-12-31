@@ -42,7 +42,8 @@ const analytics = {
             breadcrumbs: false
         },
         {
-            // Admin only: every file the reports above read, uploaded in one place.
+            // Admin and the Ebco ops manager (utils/roleScope.js): every file the reports above
+            // read, uploaded in one place.
             id: 'analytics-upload-reports',
             title: 'Upload Reports',
             type: 'item',

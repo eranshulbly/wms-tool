@@ -172,6 +172,14 @@ _ROLE_SCOPES = {
         ('GET',  r'^/api/dealer-sales/status/?$'),
         ('POST', r'^/api/dealer-sales/upload/?$'),
         ('POST', r'^/api/dealer-sales/returns/upload/?$'),
+        # Analytics → Upload Reports: every file there (the reports themselves stay admin
+        # only) — the last uploads, the GST Secondary Sales Tax and GST Reports, and a new
+        # SKU master (the rest of PO Builder stays admin only). The other four files are the
+        # uploads above (Order vs Fulfilment, returns, GRN via tat-check, Outlet Master).
+        ('GET',  r'^/api/dealer-sales/sources/?$'),
+        ('POST', r'^/api/dealer-sales/invoices/upload/?$'),
+        ('POST', r'^/api/dealer-sales/invoice-lines/upload/?$'),
+        ('POST', r'^/api/po-builder/sku-masters/?$'),
         # Dealer Payments, the whole module: the dealer screen and a dealer's detail,
         # logging and cancelling payments (with proof), manual checks, the Tally uploads,
         # Outstanding and its downloads, and the module's own Executive Beats.

@@ -35,7 +35,7 @@ export const SCOPED_ROLES = {
         // Payments in full. Lands on the launcher, which shows exactly the tiles in
         // `tiles`, and keeps the sidebar's Home link to move between them.
         home: '/home',
-        tiles: ['orders', 'supply', 'tat-check', 'dealer-payments', 'sku-location'],
+        tiles: ['orders', 'supply', 'tat-check', 'dealer-payments', 'sku-location', 'upload-reports'],
         menuIds: [
             'launcher',             // Home
             'default',              // Dashboard
@@ -53,7 +53,8 @@ export const SCOPED_ROLES = {
             'dealer-payments-screen',
             'dealer-payments-log',
             'dealer-payments-history',
-            'dealer-payments-executive-beats'
+            'dealer-payments-executive-beats',
+            'analytics-upload-reports'     // Analytics → Upload Reports only
         ],
         paths: [
             '/home',
@@ -69,7 +70,10 @@ export const SCOPED_ROLES = {
             // Every Dealer Payments page (the server allows the same: shared/auth.py).
             '/dealer-payments',
             // SKU Location: locations, latest PO invoice dates and stock (read only).
-            '/sku-location'
+            '/sku-location',
+            // Analytics → Upload Reports, and no other analytics page (the server allows its
+            // uploads only: shared/auth.py).
+            { path: '/analytics/upload-reports', exact: true }
         ],
         // Admin-only actions this role may also take. The server allows the same:
         // UPLOAD_ROLES in sales/tat_check/router.py and this role's list in shared/auth.py.
@@ -83,7 +87,8 @@ export const SCOPED_ROLES = {
 // checks the same in the page's own router (e.g. sales/dealer_payments/router.py).
 export const EXTRA_ROLES_FOR_PATH = {
     '/warehouse/order-fulfilment': ['ebco_opsmanager'],
-    '/dealer-payments': ['ebco_opsmanager']
+    '/dealer-payments': ['ebco_opsmanager'],
+    '/analytics/upload-reports': ['ebco_opsmanager']
 };
 
 // Kept under its old name so nothing that imported it breaks. The two original entries

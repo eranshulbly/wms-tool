@@ -42,7 +42,8 @@ logger = get_logger(__name__)
 BASE = '/api/dealer-sales'
 
 
-# Who may upload the report besides admin (Order Fulfilment's upload row).
+# Who may upload the reports besides admin (Order Fulfilment's upload row, and every file
+# on Analytics → Upload Reports).
 UPLOAD_ROLES = {'admin', _OPS_MANAGER_ROLE_NAME}
 
 
@@ -114,7 +115,7 @@ class DealerSalesInvoicesUpload(Resource):
 
 @rest_api.route(f'{BASE}/invoice-lines/upload')
 class DealerSalesInvoiceLinesUpload(Resource):
-    @_guard
+    @_guard(roles=UPLOAD_ROLES)
     def post(self, current_user):
         f = request.files.get('file')
         if not f:

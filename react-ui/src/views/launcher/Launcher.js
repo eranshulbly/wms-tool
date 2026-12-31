@@ -19,7 +19,8 @@ import {
     IconShoppingCart,
     IconClock,
     IconCurrencyRupee,
-    IconMapPin
+    IconMapPin,
+    IconUpload
 } from '@tabler/icons';
 
 import { scopeForRole } from '../../utils/roleScope';
@@ -139,6 +140,18 @@ const Launcher = () => {
             // Admin, and the Ebco ops manager, whose tiles come from utils/roleScope.js. The
             // API (GET /api/orders/sku-locations) allows the same: shared/auth.py.
             show: isAdmin
+        },
+        {
+            // The Ebco ops manager's way in to Analytics → Upload Reports (its tiles come from
+            // utils/roleScope.js). Admins reach it under Analytics, so it is not shown to them.
+            key: 'upload-reports',
+            title: 'Upload Reports',
+            description: 'Upload the DMS reports the analytics read: orders, returns, invoices, GRN, outlets and SKU master.',
+            icon: IconUpload,
+            color: theme.palette.warning.dark,
+            tint: theme.palette.warning.light,
+            path: '/analytics/upload-reports',
+            show: false
         }
     ];
 

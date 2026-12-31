@@ -39,6 +39,7 @@ from flask_restx import Resource
 from api.extensions import rest_api
 from api.core.auth import token_required, active_required
 from api.core.logging import get_logger
+from api.shared.db_manager import _OPS_MANAGER_ROLE_NAME
 from api.modules.procurement.po_builder import exports, service as svc
 from api.modules.procurement.po_builder.parsers import ParseError
 
@@ -47,11 +48,20 @@ logger = get_logger(__name__)
 BASE = '/api/po-builder'
 
 
-def _guard(f):
-    """Admin only; maps the module's errors to JSON responses."""
+# Who may upload a new SKU master besides admin: the Ebco ops manager, from Analytics →
+# Upload Reports (the rest of PO Builder stays admin only).
+SKU_MASTER_UPLOAD_ROLES = {'admin', _OPS_MANAGER_ROLE_NAME}
+
+
+def _guard(f=None, *, roles=None):
+    """Admin only (or `roles`); maps the module's errors to JSON responses."""
+    if f is None:
+        return lambda g: _guard(g, roles=roles)
+    allowed = roles or {'admin'}
+
     @wraps(f)
     def wrapper(self, current_user, *args, **kwargs):
-        if not current_user or current_user.role != 'admin':
+        if not current_user or current_user.role not in allowed:
             return {'success': False, 'msg': 'Admin access required.'}, 403
         try:
             return f(self, current_user, *args, **kwargs)
@@ -105,7 +115,7 @@ class PobSkuMasters(Resource):
     def get(self, current_user):
         return {'success': True, 'masters': svc.list_masters(_ebco())}
 
-    @_guard
+    @_guard(roles=SKU_MASTER_UPLOAD_ROLES)
     def post(self, current_user):
         cid = _ebco()
         data, name = _file()

@@ -207,7 +207,7 @@ const MainRoutes = () => {
                         path="/analytics/upload-reports"
                         render={() => (
                             <AuthGuard>
-                                <AdminGuard>
+                                <AdminGuard alsoRoles={EXTRA_ROLES_FOR_PATH['/analytics/upload-reports']}>
                                     <UploadReports />
                                 </AdminGuard>
                             </AuthGuard>
