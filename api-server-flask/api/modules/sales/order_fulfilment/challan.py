@@ -5,7 +5,8 @@ Qty only (render_pdf). The rates, discounts and amounts below are still worked o
 printed.
 
 Fulfillable Qty is what the Order Fulfilment page gives the dealer now: `fill` from the same
-allocation (rules.allocate, with holds and marks). A held order gives nothing. A line given
+allocation (rules.allocate, with holds and marks) — the stock less what the orders marked to
+fulfil take; other orders take none, so another dealer's unmarked order may count on it too. A held order gives nothing. A line given
 less than ordered (0 included) still prints, its Fulfillable Qty in red.
 
 Rate is the MRP from the latest SKU master, as on the DMS challan. The discount is worked

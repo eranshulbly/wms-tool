@@ -7,18 +7,17 @@ The rules, as agreed:
      is done.
   2. Stock is the DMS Inventory Report (TAT Check's upload): Units, in pieces, per SKU
      code. The order report's quantities are in pieces too.
-  3. Oldest order first (order date, then order number). An order that every line of
-     can be filled from the stock still left is FULL and takes that stock; the next
-     order sees what is left.
-  4. Then, oldest first again, from what the full orders left: an order some of whose
-     lines can be filled is PARTIAL and takes, line by line, what there is; an order
-     none of whose lines can be filled at all is NONE.
-  5. An order put ON HOLD on the page takes no stock at all: it is HELD, and what it
-     would have taken is left for the other orders. It stays held until released.
-  6. Before rules 3 and 4, an order MARKED to fulfil on the page takes its stock first, in
-     the order they were marked: each line what was marked for it (what the stock gave it
-     when it was marked), or less if the stock has less now. It is MARKED. The mark ends
-     when DMS shows the order billed (service.py).
+  3. Only an order MARKED to fulfil on the page takes stock: the marked orders, in the
+     order they were marked, each line what was marked for it (what the stock gave it when
+     it was marked), or less if the stock has less now. It is MARKED. The mark ends when
+     DMS shows the order billed (service.py).
+  4. Every other open order is checked against the stock the marked orders leave, and
+     takes none of it — so two orders may both be FULL on the same stock until one is
+     marked. An order every line of which that stock covers is FULL; one some of whose
+     lines it covers, in part or whole, is PARTIAL (each line gets what there is, up to
+     its need); one none of whose lines it covers at all is NONE.
+  5. An order put ON HOLD on the page is HELD and gets nothing. It stays held until
+     released.
 
 Nothing here reads the database."""
 
@@ -63,8 +62,8 @@ def open_orders(lines):
 
 def allocate(orders, stock, held=(), marked=None):
     """Each order with its status and, per line, `fill` (what the stock gives it) and
-    `short`; and the stock left. `stock` {sku code: pieces}; `held` the order ids on hold,
-    which take nothing; `marked` the orders marked to fulfil, in the order they were
+    `short`; and the stock the marked orders leave (rules 3 and 4). `stock` {sku code:
+    pieces}; `held` the order ids on hold, which get nothing; `marked` the orders marked to fulfil, in the order they were
     marked: [(order id, {sku code: pieces marked})], which take their stock first."""
     held = {str(h) for h in held}
     left = {}
@@ -92,20 +91,12 @@ def allocate(orders, stock, held=(), marked=None):
             for l in o['lines']:
                 l['fill'], l['short'] = 0.0, l['need']
             continue
-        if all(left.get(_code(l['sku_code']), 0.0) >= l['need'] for l in o['lines']):
-            o['status'] = FULL
-            for l in o['lines']:
-                left[_code(l['sku_code'])] -= l['need']
-                l['fill'], l['short'] = l['need'], 0.0
-    for o in ordered:
-        if o.get('status') in (FULL, HELD, MARKED):
-            continue
+        # checked against what the marked orders leave, taking none of it
         for l in o['lines']:
-            have = max(0.0, left.get(_code(l['sku_code']), 0.0))
-            l['fill'] = min(have, l['need'])
+            l['fill'] = min(max(0.0, left.get(_code(l['sku_code']), 0.0)), l['need'])
             l['short'] = round(l['need'] - l['fill'], 3)
-            left[_code(l['sku_code'])] = have - l['fill']
-        o['status'] = PARTIAL if any(l['fill'] > 0 for l in o['lines']) else NONE
+        o['status'] = (FULL if all(l['short'] <= 0 for l in o['lines'])
+                       else PARTIAL if any(l['fill'] > 0 for l in o['lines']) else NONE)
     for o in ordered:
         o['value'] = round(sum(l['value'] for l in o['lines']), 2)
         o['fill_value'] = round(sum(l['value'] * l['fill'] / l['need'] for l in o['lines']), 2)

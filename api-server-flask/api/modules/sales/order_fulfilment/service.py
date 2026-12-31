@@ -260,8 +260,7 @@ def build(lines, stock, held=None, marked=None, outstanding=None):
     mark_of = {m['order_id']: m for m in marked}
     orders, _ = R.allocate(R.open_orders(lines), stock, held,
                            [(m['order_id'], m['quantities']) for m in marked])
-    # The whole stock of each SKU, shown beside what this order gets of it (older and
-    # marked orders take theirs first, so the two differ when they share a SKU).
+    # The whole stock of each SKU, less what the marked orders take (only they take stock).
     total = {}
     for c, q in stock.items():
         total[R._code(c)] = total.get(R._code(c), 0.0) + float(q or 0)

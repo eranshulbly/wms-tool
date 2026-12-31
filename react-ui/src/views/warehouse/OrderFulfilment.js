@@ -117,7 +117,7 @@ const COLUMNS = [
 // An order's lines: what it needs, what the stock gives it, what is short.
 // `showStock`: the stock of each SKU less what the orders marked to fulfil take (at once, on
 // clicking Fulfil), in place of what this order gets of it, and Short is then simply Qty less
-// that stock (never below 0) — not what is left for this order once older orders take theirs.
+// that stock (never below 0) — the same as the order's own Short, as only marked orders take stock.
 const shortOf = (l, showStock) => (showStock ? Math.max(0, l.need - (l.in_stock ?? l.fill)) : l.short);
 
 const LinesTable = ({ lines, fillLabel, showStock }) => (
@@ -275,9 +275,9 @@ const OrderFulfilment = () => {
         Order Fulfilment
       </Typography>
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-        Which open DMS orders (placed, accepted or part fulfilled) today&apos;s stock can fill, dealer by dealer. Orders
-        you mark Fulfil take their stock first. Then oldest order first: an order whose every item is in stock takes that
-        stock, and later orders are checked against what is left. Upload the inventory and orders below, the inventory first thing in the day.
+        Which open DMS orders (placed, accepted or part fulfilled) today&apos;s stock can fill, dealer by dealer. Only
+        orders you mark Fulfil take stock: every other order is checked against what is left after them, so two orders can
+        both show Can fill on the same stock until one is marked. Upload the inventory and orders below, the inventory first thing in the day.
       </Typography>
 
       <Paper variant="outlined" sx={{ px: 2, mb: 2, borderRadius: 2 }}>

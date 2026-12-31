@@ -32,30 +32,30 @@ def test_only_open_orders_and_what_they_still_need():
     assert orders['1']['lines'] == [{'sku_code': 'A', 'sku_name': '', 'need': 6.0, 'value': 708.0}]
 
 
-def test_oldest_full_order_takes_the_stock_first():
-    orders = R.open_orders([_line('11', D2, 'A', 5), _line('10', D1, 'A', 5), _line('10', D1, 'B', 1)])
-    out, left = R.allocate(orders, {'a': 6, 'B': 1})
-    assert [(o['order_id'], o['status']) for o in out] == [('10', R.FULL), ('11', R.PARTIAL)]
-    assert out[1]['lines'][0]['fill'] == 1 and out[1]['lines'][0]['short'] == 4
-    assert left == {'A': 0, 'B': 0}
+def test_unmarked_orders_take_no_stock_so_both_can_be_full():
+    # 22735 / 25199: 8 in stock; the older order needs 8, the newer 2 — both can be filled
+    orders = R.open_orders([_line('11', D2, 'A', 2), _line('11', D2, 'B', 1), _line('10', D1, 'A', 8)])
+    out, left = R.allocate(orders, {'a': 8, 'B': 1})
+    assert [(o['order_id'], o['status']) for o in out] == [('10', R.FULL), ('11', R.FULL)]
+    assert out[1]['lines'][0]['fill'] == 2 and out[1]['lines'][0]['short'] == 0
+    assert left == {'A': 8, 'B': 1}                  # nothing taken
 
 
-def test_a_later_order_is_full_when_an_older_one_cannot_be():
-    # the older order is short of B, so it does not hold A back from the later one
-    orders = R.open_orders([_line('1', D1, 'A', 5), _line('1', D1, 'B', 2), _line('2', D2, 'A', 5)])
+def test_partial_and_none_against_the_stock():
+    orders = R.open_orders([_line('1', D1, 'A', 5), _line('1', D1, 'B', 2), _line('2', D2, 'C', 5)])
     out, _ = R.allocate(orders, {'A': 5, 'B': 1})
-    assert [(o['order_id'], o['status']) for o in out] == [('1', R.PARTIAL), ('2', R.FULL)]
+    assert [(o['order_id'], o['status']) for o in out] == [('1', R.PARTIAL), ('2', R.NONE)]
     a, b = out[0]['lines']
-    assert (a['fill'], a['short'], b['fill'], b['short']) == (0, 5, 1, 1)
+    assert (a['fill'], a['short'], b['fill'], b['short']) == (5, 0, 1, 1)
+    assert out[0]['lines_full'] == 1
 
 
-def test_an_order_on_hold_takes_nothing_and_frees_its_stock():
-    # order 10 would take all of A; on hold, order 11 gets it instead
+def test_an_order_on_hold_gets_nothing():
     orders = R.open_orders([_line('10', D1, 'A', 5), _line('11', D2, 'A', 5)])
     out, left = R.allocate(orders, {'A': 5}, held={'10'})
     assert [(o['order_id'], o['status']) for o in out] == [('10', R.HELD), ('11', R.FULL)]
     assert (out[0]['lines'][0]['fill'], out[0]['lines'][0]['short']) == (0.0, 5.0)
-    assert out[0]['fill_value'] == 0 and left == {'A': 0}
+    assert out[0]['fill_value'] == 0 and left == {'A': 5}
 
 
 def test_a_marked_order_takes_its_marked_stock_first_in_mark_order():
@@ -66,7 +66,7 @@ def test_a_marked_order_takes_its_marked_stock_first_in_mark_order():
     st = {o['order_id']: o for o in out}
     assert {k: o['status'] for k, o in st.items()} == {'1': R.NONE, '2': R.MARKED, '3': R.NONE}
     assert [(l['fill'], l['short']) for l in st['2']['lines']] == [(42, 38), (6, 0)]
-    assert left == {'A': 0, 'B': 0, 'C': 0}
+    assert left == {'A': 0, 'C': 0}                 # the mark takes it: nothing left for the others
 
 
 def test_a_mark_takes_no_more_than_marked_nor_than_the_stock_has_now():
@@ -75,7 +75,7 @@ def test_a_mark_takes_no_more_than_marked_nor_than_the_stock_has_now():
     out, left = R.allocate(orders, {'A': 10}, marked=[('2', {'a': 4})])
     st = {o['order_id']: o for o in out}
     assert (st['2']['status'], st['2']['lines'][0]['fill']) == (R.MARKED, 4)
-    assert (st['1']['status'], st['1']['lines'][0]['fill']) == (R.PARTIAL, 6)
+    assert (st['1']['status'], st['1']['lines'][0]['fill']) == (R.PARTIAL, 6)     # what the mark leaves
     # two marks, the first marked first: with 5 in stock the second gets what is left
     out, _ = R.allocate(R.open_orders([_line('1', D1, 'A', 10), _line('2', D2, 'A', 10)]), {'A': 5},
                         marked=[('2', {'A': 4}), ('1', {'A': 4})])
@@ -85,7 +85,7 @@ def test_a_mark_takes_no_more_than_marked_nor_than_the_stock_has_now():
 
 def test_a_mark_for_an_order_no_longer_open_is_ignored():
     out, left = R.allocate(R.open_orders([_line('1', D1, 'A', 5)]), {'A': 5}, marked=[('9', {'A': 5})])
-    assert out[0]['status'] == R.FULL and left == {'A': 0}
+    assert out[0]['status'] == R.FULL and left == {'A': 5}
 
 
 def test_nothing_in_stock_and_order_numbers_sort_as_numbers():
