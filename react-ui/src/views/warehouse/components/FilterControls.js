@@ -12,7 +12,7 @@ import { STATUS_FILTER_OPTIONS } from '../constants/statuses';
 
 /**
  * Warehouse / Company / Status filter row.
- * Used by both WarehouseDashboard and OrderManagement.
+ * Used by the Orders page (OrderManagement).
  *
  * Props:
  *   warehouses, companies          — reference arrays

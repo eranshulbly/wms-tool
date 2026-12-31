@@ -10,10 +10,11 @@ import {
 } from '@material-ui/core';
 import { IconArrowRight } from '@tabler/icons';
 
-// Manual UI progression (Packed → Invoiced is only via invoice upload)
+// Manual UI progression (Packed → Invoiced is only via invoice upload). No Move to Packed:
+// the IRN'd invoice upload closes Picking; an admin can still use Set status.
 const STATUS_PROGRESSION = {
   'open':          { next: 'picking',   label: 'Start Picking' },
-  'picking':       { next: 'packed',    label: 'Move to Packed' },
+  'picking':       null,
   'packed':        null,
   'invoiced':      null,
   'dispatch-ready': { next: 'completed', label: 'Complete Dispatch' },

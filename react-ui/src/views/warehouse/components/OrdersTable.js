@@ -16,7 +16,8 @@ import {
   Skeleton,
   Chip,
   TextField,
-  Tooltip
+  Tooltip,
+  Button
 } from '@material-ui/core';
 import { IconFileInvoice } from '@tabler/icons';
 import {
@@ -27,6 +28,7 @@ import {
 import { formatDate, getTimeInState } from '../utils';
 import StatusChip from './StatusChip';
 import StatusActionButton from './StatusActionButton';
+import { ALLOWED_MOVES } from './SetStatusDialog';
 import BlacklistMark from '../../../ui-component/BlacklistMark';
 
 /**
@@ -41,6 +43,8 @@ import BlacklistMark from '../../../ui-component/BlacklistMark';
  *   statusFilter      — 'all' or a slug string
  *   onOrderClick      — (order) => void
  *   onStatusUpdate    — (order, action, data?) => void  — pass undefined to hide Actions column
+ *   onSetStatus       — (order) => void — admin only: a Set status button in Actions, on an
+ *                       order that has a move allowed (SetStatusDialog.ALLOWED_MOVES)
  *   allowedStatuses   — string[] | null
  *   search / onSearch — per-column search text {columnId: text} and its setter; shows a
  *                       search box under each column header when onSearch is given
@@ -57,6 +61,7 @@ const OrdersTable = ({
   statusFilter,
   onOrderClick,
   onStatusUpdate,
+  onSetStatus,
   search,
   onSearch,
   classes
@@ -185,6 +190,15 @@ const OrdersTable = ({
                           onStatusUpdate={onStatusUpdate}
                           classes={classes}
                         />
+                        {onSetStatus && ALLOWED_MOVES[order.status] && (
+                          <Button
+                            size="small"
+                            onClick={(e) => { e.stopPropagation(); onSetStatus(order); }}
+                            sx={{ ml: 1, whiteSpace: 'nowrap' }}
+                          >
+                            Set status
+                          </Button>
+                        )}
                       </Box>
                     </TableCell>
                   )}

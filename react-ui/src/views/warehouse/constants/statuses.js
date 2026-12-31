@@ -84,7 +84,8 @@ export const STATUS_FILTER_OPTIONS = [
   { value: 'invoiced', label: 'Invoiced' },
   { value: 'dispatch-ready', label: 'Dispatch Ready' },
   { value: 'completed', label: 'Completed' },
-  { value: 'partially-completed', label: 'Partially Completed' }
+  { value: 'partially-completed', label: 'Partially Completed' },
+  { value: 'cancelled', label: 'Cancelled' }
 ];
 
 // Manual UI status progression (Packed → Invoiced is only via invoice upload)

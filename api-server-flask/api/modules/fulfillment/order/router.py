@@ -952,3 +952,7 @@ class CompleteDispatch(Resource):
 
         except Exception as e:
             return {'success': False, 'msg': f'Error completing dispatch: {str(e)}'}, 400
+
+
+# Admin: move an order to any status (registers POST /api/orders/<id>/set-status).
+from api.modules.fulfillment.order import admin_status  # noqa: E402,F401

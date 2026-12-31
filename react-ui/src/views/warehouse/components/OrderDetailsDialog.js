@@ -20,7 +20,6 @@ import {
   TableContainer,
   TableHead,
   TableRow,
-  TextField,
   Typography
 } from '@material-ui/core';
 import {
@@ -73,7 +72,6 @@ const discounts = (product) => {
  */
 const OrderDetailsDialog = ({ open, order, onClose, onStatusUpdate, classes }) => {
   const [activeStep, setActiveStep] = useState(0);
-  const [numberOfBoxes, setNumberOfBoxes] = useState(1);
   const [loading, setLoading] = useState(false);
   const [isCompletingDispatch, setIsCompletingDispatch] = useState(false);
 
@@ -82,7 +80,6 @@ const OrderDetailsDialog = ({ open, order, onClose, onStatusUpdate, classes }) =
 
   useEffect(() => {
     if (!order) return;
-    setNumberOfBoxes(1);
     const slug = order.status?.toLowerCase().replace(/\s+/g, '-');
     const stepMap = {
       'open': 0, 'picking': 0,
@@ -93,15 +90,6 @@ const OrderDetailsDialog = ({ open, order, onClose, onStatusUpdate, classes }) =
     };
     setActiveStep(stepMap[slug] ?? 0);
   }, [order]);
-
-  const handleMoveToPacked = async () => {
-    const boxes = parseInt(numberOfBoxes, 10);
-    if (!boxes || boxes < 1) { alert('Please enter a valid number of boxes (minimum 1).'); return; }
-    setLoading(true);
-    try { await onStatusUpdate(order, 'packed', { number_of_boxes: boxes }); }
-    catch (e) { alert('Error moving to packed: ' + e.message); }
-    finally { setLoading(false); }
-  };
 
   const handleCompleteDispatch = async () => {
     if (isCompletingDispatch) return;
@@ -266,24 +254,6 @@ const OrderDetailsDialog = ({ open, order, onClose, onStatusUpdate, classes }) =
               </Box>
             ))}
 
-            {order.status?.toLowerCase() === 'picking' && (
-              <>
-                <Divider style={{ margin: '16px 0' }} />
-                <Typography variant="h6" gutterBottom>Move to Packed</Typography>
-                <Typography variant="body2" color="textSecondary" style={{ marginBottom: 12 }}>
-                  Enter the number of boxes for packing this order.
-                </Typography>
-                <TextField
-                  label="Number of Boxes"
-                  type="number"
-                  variant="outlined"
-                  value={numberOfBoxes}
-                  onChange={(e) => setNumberOfBoxes(e.target.value)}
-                  inputProps={{ min: 1, step: 1 }}
-                  style={{ width: 200 }}
-                />
-              </>
-            )}
           </Box>
         );
 
@@ -377,17 +347,7 @@ const OrderDetailsDialog = ({ open, order, onClose, onStatusUpdate, classes }) =
       <DialogActions>
         <Button onClick={onClose} disabled={loading}>Close</Button>
 
-        {activeStep === 0 && order.status?.toLowerCase() === 'picking' && (
-          <Button
-            onClick={handleMoveToPacked}
-            color="primary"
-            variant="contained"
-            disabled={loading}
-            startIcon={<IconPackage size={16} />}
-          >
-            {loading ? <CircularProgress size={20} /> : 'Move to Packed'}
-          </Button>
-        )}
+
 
         {activeStep === 3 && order.status?.toLowerCase().includes('dispatch') && (
           <Button

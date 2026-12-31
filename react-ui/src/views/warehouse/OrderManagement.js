@@ -1,21 +1,28 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useSelector } from 'react-redux';
-import { Grid, Typography, Snackbar, Alert } from '@material-ui/core';
+import { Grid, Typography, Snackbar, Alert, IconButton, Tooltip } from '@material-ui/core';
+import RefreshIcon from '@material-ui/icons/Refresh';
 import { gridSpacing } from '../../store/constant';
 
 import { useOrderManagementStyles } from './styles/orderManagement.styles';
+import { useWarehouseDashboardStyles } from './styles/warehouseDashboard.styles';
 import { useWarehouse } from '../../context/WarehouseContext';
 import { useSnackbar } from '../../hooks/useSnackbar';
 import {
   getOrders,
+  getOrderStatusCounts,
   getOrderDetails,
   updateOrderStatus,
+  setOrderStatus,
   completeDispatch
 } from '../../services/orderService';
 
 import OrdersTable from './components/OrdersTable';
+import FilterControls from './components/FilterControls';
+import CompactStatusSummary from './components/CompactStatusSummary';
+import SetStatusDialog from './components/SetStatusDialog';
 import { ORDER_STATUS_DATA } from './constants/statuses';
-import { formatDate, getTimeInState } from './utils';
+import { formatDate, getTimeInState, filterOrdersByStatus } from './utils';
 import OrderDetailsDialog from './components/OrderDetailsDialog';
 
 // Every order is loaded (not the API's default 100) so the search covers them all.
@@ -30,8 +37,11 @@ const SEARCH_TEXT = {
   assignedTo: (o) => o.assigned_to || ''
 };
 
+// Manage Orders, Order Tracking's one page (Dashboard and Manage Orders were merged): the status counts,
+// then every order — filtered by warehouse and status, searched column by column — with
+// each order's next step, and for an admin a Set status button that moves it to any status.
 const OrderManagement = () => {
-  const classes = useOrderManagementStyles();
+  const classes = { ...useWarehouseDashboardStyles(), ...useOrderManagementStyles() };
   const user = useSelector((state) => state.account.user);
   const { snackbar, showSnackbar, hideSnackbar } = useSnackbar();
 
@@ -41,10 +51,19 @@ const OrderManagement = () => {
     return orderStates.map((name) => name.toLowerCase().replace(/ /g, '-'));
   }, [user]);
 
-  const { selectedCompany: company } = useWarehouse();
+  const isAdmin = user?.role === 'admin';
+  const {
+    warehouses,
+    companies,
+    selectedWarehouse: warehouse,
+    setSelectedWarehouse: setWarehouse,
+    selectedCompany: company,
+    setSelectedCompany: setCompany
+  } = useWarehouse();
 
-  // No warehouse / status filter: every order the user may see, searched column by column.
-  const statusFilter = 'all';
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [statusCounts, setStatusCounts] = useState({});
+  const [setStatusOrder, setSetStatusOrder] = useState(null);
   const [allOrders, setAllOrders] = useState([]);
   const [search, setSearch] = useState({});
   const [loading, setLoading] = useState(false);
@@ -58,7 +77,11 @@ const OrderManagement = () => {
 
     setLoading(true);
     try {
-      const response = await getOrders('all', company, null, ALL_ORDERS);
+      const [response, counts] = await Promise.all([
+        getOrders(warehouse, company, null, ALL_ORDERS),
+        getOrderStatusCounts(warehouse, company).catch(() => null)
+      ]);
+      if (counts?.success) setStatusCounts(counts.status_counts || {});
 
       if (response.success) {
         const processed = (response.orders || []).map((order) => ({
@@ -82,7 +105,7 @@ const OrderManagement = () => {
       setLoading(false);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [company]);
+  }, [warehouse, company]);
 
   useEffect(() => { fetchOrders(true); }, [fetchOrders]);
 
@@ -206,14 +229,28 @@ const OrderManagement = () => {
     }
   };
 
-  // Each column's search box: the row's text in that column contains what is typed.
+  const handleSetStatus = async (order, status, reason) => {
+    try {
+      const res = await setOrderStatus(order.order_request_id, status, reason);
+      if (!res?.success) throw new Error(res?.msg || 'Unknown error');
+      showSnackbar(res.msg, 'success');
+      setSetStatusOrder(null);
+      await fetchOrders(false);
+    } catch (error) {
+      showSnackbar('Could not set the status: ' + (error.response?.data?.msg || error.message), 'error');
+    }
+  };
+
+  // The status filter, then each column's search box: the row's text in that column
+  // contains what is typed.
   const filteredOrders = useMemo(() => {
+    const byStatus = filterOrdersByStatus(allOrders, statusFilter);
     const terms = Object.entries(search).filter(([, v]) => v && v.trim());
-    if (!terms.length) return allOrders;
-    return allOrders.filter((o) =>
+    if (!terms.length) return byStatus;
+    return byStatus.filter((o) =>
       terms.every(([col, v]) => (SEARCH_TEXT[col] ? SEARCH_TEXT[col](o) : '').toLowerCase().includes(v.trim().toLowerCase()))
     );
-  }, [allOrders, search]);
+  }, [allOrders, search, statusFilter]);
   const onSearch = (col, value) => {
     setSearch((s) => ({ ...s, [col]: value }));
     setPage(0);
@@ -224,11 +261,40 @@ const OrderManagement = () => {
   return (
     <Grid container spacing={gridSpacing}>
       <Grid item xs={12}>
-        <Typography variant="h3" gutterBottom>Order Management</Typography>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Typography variant="h3" gutterBottom>Manage Orders</Typography>
+          <Tooltip title="Refresh">
+            <span>
+              <IconButton size="small" onClick={() => fetchOrders(false)} disabled={loading}>
+                <RefreshIcon />
+              </IconButton>
+            </span>
+          </Tooltip>
+        </div>
         <Typography variant="subtitle1" color="textSecondary" gutterBottom>
-          Manage orders through their lifecycle: Open → Picking → Packed → Invoiced → Dispatch Ready → Completed
+          Open → Picking → Packed → Invoiced → Dispatch Ready → Completed
         </Typography>
       </Grid>
+
+      <FilterControls
+        warehouses={warehouses}
+        companies={companies}
+        warehouse={warehouse}
+        company={company}
+        statusFilter={statusFilter}
+        onWarehouseChange={(e) => setWarehouse(e.target.value)}
+        onCompanyChange={(e) => setCompany(e.target.value)}
+        onStatusFilterChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}
+        allowedStatuses={allowedStatuses}
+        classes={classes}
+      />
+
+      <CompactStatusSummary
+        statusCounts={statusCounts}
+        loading={loading}
+        classes={classes}
+        allowedStatuses={allowedStatuses}
+      />
 
       <OrdersTable
         orders={pagedOrders}
@@ -243,9 +309,12 @@ const OrderManagement = () => {
         statusFilter={statusFilter}
         onOrderClick={handleOrderClick}
         onStatusUpdate={handleStatusUpdate}
+        onSetStatus={isAdmin ? setSetStatusOrder : undefined}
         allowedStatuses={allowedStatuses}
         classes={classes}
       />
+
+      <SetStatusDialog order={setStatusOrder} onClose={() => setSetStatusOrder(null)} onConfirm={handleSetStatus} />
 
       <OrderDetailsDialog
         open={orderDetailsOpen}

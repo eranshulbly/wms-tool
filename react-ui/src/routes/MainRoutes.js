@@ -17,7 +17,6 @@ const Launcher = Loadable(lazy(() => import('../views/launcher/Launcher')));
 
 // warehouse management routing
 const OrderUpload = Loadable(lazy(() => import('../views/warehouse/OrderUpload')));
-const WarehouseDashboard = Loadable(lazy(() => import('../views/warehouse/WarehouseDashboard')));
 const OrderManagement = Loadable(lazy(() => import('../views/warehouse/OrderManagement')));
 const SubmittedOrders = Loadable(lazy(() => import('../views/warehouse/SubmittedOrders')));
 const OrderFulfilment = Loadable(lazy(() => import('../views/warehouse/OrderFulfilment')));
@@ -110,7 +109,7 @@ const MainRoutes = () => {
                 <Switch location={location} key={location.pathname}>
                     {/* System launcher — the post-login landing */}
                     <Route path="/home" render={() => <AuthGuard><Launcher /></AuthGuard>} />
-                    <Route path="/dashboard/default" render={() => <AuthGuard><WarehouseDashboard /></AuthGuard>} />
+                    <Route path="/dashboard/default" render={() => <AuthGuard><OrderManagement /></AuthGuard>} />
 
                     {/* Warehouse Management Routes */}
                     <Route path="/warehouse/submitted-orders" render={() => <AuthGuard><SubmittedOrders /></AuthGuard>} />
@@ -128,7 +127,8 @@ const MainRoutes = () => {
                     <Route path="/warehouse/download-picklist" render={() => <AuthGuard><DownloadPicklist /></AuthGuard>} />
                     <Route path="/warehouse/upload-irn-invoices" render={() => <AuthGuard><UploadIrnInvoices /></AuthGuard>} />
                     <Route path="/warehouse/upload-orders" render={() => <AuthGuard><OrderUpload /></AuthGuard>} />
-                    <Route path="/warehouse/manage-orders" render={() => <AuthGuard><OrderManagement /></AuthGuard>} />
+                    {/* The old Manage Orders link: the page now lives at /dashboard/default (Dashboard merged in). */}
+                    <Redirect from="/warehouse/manage-orders" to="/dashboard/default" />
                     <Route
                         path="/warehouse/upload-products"
                         render={() => (

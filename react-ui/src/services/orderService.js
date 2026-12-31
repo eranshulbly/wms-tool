@@ -45,6 +45,10 @@ export const updateOrderStatus = (orderId, newStatus, additionalData = null) => 
   return api.post(`orders/${orderId}/status`, body).then((res) => res.data);
 };
 
+// Admin only: put an order in any status (server: order/admin_status.py).
+export const setOrderStatus = (orderId, status, reason = '') =>
+  api.post(`orders/${orderId}/set-status`, { status, reason }).then((res) => res.data);
+
 export const completeDispatch = (orderId) =>
   api.post(`orders/${orderId}/complete-dispatch`).then((res) => res.data);
 

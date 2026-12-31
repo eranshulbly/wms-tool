@@ -1,8 +1,8 @@
-// Order Tracking menu group — order upload, invoicing, and the manage/track table.
+// Order Tracking menu group — Manage Orders, order upload, picklists and IRN invoices.
 
-import { IconFileUpload, IconTable, IconDashboard, IconClipboardList, IconChecklist } from '@tabler/icons';
+import { IconFileUpload, IconDashboard, IconClipboardList, IconChecklist } from '@tabler/icons';
 
-const icons = { IconFileUpload, IconTable, IconDashboard, IconClipboardList, IconChecklist };
+const icons = { IconFileUpload, IconDashboard, IconClipboardList, IconChecklist };
 
 // ==============================|| ORDER TRACKING MENU ITEMS ||============================== //
 
@@ -12,8 +12,9 @@ const warehouse = {
     type: 'group',
     children: [
         {
+            // Dashboard and Manage Orders merged: status counts and every order, one page.
             id: 'default',
-            title: 'Dashboard',
+            title: 'Manage Orders',
             type: 'item',
             url: '/dashboard/default',
             icon: icons.IconDashboard,
@@ -52,14 +53,6 @@ const warehouse = {
             type: 'item',
             url: '/warehouse/upload-irn-invoices',
             icon: icons.IconFileUpload,
-            breadcrumbs: false
-        },
-        {
-            id: 'manage-orders',
-            title: 'Manage Orders',
-            type: 'item',
-            url: '/warehouse/manage-orders',
-            icon: icons.IconTable,
             breadcrumbs: false
         }
     ]
