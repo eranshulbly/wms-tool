@@ -201,8 +201,9 @@ def summaries(company_id, master_names):
         f'ORDER BY order_date, order_id', args) or []
     booked_pos = [r['po_number'] for r in mysql_manager.execute_query(
         'SELECT DISTINCT po_number FROM tat_pending WHERE company_id = %s', (company_id,)) or []]
-    grn_bills = [r['bill_no'] for r in mysql_manager.execute_query(
-        'SELECT DISTINCT bill_no FROM tat_grn WHERE company_id = %s', (company_id,)) or []]
+    grn_rows = mysql_manager.execute_query(
+        'SELECT DISTINCT bill_no, billing_doc FROM tat_grn WHERE company_id = %s', (company_id,)) or []
+    grn_bills = [r['bill_no'] for r in grn_rows]
     sd = {r['product_code'].upper(): float(r['sd_pct']) for r in mysql_manager.execute_query(
         f'SELECT product_code, sd_pct FROM product_scheme_discount '
         f'WHERE company_id = %s AND product_code IN ({marks})', args) or []}
@@ -219,7 +220,17 @@ def summaries(company_id, master_names):
     for p in pending:
         po[p['sku_code']].append(p)
         names.setdefault(p['sku_code'], p['sku_name'])
-    for o in T.not_yet_booked(dms_orders, booked_pos, grn_bills):
+    # A DMS order the supplier dispatched without booking it on the PENDING sheet is not
+    # In PO any more: its dispatches are netted off (tat.not_dispatched).
+    unbooked = T.not_yet_booked(dms_orders, booked_pos, grn_bills)
+    pending_ids = {T.order_id_of_po(p) for p in booked_pos} - {''}
+    grn_ids = {T.order_id_of_bill(b) for b in grn_bills} - {''}
+    booked_lines = [o for o in dms_orders
+                    if str(o['order_state']).lower() in T.OPEN_ORDER_STATES
+                    and str(o['order_id']) in pending_ids and str(o['order_id']) not in grn_ids]
+    sheet_start = (mysql_manager.execute_query(
+        'SELECT MIN(billing_date) AS d FROM tat_dispatch WHERE company_id = %s', (company_id,)) or [{}])[0].get('d')
+    for o in T.not_dispatched(unbooked, dispatch, T.grn_tied_docs(grn_rows), pending, booked_lines, sheet_start):
         po[o['sku_code']].append({
             'plant': '', 'order_date': o['order_date'], 'po_number': T.dms_po_number(o['order_id']),
             'sku_code': o['sku_code'], 'sku_name': o['sku_name'], 'order_qty': o['order_qty'],

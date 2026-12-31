@@ -10,6 +10,7 @@ A SKU's quantity sits in up to three places, and each place has its own answer:
   In PO        on a supplier PO, not yet dispatched (Open Dlv Qty), and -> 'In PO'
                on a DMS primary order not yet on the PENDING sheet
                (not_yet_booked: no PENDING line and no GRN carries its order id)
+               less what the DISPATCH sheet shows sent for it (not_dispatched)
 
 The SKU's overall status is the nearest place that has any quantity.
 """
@@ -89,6 +90,71 @@ def not_yet_booked(order_lines, pending_po_numbers, grn_bill_nos):
         qty = float(o['order_qty'] or 0) - float(o['fulfilled_qty'] or 0)
         if qty > 0:
             out.append({**o, 'qty': qty})
+    return out
+
+
+def grn_tied_docs(grn_rows):
+    """Billing documents a GRN ties to a DMS order: Bill_No '126027415_21563' -> 126027415.
+    Their dispatch lines are that order's, so not_dispatched leaves them alone."""
+    return {str(g['billing_doc']) for g in grn_rows if order_id_of_bill(g.get('bill_no'))}
+
+
+def not_dispatched(unbooked, dispatch_lines, tied_docs, pending_lines, booked_lines, sheet_start=None):
+    """The not-yet-booked DMS order lines (not_yet_booked) less what the supplier has
+    already dispatched for them, each with `qty` reduced; lines fully dispatched drop out.
+
+    The supplier can dispatch a DMS order without ever putting it on the PENDING sheet
+    (order 23364: on no PENDING line, its GRNs without the order id), and the DISPATCH
+    sheet names no order. So a SKU's dispatches are shared out, oldest order first, among
+    everything that may have taken them, each order taking only dispatches dated on or
+    after its order date:
+      - a PENDING line takes what it shows delivered (Delivered Quantity);
+      - a DMS order booked on the PENDING sheet takes, for a SKU it has no PENDING line
+        for, its open quantity (that SKU was delivered, or dropped, off the sheet);
+      - a not-yet-booked DMS order takes up to its quantity — what it gets is dispatched,
+        and only the rest stays In PO.
+    Dispatches a GRN ties to an order (tied_docs) are that order's and are not shared.
+    An order dated before the sheet's first dispatch takes nothing: what it was sent may
+    be older than the sheet. sheet_start is the sheet's first dispatch date, over every SKU
+    (the lines given may be one SKU's); None = the first of the lines given. One party per company (the DISPATCH sheet's Bill-to Party is
+    the distributor), so dispatches are not matched by party.
+    """
+    pool = defaultdict(list)                    # SKU -> [[date, qty left]], oldest first
+    for d in sorted((d for d in dispatch_lines if d.get('billing_date') and str(d['billing_doc']) not in tied_docs),
+                    key=lambda d: (d['billing_date'], str(d['billing_doc']))):
+        pool[d['sku_code']].append([d['billing_date'], float(d['qty'] or 0)])
+    first = sheet_start or min((d['billing_date'] for d in dispatch_lines if d.get('billing_date')), default=None)
+
+    claims = []                                  # (date, tiebreak, sku, qty, index in unbooked or None)
+    for p in pending_lines:
+        if float(p.get('delivered_qty') or 0) > 0:
+            claims.append((p.get('order_date'), str(p.get('po_number')), p['sku_code'], float(p['delivered_qty']), None))
+    on_pending = {(order_id_of_po(p.get('po_number')), p['sku_code']) for p in pending_lines}
+    for o in booked_lines:
+        if (str(o['order_id']), o['sku_code']) not in on_pending:
+            claims.append((o.get('order_date'), str(o['order_id']), o['sku_code'],
+                           float(o['order_qty'] or 0) - float(o['fulfilled_qty'] or 0), None))
+    for i, o in enumerate(unbooked):
+        claims.append((o.get('order_date'), str(o['order_id']), o['sku_code'], float(o['qty']), i))
+
+    got = defaultdict(float)
+    for when, _, sku, want, i in sorted((c for c in claims if c[0] and first and c[0] >= first and c[3] > 0),
+                                        key=lambda c: (c[0], c[1], c[4] is not None)):
+        for lot in pool.get(sku, []):
+            if want <= 0:
+                break
+            if lot[0] < when or lot[1] <= 0:
+                continue
+            take = min(want, lot[1])
+            lot[1] -= take
+            want -= take
+            if i is not None:
+                got[i] += take
+    out = []
+    for i, o in enumerate(unbooked):
+        left = round(float(o['qty']) - got[i], 3)
+        if left > 0:
+            out.append({**o, 'qty': left})
     return out
 
 

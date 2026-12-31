@@ -294,3 +294,72 @@ def test_stock_download_has_a_row_per_sku_with_arrival_and_totals():
     assert ws['F5'].value is None and ws['G5'].value == 2.5
     assert ws['D6'].value == '=SUBTOTAL(9,D4:D5)' and ws['A6'].value == 'Total · 2 SKUs'
     assert ws.auto_filter.ref == 'A3:H5'
+
+
+# ── not_dispatched: DMS orders the supplier dispatched without booking ──────────
+
+def _no(oid, d, sku, qty, fulfilled=0):
+    from datetime import date
+    return {'order_id': oid, 'order_date': date(2026, 12, d), 'order_state': 'accepted', 'sku_code': sku,
+            'sku_name': '', 'order_qty': qty, 'fulfilled_qty': fulfilled, 'qty': qty - fulfilled}
+
+
+# The sheet's first dispatch is 1 Dec (another SKU), so every order below is within it.
+
+
+def _nd(doc, d, sku, qty):
+    from datetime import date
+    return {'billing_doc': doc, 'billing_date': date(2026, 12, d), 'sku_code': sku, 'qty': qty}
+
+
+def test_dispatch_after_the_order_takes_it_off_in_po():
+    from api.modules.sales.tat_check import tat as T
+    left = T.not_dispatched([_no('23364', 15, 'A', 180)], [_nd('0', 1, 'Z', 1), _nd('1', 3, 'A', 50), _nd('2', 18, 'A', 400)], set(), [], [])
+    assert left == []
+
+
+def test_dispatch_before_the_order_does_not_count_and_part_stays():
+    from api.modules.sales.tat_check import tat as T
+    left = T.not_dispatched([_no('9', 15, 'A', 100)], [_nd('0', 1, 'Z', 1), _nd('0', 3, 'A', 500), _nd('1', 20, 'A', 30)], set(), [], [])
+    assert [(o['order_id'], o['qty']) for o in left] == [('9', 70)]
+
+
+def test_oldest_order_takes_a_shared_dispatch_first():
+    from api.modules.sales.tat_check import tat as T
+    left = T.not_dispatched([_no('2', 16, 'A', 10), _no('1', 13, 'A', 20)], [_nd('0', 1, 'Z', 1), _nd('1', 18, 'A', 20)], set(), [], [])
+    assert [(o['order_id'], o['qty']) for o in left] == [('2', 10)]
+
+
+def test_grn_tied_dispatch_and_pending_deliveries_are_not_shared():
+    from datetime import date
+    from api.modules.sales.tat_check import tat as T
+    disp = [_nd('7', 18, 'A', 50), _nd('8', 19, 'A', 40)]
+    tied = T.grn_tied_docs([{'bill_no': '7_555', 'billing_doc': '7'}, {'bill_no': '8', 'billing_doc': '8'}])
+    pend = [{'po_number': 'Ebco_manual order 1', 'order_date': date(2026, 12, 4), 'sku_code': 'A', 'delivered_qty': 30}]
+    left = T.not_dispatched([_no('9', 15, 'A', 30)], [_nd('0', 1, 'Z', 1)] + disp, tied, pend, [])
+    assert tied == {'7'}
+    assert [(o['order_id'], o['qty']) for o in left] == [('9', 20)]    # 40 on doc 8, 30 to the pending line
+
+
+def test_booked_order_off_the_pending_sheet_takes_its_quantity():
+    from api.modules.sales.tat_check import tat as T
+    booked = [_no('21563', 2, 'A', 170)]
+    left = T.not_dispatched([_no('23364', 15, 'A', 180)], [_nd('0', 1, 'Z', 1), _nd('1', 3, 'A', 50), _nd('2', 18, 'A', 400)], set(), [], booked)
+    assert left == []                                                    # 170 + 180 of 450
+    left = T.not_dispatched([_no('23364', 15, 'A', 180)], [_nd('0', 1, 'Z', 1), _nd('2', 18, 'A', 300)], set(), [], booked)
+    assert [(o['order_id'], o['qty']) for o in left] == [('23364', 50)]  # 21563 took 170 of the 300
+
+
+def test_order_older_than_the_sheet_keeps_its_quantity():
+    from api.modules.sales.tat_check import tat as T
+    left = T.not_dispatched([_no('18865', 7, 'A', 20)], [_nd('1', 18, 'A', 80)], set(), [], [])
+    assert [(o['order_id'], o['qty']) for o in left] == [('18865', 20)]   # sheet starts 18 Dec
+
+
+def test_sheet_start_comes_from_the_whole_sheet_not_the_sku():
+    from datetime import date
+    from api.modules.sales.tat_check import tat as T
+    # One SKU looked up: its own first dispatch is 18 Dec, but the sheet starts 3 Dec.
+    left = T.not_dispatched([_no('23364', 15, 'A', 180)], [_nd('2', 18, 'A', 400)], set(), [], [],
+                            sheet_start=date(2026, 12, 3))
+    assert left == []
