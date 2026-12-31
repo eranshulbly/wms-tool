@@ -44,6 +44,15 @@ export const TAT_FILES = [
   { def: byFeed(FEEDS, 'dispatch_pending'), use: "Ebco's Pending and Dispatch sheets, for In PO" }
 ];
 
+// Upload Reports' sections, each file once: Order Tracking's (Order Fulfilment), then TAT
+// Check's other files, then the analytics reports' other files.
+const fileOf = (feed) => [...ANALYTICS_FILES, ...TAT_FILES].find((f) => f.def.feed === feed);
+export const UPLOAD_SECTIONS = [
+  { title: 'Order Tracking', files: ['order_fulfilment', 'inventory'].map(fileOf) },
+  { title: 'TAT Check', files: ['grn', 'primary_orders', 'dispatch_pending', 'sku_master'].map(fileOf) },
+  { title: 'Analytics', files: ['sale_returns', 'gst_invoices', 'gst_invoice_lines', 'outlets'].map(fileOf) }
+];
+
 // The files each report reads (keys of ANALYTICS_FILES' feeds).
 export const REPORT_FILES = {
   masterDashboard: ['order_fulfilment', 'sale_returns', 'gst_invoices', 'gst_invoice_lines', 'outlets', 'grn', 'sku_master'],
