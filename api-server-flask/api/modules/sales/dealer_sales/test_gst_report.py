@@ -108,3 +108,12 @@ def test_gst_report_sales_use_up_grn_stock_and_returns_go_back_at_that_cost():
     out = fifo.cost_lines(sales, grn, {'X': 18.0}, {}, [_invoice('INV-1', 600)], [ret])
     assert out[('gst:INV-1', 'X')] == (pytest.approx(400.0), {'grn': 4.0})
     assert out[('return', 'R1')] == (pytest.approx(100.0), 'grn')
+
+
+def test_paise_left_uncosted_count_as_costed():
+    # the GST Report lines come to the taxable value less 40 paise: rounding, not uncosted
+    costs = {('1', '9'): (60.0, {'grn': 1.0})}
+    parts = {'INV-1': [(99.6, 60.0, {'grn': 1.0})]}
+    d = EM.build([_order_line()], [], EB, {}, {'X': 18}, '2026-11', costs, None, [_invoice('INV-1', 100)],
+                 invoice_parts=parts, covered=lambda day: day == DAY)['sheets'][0]['dealers'][0]
+    assert (d['costed'], d['uncosted']) == (100, 0)

@@ -64,6 +64,10 @@ UNASSIGNED = 'Unassigned'
 APPROVED = 'approved'
 
 
+# A dealer's uncosted value below this (₹) is rounding, not a missing cost.
+UNCOSTED_ROUNDING = 1.0
+
+
 def month_key(d):
     return f'{d.year:04d}-{d.month:02d}'
 
@@ -319,6 +323,11 @@ def build(lines, returns, exec_beats, outlet_beats, rates, months, costs=None, d
     groups = defaultdict(list)
     for name, v in vals.items():
         row = {k: round(x, 2) for k, x in v.items()}
+        # Scaling an invoice's lines to its taxable value leaves paise over; under a rupee
+        # a dealer is not uncosted, it is rounding (counted as costed).
+        if abs(row['uncosted']) < UNCOSTED_ROUNDING:
+            row['costed'] = round(row['costed'] + row['uncosted'], 2)
+            row['uncosted'] = 0.0
         row['ordered_gross'] = row['ordered']
         row['ordered'] = round(v['ordered'] - v['ordered_returns'], 2)
         row['net'] = round(v['fulfilled'] - v['returns'], 2)
