@@ -8,14 +8,13 @@ import DmsReportLink, { DMS_REPORTS } from '../../ui-component/DmsReportLink';
 
 // The DMS / Tally uploads. Each replaces the previous one of the same kind.
 //   FEEDS       read by TAT Check (views/tat-check/TatCheck.js) — Admin pages, one per file
-//   BEAT_FEEDS  read by Beat Outstanding (views/beat-outstanding/BeatOutstanding.js) — the
-//               Outlet Master, uploaded on the Beat Outstanding page (UploadRow below) by
+//   BEAT_FEEDS  the Outlet Master (beats, so each dealer's executive), uploaded on Dealer
+//               Payments → Outstanding and Analytics → Upload Reports (UploadRow below) by
 //               admins and the Ebco ops manager. There is no Beat Plan upload: the day's
-//               beats are set on the Beat Outstanding page. The Tally outstanding
-//               report is not an upload: it is never stored (see BeatOutstanding.js)
+//               beats are set on Dealer Payments → Outstanding.
 
 const TAT_API = { getStatus: getFeedStatus, upload: uploadFeed, usedBy: 'TAT Check' };
-const BEAT_API = { getStatus: getBeatFeedStatus, upload: uploadBeatFeed, usedBy: 'Beat Outstanding' };
+const BEAT_API = { getStatus: getBeatFeedStatus, upload: uploadBeatFeed, usedBy: 'Dealer Payments and Analytics' };
 
 // `replacedText` (optional) says what an upload replaces, when not simply the last one.
 // Where each file comes from: `report` is a DMS report (path, link, date range — see

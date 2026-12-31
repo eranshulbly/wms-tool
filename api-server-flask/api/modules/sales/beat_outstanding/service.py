@@ -44,13 +44,10 @@ def today_ist():
 _TABLES = {
     'outlets': ('bo_outlet', ['outlet_id', 'outlet_name', 'name_key', 'beat_id', 'beat_name',
                               'city', 'distributor', 'gstin', 'outlet_category']),
-    'beat_plan': ('bo_beat_plan', ['user_id', 'se_name', 'plan_date', 'beat_id', 'beat_name',
-                                   'total_outlets']),
 }
 
 _FEED_TABLE = {
     P.FEED_OUTLETS: 'outlets',
-    P.FEED_BEAT_PLAN: 'beat_plan',
 }
 
 

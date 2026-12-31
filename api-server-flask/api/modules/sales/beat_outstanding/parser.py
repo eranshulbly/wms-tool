@@ -1,15 +1,15 @@
 # -*- encoding: utf-8 -*-
-"""Parsers for the three Beat Outstanding uploads. Pure functions — no database.
+"""Parsers for the Beat Outstanding uploads. Pure functions — no database.
 
   outlets      DMS Outlet Master (.csv/.xlsx)         -> outlet rows (outlet -> beat, city);
                the outlet report with "Outlet Id", "Outlet Name", "Outlet Status", "Beat Id",
                "Beat Name", "City" (and "GST NO") — Inactive outlets are not kept
-  beat_plan    DMS User Beat Details (.csv/.xlsx)     -> plan rows (executive x date x beat)
   outstanding  Tally Bills Receivable export (.xlsx)  -> bill rows, plus whose report it is
 
 Every feed replaces what is stored, so a file is checked for its own columns BEFORE
-anything is replaced: a beat plan dropped into the Outlet Master slot is refused rather
-than wiping every outlet.
+anything is replaced: another file dropped into the Outlet Master slot is refused rather
+than wiping every outlet. (The DMS User Beat Details is no longer uploaded: each day's beats
+are set on Dealer Payments → Outstanding, kept in bo_beat_plan.)
 """
 
 import csv
@@ -23,18 +23,15 @@ class ParseError(Exception):
 
 
 FEED_OUTLETS = 'outlets'
-FEED_BEAT_PLAN = 'beat_plan'
 FEED_OUTSTANDING = 'outstanding'
 
 FEED_LABELS = {
     FEED_OUTLETS: 'Outlet Master',
-    FEED_BEAT_PLAN: 'Beat Plan',
     FEED_OUTSTANDING: 'Outstanding Report',
 }
 
 # Only the columns read here are required, so an export that gains a column still loads.
 OUTLET_COLS = ['Outlet Id', 'Outlet Name', 'Outlet Status', 'Beat Id', 'Beat Name', 'City']
-BEAT_PLAN_COLS = ['SEName', 'Date', 'BeatId', 'BeatName']
 
 
 # ── low-level helpers ────────────────────────────────────────────────────────
@@ -190,26 +187,6 @@ def parse_outlets(data, filename):
                         + ', '.join(f"{o['outlet_name']} ({o['outlet_id']})" for o in inactive[:20])
                         + (' …' if len(inactive) > 20 else ''))
     return {'outlets': out, 'inactive': inactive}, warnings, {}
-
-
-def parse_beat_plan(data, filename):
-    header, rows = _table(data, filename)
-    _require(header, BEAT_PLAN_COLS, FEED_LABELS[FEED_BEAT_PLAN])
-    out, warnings = [], []
-    for i, r in enumerate(rows, start=2):
-        se, beat_id, plan_date = _s(r.get('SEName')), _s(r.get('BeatId')), _date(r.get('Date'))
-        if not se or not beat_id or not plan_date:
-            warnings.append(f'Row {i}: no SEName, BeatId or Date — skipped')
-            continue
-        out.append({
-            'user_id': _s(r.get('UserID')),
-            'se_name': se,
-            'plan_date': plan_date,
-            'beat_id': beat_id,
-            'beat_name': _s(r.get('BeatName')),
-            'total_outlets': _int(r.get('Total_Outlets')),
-        })
-    return {'beat_plan': out}, warnings, {}
 
 
 # ── Tally Bills Receivable ───────────────────────────────────────────────────
@@ -382,7 +359,6 @@ def parse_exec_beats(data, filename):
 
 PARSERS = {
     FEED_OUTLETS: parse_outlets,
-    FEED_BEAT_PLAN: parse_beat_plan,
     FEED_OUTSTANDING: parse_outstanding,
 }
 

@@ -23,8 +23,7 @@ import { getExecBeats, parseExecBeatsFile, saveExecBeats } from '../../services/
 
 // Dealer Payments -> Executive Beats: every Outlet Master beat, once each, with the one sales
 // executive who owns it (the User Beats list), uploaded or set by hand here. Beat-wise downloads give each executive a file with
-// the dealers on these beats. Its own table (dpt_exec_beat): Beat Outstanding's Executive
-// Beats is separate and not changed from here.
+// the dealers on these beats. Its own table (dpt_exec_beat).
 
 const useStyles = makeStyles(() => ({
   muted: { color: '#7a869a' },
@@ -181,7 +180,7 @@ const ExecBeatsTable = ({ saved, beats, executiveNames, onSaved }) => {
   if (!beats.length) {
     return (
       <Alert severity="info">
-        No DMS Outlet Master yet — upload it under Beat Outstanding. Its beats are listed here, one row each.
+        No DMS Outlet Master yet — upload it on the Outstanding page or Analytics → Upload Reports. Its beats are listed here, one row each.
       </Alert>
     );
   }
@@ -431,8 +430,7 @@ const ExecutiveBeats = () => {
         Every beat in the DMS Outlet Master, once each, with the one user it belongs to — set it with the pencil or
         upload the User Beats file (User and Beat columns). A beat can have only one user.
         The Outstanding page gives each executive a file with the dealers on these beats. Beats are
-        matched to dealers through the DMS Outlet Master uploaded under Beat Outstanding. This is the same list as
-        Beat Outstanding → Executive Beats: a change here changes it there too.
+        matched to dealers through the DMS Outlet Master.
       </Typography>
       {error && (
         <Alert severity="error" style={{ marginBottom: 16 }}>

@@ -6,7 +6,7 @@ import { ANALYTICS_FILES, useAnalyticsSources } from '../reportFiles';
 // Analytics → Upload Reports (admin): every file the analytics reports read, uploaded in
 // one place (Master Dashboard, DSR Sale Summary, Dealer Slab Tracker list theirs, read
 // only). Each row is the same upload as where the file was uploaded before (the
-// Outlet Master is Beat Outstanding's, the GRN TAT Check's, the SKU master Admin's), so
+// Outlet Master is Dealer Payments → Outstanding's, the GRN TAT Check's, the SKU master Admin's), so
 // those pages and this one always show the same last upload.
 
 const UploadReports = () => {

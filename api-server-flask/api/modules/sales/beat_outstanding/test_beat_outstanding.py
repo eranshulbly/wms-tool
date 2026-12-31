@@ -105,14 +105,6 @@ def test_beat_plan_in_outlet_slot_is_refused():
         P.parse(P.FEED_OUTLETS, io.BytesIO(csv), 'plan.csv')
 
 
-def test_beat_plan_rows():
-    csv = b'"UserID","SEName","Date","Day","BeatId","BeatName","Total_Outlets"\n"177","Nitesh Massey","2026-11-04","Wednesday","1316","Anmol_UDHAM SINGH NAGAR","32"\n'
-    tables, _, _ = P.parse(P.FEED_BEAT_PLAN, io.BytesIO(csv), 'plan.csv')
-    r = tables['beat_plan'][0]
-    assert (r['se_name'], r['plan_date'], r['beat_id'], r['total_outlets']) == \
-        ('Nitesh Massey', date(2026, 11, 4), '1316', 32)
-
-
 def test_mapped_beats_match_by_name_without_case_or_spacing():
     outlets = [_o('A', '1318', 'Anmol_BAREILLY'), _o('B', '1309', 'Anmol_PILIBHIT'), _o('C', '1316', 'Anmol_Agra')]
     assert R.beat_ids_named([' anmol_bareilly', 'Anmol_Pilibhit '], outlets) == {'1318', '1309'}

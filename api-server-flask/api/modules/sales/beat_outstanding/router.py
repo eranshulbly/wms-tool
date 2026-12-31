@@ -43,7 +43,7 @@ from api.core.auth import token_required, active_required
 from api.core.logging import get_logger
 from api.shared.db_manager import _OPS_MANAGER_ROLE_NAME
 from api.modules.sales.beat_outstanding import service as svc
-from api.modules.sales.beat_outstanding.parser import FEED_BEAT_PLAN, ParseError, PARSERS, parse_exec_beats
+from api.modules.sales.beat_outstanding.parser import ParseError, PARSERS, parse_exec_beats
 
 logger = get_logger(__name__)
 
@@ -148,9 +148,6 @@ class BeatOutstandingUpload(Resource):
     @_guard
     def post(self, current_user):
         feed = request.form.get('feed')
-        if feed == FEED_BEAT_PLAN:
-            return {'success': False, 'msg': "The Beat Plan is no longer uploaded: set today's beats "
-                                              'on the Beat Outstanding page.'}, 400
         if feed not in PARSERS:
             return {'success': False, 'msg': 'Choose which file this is.'}, 400
         f = request.files.get('file')
