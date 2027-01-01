@@ -108,6 +108,9 @@ _ROLE_SCOPES = {
         ('GET',  r'^/api/orders/sku-locations/?$'),
         # Upload IRN'd invoices: closes their picking (the order goes Dispatch Ready).
         ('POST', r'^/api/supply-sheet/irn-upload/?$'),
+        # Bizom's Cancelled Invoices report: cancels its invoices in Picking or Dispatch
+        # Ready (Upload IRN Invoices, and Analytics → Upload Reports).
+        ('POST', r'^/api/supply-sheet/cancelled-invoices/?$'),
         ('GET',  r'^/api/supply-sheet/invoice-sheets/?$'),
         ('GET',  r'^/api/supply-sheet/awaiting-irn/?$'),
         ('GET',  r'^/api/supply-sheet/invoice-sheets/\d+/pdf/?$'),

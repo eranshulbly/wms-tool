@@ -44,11 +44,23 @@ export const TAT_FILES = [
   { def: byFeed(FEEDS, 'dispatch_pending'), use: "Ebco's Pending and Dispatch sheets, for In PO" }
 ];
 
-// Upload Reports' sections, each file once: Order Tracking's (Order Fulfilment), then TAT
-// Check's other files, then the analytics reports' other files.
+// Bizom's Cancelled Invoices report: not a feed (no last upload) — it cancels the Picking and
+// Dispatch Ready invoices in it. Upload Reports shows it with its own row (CancelledInvoicesRow).
+export const CANCELLED_INVOICES_FILE = {
+  def: {
+    feed: 'cancelled_invoices',
+    label: 'Cancelled Invoices',
+    report: { path: 'Bizom → Cancelled Invoices report', url: 'https://reports.bizom.in/reports/view/1999' }
+  },
+  cancels: true
+};
+
+// Upload Reports' sections, each file once: Order Tracking's (Order Fulfilment, and the
+// Cancelled Invoices report of Upload IRN Invoices), then TAT Check's other files, then the
+// analytics reports' other files.
 const fileOf = (feed) => [...ANALYTICS_FILES, ...TAT_FILES].find((f) => f.def.feed === feed);
 export const UPLOAD_SECTIONS = [
-  { title: 'Order Tracking', files: ['order_fulfilment', 'inventory'].map(fileOf) },
+  { title: 'Order Tracking', files: [...['order_fulfilment', 'inventory'].map(fileOf), CANCELLED_INVOICES_FILE] },
   { title: 'TAT Check', files: ['grn', 'primary_orders', 'dispatch_pending', 'sku_master'].map(fileOf) },
   { title: 'Analytics', files: ['sale_returns', 'gst_invoices', 'gst_invoice_lines', 'outlets'].map(fileOf) }
 ];

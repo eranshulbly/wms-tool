@@ -1,6 +1,13 @@
 import React from 'react';
-import { Box, Paper, Typography } from '@material-ui/core';
+import PropTypes from 'prop-types';
+import { Box, Grid, Paper, Typography } from '@material-ui/core';
 import { UploadRow } from '../../dms-uploads/DmsFeedUpload';
+import DmsReportLink from '../../../ui-component/DmsReportLink';
+import {
+  CancelledInvoicesButton,
+  CancelledInvoicesResult,
+  useCancelledInvoicesUpload
+} from '../../warehouse/components/CancelledInvoicesUpload';
 import { UPLOAD_SECTIONS, useAnalyticsSources } from '../reportFiles';
 
 // Analytics → Upload Reports (admin and the Ebco ops manager): every file the analytics
@@ -15,12 +22,42 @@ const NUMBERED = (() => {
   let n = 0;
   return UPLOAD_SECTIONS.map((section) => ({
     ...section,
-    files: section.files.map(({ def }) => {
+    files: section.files.map((file) => {
       n += 1;
-      return { def: { ...def, label: `${n}. ${def.label}` } };
+      return { ...file, def: { ...file.def, label: `${n}. ${file.def.label}` } };
     })
   }));
 })();
+
+// The Cancelled Invoices report, laid out as the other rows: it has no last upload, and
+// after an upload the invoices it cancelled are listed under it (as on Upload IRN Invoices).
+const CancelledInvoicesRow = ({ def }) => {
+  const up = useCancelledInvoicesUpload();
+  return (
+    <Box py={1.5} style={{ borderBottom: '1px solid #eef0f3' }}>
+      <Grid container spacing={1} alignItems="center">
+        <Grid item xs={12} sm={5}>
+          <Typography variant="subtitle2">{def.label}</Typography>
+          <Typography variant="caption" color="textSecondary" component="div">
+            <DmsReportLink report={def.report} />
+          </Typography>
+          <Typography variant="caption" component="div" style={{ color: '#b91c1c', fontWeight: 600 }}>
+            Cancels its invoices still in Picking or Dispatch Ready
+          </Typography>
+        </Grid>
+        <Grid item xs={12} sm={7}>
+          {up.input}
+          <CancelledInvoicesButton variant="contained" color="primary" busy={up.busy} onClick={up.open} />
+        </Grid>
+      </Grid>
+      <CancelledInvoicesResult report={up.report} error={up.error} />
+    </Box>
+  );
+};
+
+CancelledInvoicesRow.propTypes = {
+  def: PropTypes.shape({ label: PropTypes.string, report: PropTypes.object }).isRequired
+};
 
 const UploadReports = () => {
   const [sources, reload] = useAnalyticsSources();
@@ -46,9 +83,13 @@ const UploadReports = () => {
             {section.title}
           </Typography>
           <Paper variant="outlined" sx={{ px: 2, borderRadius: 2 }}>
-            {section.files.map(({ def }) => (
-              <UploadRow key={def.feed} def={def} statuses={statuses(def.feed)} onUploaded={reload} />
-            ))}
+            {section.files.map(({ def, cancels }) =>
+              cancels ? (
+                <CancelledInvoicesRow key={def.feed} def={def} />
+              ) : (
+                <UploadRow key={def.feed} def={def} statuses={statuses(def.feed)} onUploaded={reload} />
+              )
+            )}
           </Paper>
         </Box>
       ))}

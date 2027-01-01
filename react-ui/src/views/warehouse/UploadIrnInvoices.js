@@ -15,7 +15,6 @@ import {
   Button,
   Card,
   CardContent,
-  Chip,
   CircularProgress,
   Grid,
   Snackbar,
@@ -31,8 +30,13 @@ import {
 import { IconFileUpload, IconRefresh } from '@tabler/icons';
 
 import MainCard from '../../ui-component/cards/MainCard';
-import { uploadIrnInvoices, getAwaitingIrn, uploadCancelledInvoices } from '../../services/supplySheetService';
+import { uploadIrnInvoices, getAwaitingIrn } from '../../services/supplySheetService';
 import BlacklistMark from '../../ui-component/BlacklistMark';
+import {
+  CancelledInvoicesButton,
+  CancelledInvoicesResult,
+  useCancelledInvoicesUpload
+} from './components/CancelledInvoicesUpload';
 
 const fmtWhen = (iso) => {
   if (!iso) return '—';
@@ -44,9 +48,6 @@ const fmtWhen = (iso) => {
 
 const UploadIrnInvoices = () => {
   const inputRef = useRef(null);
-  const reportRef = useRef(null);
-  const [reportUploading, setReportUploading] = useState(false);
-  const [report, setReport] = useState(null); // { file, results }
   const [waiting, setWaiting] = useState([]);
   const [waitingLoading, setWaitingLoading] = useState(true);
   const [waitSearch, setWaitSearch] = useState('');
@@ -102,31 +103,7 @@ const UploadIrnInvoices = () => {
     }
   };
 
-  const onPickReport = async (e) => {
-    const file = (e.target.files || [])[0];
-    e.target.value = '';
-    if (!file) return;
-    if (!/\.(csv|xlsx|xls)$/i.test(file.name)) {
-      notify(`${file.name} is not a CSV or Excel file.`, 'error');
-      return;
-    }
-    setReportUploading(true);
-    try {
-      const data = await uploadCancelledInvoices(file);
-      if (!data.success) {
-        notify(data.msg || 'Upload failed.', 'error');
-        return;
-      }
-      // Only the invoices this upload cancelled (they were in Picking or Dispatch Ready).
-      const results = (data.results || []).filter((r) => r.outcome === 'cancelled');
-      setReport({ file: data.file, results });
-      loadWaiting();
-    } catch (err) {
-      notify(err?.response?.data?.msg || 'Upload failed.', 'error');
-    } finally {
-      setReportUploading(false);
-    }
-  };
+  const cancelled = useCancelledInvoicesUpload(() => loadWaiting());
 
   const onPick = (e) => {
     const picked = Array.from(e.target.files || []);
@@ -193,51 +170,9 @@ const UploadIrnInvoices = () => {
               <Typography variant="h5" gutterBottom>
                 Cancelled invoices (Bizom)
               </Typography>
-              <input ref={reportRef} type="file" accept=".csv,.xlsx,.xls" hidden onChange={onPickReport} />
-              <Button
-                variant="outlined"
-                color="secondary"
-                disabled={reportUploading}
-                startIcon={reportUploading ? <CircularProgress size={16} color="inherit" /> : <IconFileUpload size={18} />}
-                onClick={() => reportRef.current && reportRef.current.click()}
-              >
-                {reportUploading ? 'Uploading…' : 'Upload Cancelled Invoices report'}
-              </Button>
-
-              {report && (
-                <Box mt={2}>
-                  {report.results.length === 0 ? (
-                    <Alert severity="info">No invoice in {report.file} was in Picking or Dispatch Ready — nothing was cancelled.</Alert>
-                  ) : (
-                    <TableContainer>
-                      <Table size="small">
-                        <TableHead>
-                          <TableRow>
-                            <TableCell>Party</TableCell>
-                            <TableCell>Invoice No</TableCell>
-                            <TableCell>Order No</TableCell>
-                            <TableCell>Was</TableCell>
-                            <TableCell>Status</TableCell>
-                          </TableRow>
-                        </TableHead>
-                        <TableBody>
-                          {report.results.map((r) => (
-                            <TableRow key={r.invoice_number} hover>
-                              <TableCell>{r.dealer || '—'}<BlacklistMark name={r.dealer} /></TableCell>
-                              <TableCell sx={{ fontWeight: 600 }}>{r.invoice_number}</TableCell>
-                              <TableCell>{r.order_number || '—'}</TableCell>
-                              <TableCell>{r.from_status || '—'}</TableCell>
-                              <TableCell>
-                                <Chip size="small" label="Cancelled" color="secondary" />
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </TableContainer>
-                  )}
-                </Box>
-              )}
+              {cancelled.input}
+              <CancelledInvoicesButton variant="outlined" color="secondary" busy={cancelled.busy} onClick={cancelled.open} />
+              <CancelledInvoicesResult report={cancelled.report} error={cancelled.error} />
             </CardContent>
           </Card>
         </Grid>
