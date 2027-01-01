@@ -10,6 +10,18 @@ import { UPLOAD_SECTIONS, useAnalyticsSources } from '../reportFiles';
 // Outlet Master is Dealer Payments → Outstanding's, the GRN TAT Check's, the SKU master Admin's), so
 // those pages and this one always show the same last upload.
 
+// Numbered 1, 2, 3 … down the page, across the sections.
+const NUMBERED = (() => {
+  let n = 0;
+  return UPLOAD_SECTIONS.map((section) => ({
+    ...section,
+    files: section.files.map(({ def }) => {
+      n += 1;
+      return { def: { ...def, label: `${n}. ${def.label}` } };
+    })
+  }));
+})();
+
 const UploadReports = () => {
   const [sources, reload] = useAnalyticsSources();
   // The shared upload row takes a feed's status rows ({feed, last_upload}).
@@ -28,7 +40,7 @@ const UploadReports = () => {
         Every file the analytics reports read — Master Dashboard, DSR Sale Summary and Dealer Slab Tracker — and TAT
         Check&apos;s. Picking a file uploads it at once.
       </Typography>
-      {UPLOAD_SECTIONS.map((section) => (
+      {NUMBERED.map((section) => (
         <Box key={section.title} sx={{ mb: 3 }}>
           <Typography variant="h4" sx={{ mb: 1 }}>
             {section.title}
